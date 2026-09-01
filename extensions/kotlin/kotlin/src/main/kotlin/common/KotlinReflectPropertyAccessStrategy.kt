@@ -63,9 +63,13 @@ class KotlinReflectPropertyAccessStrategy : PropertyAccessStrategy() {
     // needs increased priority to be able to override the default property access strategy
     override fun getPriority(): Int = 1000
 
+    /**
+     * Returns `null` when this strategy cannot resolve the property, because the class is not a Kotlin class or has
+     * no single member property with the given name, so [PropertyAccessStrategy.getProperty] asks the next strategy.
+     */
     override fun <T : Any> propertyFor(
         targetClass: Class<out T>,
         property: String
-    ): Property<T> = KotlinReflectProperty(kProperty(targetClass, property)!!)
+    ): Property<T>? = kProperty(targetClass, property)?.let { KotlinReflectProperty(it) }
 
 }
