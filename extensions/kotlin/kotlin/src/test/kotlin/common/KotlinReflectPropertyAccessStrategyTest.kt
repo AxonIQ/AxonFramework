@@ -17,7 +17,9 @@
 package org.axonframework.extension.kotlin.common
 
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatCode
 import org.axonframework.common.property.PropertyAccessStrategy
+import org.axonframework.messaging.core.sequencing.PropertySequencingPolicy
 import org.junit.jupiter.api.Test
 
 class KotlinReflectPropertyAccessStrategyTest {
@@ -43,5 +45,34 @@ class KotlinReflectPropertyAccessStrategyTest {
         val property = PropertyAccessStrategy.getProperty(Person::class.java, "id")
 
         assertThat(property?.getValue<PersonId>(person)).isEqualTo(PersonId(42))
+    }
+
+    @Test
+    fun `falls through to another strategy for a non-kotlin class`() {
+        // RuntimeException is not a Kotlin class, so this strategy cannot resolve the property.
+        // It must yield (return null) so a lower-priority strategy can resolve "message" via getMessage().
+        val property = PropertyAccessStrategy.getProperty(RuntimeException::class.java, "message")
+
+        assertThat(property?.getValue<String>(RuntimeException("boom"))).isEqualTo("boom")
+    }
+
+    @Test
+    fun `returns null when the kotlin class has no such property`() {
+        data class Person(val id: Int, val name: String)
+
+        val property = PropertyAccessStrategy.getProperty(Person::class.java, "nonExisting")
+
+        assertThat(property).isNull()
+    }
+
+    @Test
+    fun `property sequencing policy can be created for a java payload`() {
+        // given
+        // RuntimeException is a Java class, as an event or command defined in a Java module would be
+        val payloadType = RuntimeException::class.java
+
+        // when / then
+        assertThatCode { PropertySequencingPolicy<RuntimeException, String>(payloadType, "message") }
+            .doesNotThrowAnyException()
     }
 }
