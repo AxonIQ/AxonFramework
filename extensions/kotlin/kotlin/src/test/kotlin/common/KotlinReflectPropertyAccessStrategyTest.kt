@@ -17,8 +17,11 @@
 package org.axonframework.extension.kotlin.common
 
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatCode
 import org.axonframework.common.property.PropertyAccessStrategy
+import org.axonframework.messaging.core.sequencing.PropertySequencingPolicy
 import org.junit.jupiter.api.Test
+import java.util.AbstractMap
 
 class KotlinReflectPropertyAccessStrategyTest {
 
@@ -43,5 +46,40 @@ class KotlinReflectPropertyAccessStrategyTest {
         val property = PropertyAccessStrategy.getProperty(Person::class.java, "id")
 
         assertThat(property?.getValue<PersonId>(person)).isEqualTo(PersonId(42))
+    }
+
+    @Test
+    fun `access null property from data class`() {
+        data class Person(val name: String?)
+
+        val property = PropertyAccessStrategy.getProperty(Person::class.java, "name")
+
+        assertThat(property?.getValue<String>(Person(null))).isNull()
+    }
+
+    @Test
+    fun `fall back to other strategies for unknown property of kotlin class`() {
+        data class Person(val id: Int)
+
+        val property = PropertyAccessStrategy.getProperty(Person::class.java, "name")
+
+        assertThat(property).isNull()
+    }
+
+    @Test
+    fun `fall back to other strategies for java class`() {
+        val entry = AbstractMap.SimpleEntry("key", "value")
+
+        val property = PropertyAccessStrategy.getProperty(AbstractMap.SimpleEntry::class.java, "key")
+
+        assertThat(property?.getValue<String>(entry)).isEqualTo("key")
+    }
+
+    @Test
+    fun `property sequencing policy accepts java class`() {
+        // the policy resolves its property on construction, through all property access strategies
+        assertThatCode {
+            PropertySequencingPolicy<AbstractMap.SimpleEntry<*, *>, Any>(AbstractMap.SimpleEntry::class.java, "key")
+        }.doesNotThrowAnyException()
     }
 }

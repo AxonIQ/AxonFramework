@@ -28,6 +28,9 @@ import kotlin.reflect.full.primaryConstructor
  * This allows to access properties that are not backed by a field, such as properties of kotlin value classes
  * without additional configuration like `@get:JvmName("getId")`.
  *
+ * When the target class is not a Kotlin class, or has no property with the given name, no property is returned, so
+ * the remaining strategies are consulted.
+ *
  * @author Jan Galinski
  * @since 5.1.0
  */
@@ -44,7 +47,7 @@ class KotlinReflectPropertyAccessStrategy : PropertyAccessStrategy() {
         data class KotlinReflectProperty<T : Any>(val kProperty: KProperty1<out T, *>) : Property<T> {
 
             @Suppress("UNCHECKED_CAST")
-            override fun <V : Any> getValue(target: T): V {
+            override fun <V : Any> getValue(target: T): V? {
                 val value = kProperty.call(target)
                 val returnClass = kProperty.returnType.classifier as? kotlin.reflect.KClass<*>
 
@@ -55,7 +58,7 @@ class KotlinReflectPropertyAccessStrategy : PropertyAccessStrategy() {
                     }
                 }
 
-                return value as V
+                return value as V?
             }
         }
     }
@@ -66,6 +69,6 @@ class KotlinReflectPropertyAccessStrategy : PropertyAccessStrategy() {
     override fun <T : Any> propertyFor(
         targetClass: Class<out T>,
         property: String
-    ): Property<T> = KotlinReflectProperty(kProperty(targetClass, property)!!)
+    ): Property<T>? = kProperty(targetClass, property)?.let { KotlinReflectProperty(it) }
 
 }
