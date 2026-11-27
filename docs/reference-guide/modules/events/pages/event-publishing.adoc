@@ -239,6 +239,39 @@ By default, the tag key matches the field name, but you can override it by speci
 
 When an `OrderPlacedEvent` is appended, the `TagResolver` automatically extracts `orderId` and `region` as tags from the annotated fields.
 
+The value of an annotated field is read through its public accessor when it has one, such as a getter (`getOrderId()`) or a record accessor (`orderId()`).
+An accessor is any public instance method of the class declaring the field, including inherited ones such as `Enum.name()`, that is named `orderId()` or `getOrderId()`, has no parameters and does not return `void`.
+When both exist, `getOrderId()` takes precedence over `orderId()`.
+A field without a public accessor is read directly.
+The accessor then determines the tag value: a getter returning an `Optional` yields the `toString()` of that `Optional`, a getter that formats the field yields the formatted value, and a getter returning `null` yields no tag.
+A getter that throws an exception makes tag resolution fail.
+The accessor is looked up on the class that declares the annotated field, so only accessors that class declares or inherits count, whatever the visibility of the field.
+A field of a superclass, including a protected or package-private one, is never read through an accessor that only a subclass declares, while an overriding accessor of a subclass still provides the value.
+With the xref:extensions:kotlin/reflection.adoc#property-access[Kotlin extension] on the classpath, a property of a Kotlin class is read through the Kotlin property itself, whatever its visibility, rather than through a public accessor.
+A property typed as a Kotlin `value class` then results in the `toString()` of the value class, not of its underlying value.
+Without the extension, the getter of a value class property has a mangled name, so the field is read directly and results in the underlying value, unless the class also has a public getter that returns the value class instance, such as the `getX()` method that Kotlin generates for a property overriding a property of a generic interface, which results in the `toString()` of the value class.
+An uninitialized Kotlin `lateinit` property is read through its getter when the property access strategy that resolves it uses one, which makes tag resolution fail instead of producing no tag.
+An uninitialized private `lateinit` property has no getter and still produces no tag.
+For a value class property, annotate the Kotlin property or its field rather than using `@get:EventTag`, which tags the getter under a mangled name with the underlying value.
+
+[IMPORTANT]
+====
+When upgrading, the tag values of new events can change, while stored events keep their old tags.
+`EventCriteria` built from the old values then stop matching part of the history, without any error.
+This affects:
+
+* Kotlin `value class` properties with the Kotlin extension on the classpath, and without it those that also have a public getter returning the value class instance, such as a property overriding a property of a generic interface, which are now tagged with the `toString()` of the value class.
+Without an override that is, for example, `CourseId(value=...)`, so override `toString()` on value classes used as tags.
+* Java fields, and Kotlin properties without the Kotlin extension, with a public `getX()` or `x()` method, including inherited ones such as `Enum.name()`, which are now tagged with the value of that method.
+* Kotlin properties with a custom getter, and overridden `open val` properties, which are now tagged with the value of the getter, also without the Kotlin extension.
+* Java records with an explicitly declared accessor, which is now used instead of the component field.
+* Java fields and Kotlin properties whose getter throws an exception, which now make tag resolution fail, with or without the Kotlin extension.
+Before, the getter was not called and the field value was tagged, or no tag was produced when the field was `null`.
+* Uninitialized `lateinit` properties that are read through a getter, such as public ones, which now make tag resolution fail instead of producing no tag, with or without the Kotlin extension.
+
+Check the tags your events produce before upgrading, and adjust the criteria, or upcast or re-tag the stored events where needed.
+====
+
 The `@EventTag` annotation can also be placed on methods, and it can be repeated to derive several tags from the same member.
 
 When the same tag occurs in many events, you can define your own annotation and meta-annotate it with `@EventTag`:
