@@ -16,6 +16,7 @@
 
 package org.axonframework.common.property;
 
+import org.axonframework.common.property.fixture.NonPublicTypes;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -42,6 +43,14 @@ class DirectPropertyAccessStrategyTest {
 	@Test
 	void overriddenPropertyValue() {
 		assertEquals("realValue", getProperty(overriddenPropertyName()).getValue(propertyHoldingInstance()));
+	}
+
+	@Test
+	void getValue_PublicFieldOfNonPublicTypeInOtherPackage() {
+		Object target = NonPublicTypes.withPublicField("publicFieldValue");
+		Property<Object> property = new DirectPropertyAccessStrategy().propertyFor(target.getClass(), "value");
+		assertNotNull(property);
+		assertEquals("publicFieldValue", property.getValue(target));
 	}
 
 	private String overriddenPropertyName() {
