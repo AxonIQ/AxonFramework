@@ -22,6 +22,7 @@ import org.slf4j.LoggerFactory;
 
 import java.lang.invoke.MethodHandles;
 import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.util.Arrays;
 import java.util.Optional;
 
@@ -55,6 +56,7 @@ public abstract class AbstractMethodPropertyAccessStrategy extends PropertyAcces
         return Arrays.stream(targetClass.getMethods())
                      .filter(method -> method.getName().equals(methodName))
                      .filter(method -> method.getParameterCount() == 0)
+                     .filter(method -> !Modifier.isStatic(method.getModifiers()))
                      .filter(this::isNotReturningVoid)
                      .findFirst();
     }
