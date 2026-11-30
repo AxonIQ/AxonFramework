@@ -1,20 +1,17 @@
 /*
- * Copyright (c) 2010-2026. AxonIQ B.V.
+ * Copyright (c) 2010-2026. Axon Framework
  *
- * Licensed under the AXONIQ TERMS OF SERVICE,
- * Version 29 April 2026 (the "License");
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
  *
- * The software is available for evaluation use without registration.
- * Continued use beyond the evaluation period requires registration
- * and a commercial license. See the License for the specific language
- * governing permissions and limitations under the License.
- * You may not use this file except in compliance with the License.
+ *    http://www.apache.org/licenses/LICENSE-2.0
  *
- * You may obtain a copy of the License at:
- *  https://www.axoniq.io/legal/terms-of-service
- *
- * For licensing information and to register, visit:
- *  https://www.axoniq.io/pricing
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
  */
 package org.axonframework.examples.workflow.bikerental.rental;
 
@@ -69,9 +66,17 @@ public class PaymentWorkflow {
         String renter = bikeRequest.get("renter");
         String paymentReference = bikeRequest.get("rentalReference");
 
+        // Listen for the outcome before preparing the payment, so a fast confirmation cannot be missed.
+        var confirmed = waitForPaymentEvent(
+                ctx, "paymentConfirmed", PaymentConfirmedEvent.class, paymentReference, PAYMENT_OUTCOME_TIMEOUT
+        );
+        var rejected = waitForPaymentEvent(
+                ctx, "paymentRejected", PaymentRejectedEvent.class, paymentReference, PAYMENT_OUTCOME_TIMEOUT
+        );
+
         String paymentId = preparePayment(ctx, paymentReference);
 
-        switch (awaitPaymentOutcome(ctx, paymentReference)) {
+        switch (awaitPaymentOutcome(ctx, confirmed, rejected)) {
             case CONFIRMED -> approveRequest(ctx, bikeId, renter);
             case REJECTED -> rejectRequest(ctx, bikeId, renter);
             case EXPIRED -> {
@@ -105,13 +110,9 @@ public class PaymentWorkflow {
         }
     }
 
-    private PaymentOutcome awaitPaymentOutcome(SimpleWorkflowContext ctx, String paymentReference) {
-        var confirmed = waitForPaymentEvent(
-                ctx, "paymentConfirmed", PaymentConfirmedEvent.class, paymentReference, PAYMENT_OUTCOME_TIMEOUT
-        );
-        var rejected = waitForPaymentEvent(
-                ctx, "paymentRejected", PaymentRejectedEvent.class, paymentReference, PAYMENT_OUTCOME_TIMEOUT
-        );
+    private PaymentOutcome awaitPaymentOutcome(SimpleWorkflowContext ctx,
+                                               WorkflowStepResult confirmed,
+                                               WorkflowStepResult rejected) {
         ctx.anyMatch(WorkflowStepResult::success, confirmed, rejected).await();
 
         // success() blocks until the step finishes, so check isCompleted() first.
