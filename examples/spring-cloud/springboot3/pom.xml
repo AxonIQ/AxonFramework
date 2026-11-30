@@ -42,7 +42,7 @@
         -->
         <jackson2.version>2.23</jackson2.version>
         <spring-boot.version>3.5.16</spring-boot.version>
-        <spring-cloud.version>2026.0.0</spring-cloud.version>
+        <spring-cloud.version>2025.0.3</spring-cloud.version>
     </properties>
 
     <dependencyManagement>

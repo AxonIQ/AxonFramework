@@ -35,7 +35,7 @@
 
     <properties>
         <axoniq-framework.version>${project.version}</axoniq-framework.version>
-        <spring-boot.version>4.0.6</spring-boot.version>
+        <spring-boot.version>4.2.0</spring-boot.version>
         <spring-cloud.version>2026.0.0</spring-cloud.version>
         <jackson.version>3.3.0</jackson.version>
     </properties>
@@ -120,6 +120,12 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-resttestclient</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- As of Spring Boot 4.2, spring-boot-resttestclient no longer brings in the RestTemplateBuilder module. -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-restclient</artifactId>
             <scope>test</scope>
         </dependency>
     </dependencies>
