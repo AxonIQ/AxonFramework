@@ -496,7 +496,7 @@
                     <artifactId>maven-checkstyle-plugin</artifactId>
                     <version>${checkstyle-maven-plugin.version}</version>
                     <configuration>
-                        <configLocation>build/checkstyle.xml</configLocation>
+                        <configLocation>${maven.multiModuleProjectDirectory}/build/checkstyle.xml</configLocation>
                         <includeTestSourceDirectory>true</includeTestSourceDirectory>
                     </configuration>
                     <dependencies>
