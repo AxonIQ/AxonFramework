@@ -19,12 +19,15 @@ updates:
         - "major"
 
 - package-ecosystem: maven
-  directories:
-    - "/"
-    - "!/examples/university-java-springboot-4"
-    - "!/examples/workflow-bike-rental"
-    - "!/examples/spring-cloud/springboot4"
-    - "!/extensions/spring/spring-boot-compatibility-tests/spring-boot-4"
+  directory: "/"
+  # The Spring Boot 4 modules have their own entries below. The "!" negation of "directories" only filters the
+  # directory list, not the Maven modules Dependabot discovers through the root pom's <modules>, so exclude-paths
+  # is what keeps them out of this entry's Spring Boot 3 ignore rules.
+  exclude-paths:
+    - "examples/university-java-springboot-4"
+    - "examples/workflow-bike-rental"
+    - "examples/spring-cloud/springboot4"
+    - "extensions/spring/spring-boot-compatibility-tests/spring-boot-4"
   schedule:
     interval: weekly
     day: "sunday"
