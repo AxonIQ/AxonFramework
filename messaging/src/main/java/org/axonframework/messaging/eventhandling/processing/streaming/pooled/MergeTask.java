@@ -140,8 +140,8 @@ class MergeTask extends CoordinatorTask {
                         .thenCompose(Function.identity());
             })
             // Lift the block on both segments however the merge ends. Clearing it only on the paths that reach the
-            // token rewrite would leave a failed abort or a failed token fetch of either half blocking re-claim of
-            // both until the ceiling expires.
+            // token rewrite would leave a failed token fetch of either half blocking re-claim of both until the
+            // ceiling expires.
             .whenComplete((result, throwable) -> {
                 releasesDeadlines.remove(thisSegment.getSegmentId());
                 releasesDeadlines.remove(thatSegment.getSegmentId());
