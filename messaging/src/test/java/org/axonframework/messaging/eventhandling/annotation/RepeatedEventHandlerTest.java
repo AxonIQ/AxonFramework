@@ -545,11 +545,11 @@ class RepeatedEventHandlerTest {
     }
 
     @Event(namespace = "orders", name = "OrderPlaced")
-    @Event(namespace = "orders", name = "OrderPlaced")
     record OrderPlacedEvent(String orderId) {
 
     }
 
+    @Event(namespace = "orders", name = "OrderPlaced")
     record OrderPlaced(String orderId) {
 
     }
