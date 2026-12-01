@@ -182,7 +182,7 @@ class AnnotationBasedEventSourcedEntityFactoryTest {
 
             @EntityCreator(payloadQualifiedNames = "metadata-required-test-type")
             public PayloadTypeSpecificTestEntity(EventMessage eventMessage,
-                                                 @MetadataValue(required = true, value = "blabla") Integer blabla) {
+                                                 @MetadataValue(required = true, value = "blabla") String blabla) {
                 this.eventMessage = eventMessage;
             }
 
