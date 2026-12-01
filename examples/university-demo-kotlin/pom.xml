@@ -41,7 +41,7 @@
 
         <!-- region [dependencies-test] -->
         <assertj.version>3.27.7</assertj.version>
-        <awaitility.version>4.3.0</awaitility.version>
+        <awaitility.version>4.4.0</awaitility.version>
         <hamcrest.version>3.0</hamcrest.version>
         <junit.version>6.0.3</junit.version>
         <mockito-kotlin.version>6.0.0</mockito-kotlin.version>

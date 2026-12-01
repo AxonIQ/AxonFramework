@@ -37,8 +37,8 @@
 
     <properties>
         <!-- Runtime libraries -->
-        <awaitility.version>4.3.0</awaitility.version>
-        <jline.version>4.7.0</jline.version>
+        <awaitility.version>4.4.0</awaitility.version>
+        <jline.version>4.7.1</jline.version>
         <logback.version>1.6.8</logback.version>
 
         <!-- Test libraries -->
