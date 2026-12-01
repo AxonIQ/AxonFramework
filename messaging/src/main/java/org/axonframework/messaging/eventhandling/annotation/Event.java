@@ -50,7 +50,7 @@ public @interface Event {
      * namespace. The framework then looks for a
      * {@link org.axonframework.messaging.core.annotation.Namespace @Namespace} on the class, an enclosing class, the
      * package, or the module, and uses the first one that names a namespace. A {@code @Namespace} written on the class
-     * is used even when this attribute names one. When no {@code @Namespace} names one, the stock resolver uses the
+     * is used whatever this attribute says. When no {@code @Namespace} names one, the stock resolver uses the
      * package name of the class.
      * <p>
      * {@link org.axonframework.messaging.core.annotation.Namespace#NONE} means the event's name has no namespace.

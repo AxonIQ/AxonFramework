@@ -121,8 +121,9 @@ public @interface EventHandler {
      * {@link org.axonframework.messaging.core.QualifiedName#namespace()} of the {@link EventMessage#type()}.
      * <p>
      * Optional. Defaults to the namespace of the event name the payload type resolves to. Use
-     * {@link org.axonframework.messaging.core.annotation.Namespace#NONE} to subscribe to a name without a namespace:
-     * with a {@link #name()} that is the bare local name, without one the local name of the payload type.
+     * {@link org.axonframework.messaging.core.annotation.Namespace#NONE} to subscribe to a name without a namespace.
+     * The handler then listens to the {@link #name()} alone, or, when {@link #name()} is not set either, to the local
+     * name the payload type resolves to.
      * {@link org.axonframework.messaging.core.annotation.Namespace#DEFAULT} is the same as omitting the attribute.
      *
      * @return the namespace of the event this handler listens to, or an empty {@code String} to derive it from the

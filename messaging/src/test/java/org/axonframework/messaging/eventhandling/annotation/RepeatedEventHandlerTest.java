@@ -424,6 +424,25 @@ class RepeatedEventHandlerTest {
         }
 
         @Test
+        void subscribesToTheResolvedLocalNameNotTheTypeNameThroughNamespaceNoneAlone() {
+            // given
+            var handler = new Object() {
+                @SuppressWarnings("unused")
+                @EventHandler(namespace = Namespace.NONE)
+                void on(OrderPlacedEvent event) {
+                    // Unimportant
+                }
+            };
+
+            // when
+            var component = componentFor(handler);
+
+            // then
+            // the resolved local name is OrderPlaced, while the simple name of the payload type is OrderPlacedEvent
+            assertThat(component.supportedEvents()).containsExactly(BARE_ORDER_PLACED);
+        }
+
+        @Test
         void subscribesToTheSameNameThroughNamespaceDefaultAsThroughOmittingIt() {
             // given
             var withDefault = new Object() {
@@ -526,6 +545,11 @@ class RepeatedEventHandlerTest {
     }
 
     @Event(namespace = "orders", name = "OrderPlaced")
+    @Event(namespace = "orders", name = "OrderPlaced")
+    record OrderPlacedEvent(String orderId) {
+
+    }
+
     record OrderPlaced(String orderId) {
 
     }
