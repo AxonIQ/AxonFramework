@@ -280,7 +280,7 @@ class AnnotationBasedEntityEvolvingComponentTest {
                 ClasspathHandlerDefinition.forClass(RenamedEventState.class)
         );
 
-        @Event(namespace = "orders", name = "OrderPlaced")
+        @Event(namespace = "payload", name = "OrderPlaced")
         record OrderPlaced(String orderId) {
 
         }
@@ -321,6 +321,20 @@ class AnnotationBasedEntityEvolvingComponentTest {
             state = EVOLVER.evolve(state, event, StubProcessingContext.forMessage(event));
 
             // then
+            assertThat(state.appliedOrders).isEmpty();
+        }
+
+        @Test
+        void ignoresAnEventNamedLikeThePayloadWhenTheHandlerDeclaresOtherNames() {
+            // given
+            var state = new RenamedEventState();
+            var event = orderPlaced("payload.OrderPlaced", "order-1");
+
+            // when
+            state = EVOLVER.evolve(state, event, StubProcessingContext.forMessage(event));
+
+            // then
+            // the declared names replace the name of the payload type instead of adding to it
             assertThat(state.appliedOrders).isEmpty();
         }
 
