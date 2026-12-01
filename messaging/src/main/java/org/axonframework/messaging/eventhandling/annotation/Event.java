@@ -47,11 +47,15 @@ public @interface Event {
      * <p>
      * Defaults to the package name of the annotated class.
      *
+     * Use {@link org.axonframework.messaging.core.annotation.Namespace#NONE} for an event without a namespace, and
+     * {@link org.axonframework.messaging.core.annotation.Namespace#DEFAULT} (the default) to leave it unset. A
+     * {@link org.axonframework.messaging.core.annotation.Namespace @Namespace} directly on the class takes precedence.
+     *
      * @return The namespace or (bounded) context of the event.
      * @see QualifiedName#namespace()
      * @see org.axonframework.messaging.core.annotation.AnnotationMessageTypeResolver
      */
-    String namespace() default "";
+    String namespace() default org.axonframework.messaging.core.annotation.Namespace.DEFAULT;
 
     /**
      * The business or domain name of the event.

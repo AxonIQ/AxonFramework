@@ -167,6 +167,14 @@ To also handle the name of the payload type, add an `@EventHandler` without attr
 include::example$events/eventhandlers/NameResolutionHandlers.java[tag=event-handler-payload-and-legacy,indent=0]
 ----
 
+An empty `namespace` follows the namespace of the payload type.
+To subscribe to a name that has no namespace, use `Namespace.NONE`:
+
+[source,java]
+----
+include::example$events/eventhandlers/NameResolutionHandlers.java[tag=event-handler-no-namespace,indent=0]
+----
+
 To reuse a set of names across handlers, place the `@EventHandler` annotations on an annotation of your own.
 Each `@EventHandler` on that annotation registers the annotated method as a separate event handler:
 

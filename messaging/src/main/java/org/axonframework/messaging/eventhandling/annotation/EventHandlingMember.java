@@ -20,6 +20,7 @@ import org.axonframework.common.StringUtils;
 import org.axonframework.common.annotation.Internal;
 import org.axonframework.messaging.core.MessageTypeResolver;
 import org.axonframework.messaging.core.QualifiedName;
+import org.axonframework.messaging.core.annotation.Namespace;
 import org.axonframework.messaging.core.annotation.HandlerAttributes;
 import org.axonframework.messaging.core.annotation.MessageHandlingMember;
 
@@ -54,7 +55,7 @@ public interface EventHandlingMember<T> extends MessageHandlingMember<T> {
      *     <li>Otherwise, the {@link HandlerAttributes#EVENT_NAMESPACE namespace} and
      *     {@link HandlerAttributes#EVENT_LOCAL_NAME local name} attributes of the {@code handler} are used. A part
      *     that is undefined is taken from the name the {@link MessageHandlingMember#payloadType() payload type}
-     *     resolves to.</li>
+     *     resolves to. A namespace of {@link Namespace#NONE} yields a name without a namespace.</li>
      *     <li>Otherwise, the name the payload type resolves to through the given {@code messageTypeResolver} is
      *     used.</li>
      * </ol>
@@ -73,6 +74,11 @@ public interface EventHandlingMember<T> extends MessageHandlingMember<T> {
         }
         String namespace = handler.<String>attribute(HandlerAttributes.EVENT_NAMESPACE).orElse("");
         String localName = handler.<String>attribute(HandlerAttributes.EVENT_LOCAL_NAME).orElse("");
+        if (Namespace.NONE.equals(namespace)) {
+            return new QualifiedName(null, localName.isEmpty()
+                    ? messageTypeResolver.resolveOrThrow(handler.payloadType()).qualifiedName().localName()
+                    : localName);
+        }
         if (!namespace.isEmpty() && !localName.isEmpty()) {
             return new QualifiedName(namespace, localName);
         }

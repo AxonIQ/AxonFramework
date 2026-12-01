@@ -23,6 +23,7 @@ import org.axonframework.messaging.core.NamespaceMessageTypeResolver;
 import org.axonframework.messaging.core.QualifiedName;
 import org.axonframework.messaging.core.annotation.AnnotationMessageTypeResolver;
 import org.axonframework.messaging.core.annotation.ClasspathHandlerDefinition;
+import org.axonframework.messaging.core.annotation.Namespace;
 import org.axonframework.messaging.core.annotation.ClasspathParameterResolverFactory;
 import org.axonframework.messaging.core.annotation.UnsupportedHandlerException;
 import org.axonframework.messaging.core.unitofwork.StubProcessingContext;
@@ -364,6 +365,86 @@ class RepeatedEventHandlerTest {
             // then
             // an empty namespace is the attribute's default, so the namespace of the payload type applies
             assertThat(component.supportedEvents()).containsExactly(ORDERS_ORDER_PLACED);
+        }
+
+        @Test
+        void subscribesToTheBareLocalNameThroughNamespaceNone() {
+            // given
+            var handler = new Object() {
+                @SuppressWarnings("unused")
+                @EventHandler(namespace = Namespace.NONE, name = "OrderPlaced")
+                void on(OrderPlaced event) {
+                    // Unimportant
+                }
+            };
+
+            // when
+            var component = componentFor(handler);
+
+            // then
+            assertThat(component.supportedEvents()).containsExactly(BARE_ORDER_PLACED);
+        }
+
+        @Test
+        void invokesTheMethodForAnEventStoredUnderTheBareNameThroughNamespaceNone() {
+            // given
+            List<String> handled = new ArrayList<>();
+            var handler = new Object() {
+                @SuppressWarnings("unused")
+                @EventHandler(namespace = Namespace.NONE, name = "OrderPlaced")
+                void on(OrderPlaced event) {
+                    handled.add(event.orderId());
+                }
+            };
+            var component = componentFor(handler);
+
+            // when
+            handle(component, orderPlaced(BARE_ORDER_PLACED, "order-1"));
+
+            // then
+            assertThat(handled).containsExactly("order-1");
+        }
+
+        @Test
+        void subscribesToTheLocalNameOfThePayloadWithoutNamespaceThroughNamespaceNoneAlone() {
+            // given
+            var handler = new Object() {
+                @SuppressWarnings("unused")
+                @EventHandler(namespace = Namespace.NONE)
+                void on(OrderPlaced event) {
+                    // Unimportant
+                }
+            };
+
+            // when
+            var component = componentFor(handler);
+
+            // then
+            assertThat(component.supportedEvents()).containsExactly(BARE_ORDER_PLACED);
+        }
+
+        @Test
+        void subscribesToTheSameNameThroughNamespaceDefaultAsThroughOmittingIt() {
+            // given
+            var withDefault = new Object() {
+                @SuppressWarnings("unused")
+                @EventHandler(namespace = Namespace.DEFAULT)
+                void on(OrderPlaced event) {
+                    // Unimportant
+                }
+            };
+            var omitted = new Object() {
+                @SuppressWarnings("unused")
+                @EventHandler
+                void on(OrderPlaced event) {
+                    // Unimportant
+                }
+            };
+
+            // when / then
+            assertThat(componentFor(withDefault).supportedEvents())
+                    .isEqualTo(componentFor(omitted).supportedEvents())
+                    .containsExactly(ORDERS_ORDER_PLACED);
         }
 
         @Test

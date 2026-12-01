@@ -60,9 +60,24 @@ import java.lang.annotation.Target;
 public @interface Namespace {
 
     /**
-     * The namespace (or bounded context) defined by this annotation.
+     * The value that leaves the namespace unset. Omitting the attribute, writing {@code ""} and writing this constant
+     * are the same. An unset namespace follows the default of the component reading it: for a message the namespace
+     * the resolver derives (the Java package for the stock resolver), for an event handler the namespace of the
+     * payload's resolved name, which may itself be a {@code @Namespace} or none.
+     */
+    String DEFAULT = "";
+
+    /**
+     * The value declaring that a name has no namespace. It is translated to a {@code null} namespace and never
+     * reaches a {@link QualifiedName}, which rejects {@code #} in its parts.
+     */
+    String NONE = "#";
+
+    /**
+     * The namespace (or bounded context) defined by this annotation. Use {@link #NONE} for no namespace, and
+     * {@link #DEFAULT} (the default) to leave it unset.
      *
      * @return the namespace (or bounded context) defined by this annotation
      */
-    String value() default "";
+    String value() default DEFAULT;
 }

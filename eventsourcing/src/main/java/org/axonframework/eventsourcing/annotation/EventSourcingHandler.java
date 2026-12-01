@@ -115,13 +115,14 @@ public @interface EventSourcingHandler {
      * {@link org.axonframework.messaging.core.QualifiedName#namespace()} of the {@link EventMessage#type()}.
      * <p>
      * Optional. Defaults to the namespace of the event name the payload type resolves to. Cannot be combined with
-     * {@link #eventName()}. Mirrors {@link EventHandler#namespace()}.
+     * {@link #eventName()}. Mirrors {@link EventHandler#namespace()}, including
+     * {@link org.axonframework.messaging.core.annotation.Namespace#NONE} for a name without a namespace.
      *
      * @return the namespace of the event this method handles, or an empty {@code String} to derive it from the payload
      * type
      * @since 5.5.0
      */
-    String namespace() default "";
+    String namespace() default org.axonframework.messaging.core.annotation.Namespace.DEFAULT;
 
     /**
      * The local name of the event this method handles, matching the

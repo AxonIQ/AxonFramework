@@ -15,6 +15,7 @@
  */
 package events.eventhandlers;
 
+import org.axonframework.messaging.core.annotation.Namespace;
 import org.axonframework.messaging.eventhandling.annotation.EventHandler;
 
 import java.util.Map;
@@ -43,6 +44,13 @@ class NameResolutionHandlers {
         // The local name "OrderPlaced" is taken from the @Event annotation on OrderPlacedEvent
     }
     // end::event-handler-partial-name[]
+
+    // tag::event-handler-no-namespace[]
+    @EventHandler(namespace = Namespace.NONE, name = "OrderPlaced")
+    public void onOrderPlacedWithoutNamespace(OrderPlacedEvent event) {
+        // Handles events with qualified name "OrderPlaced", stored without a namespace
+    }
+    // end::event-handler-no-namespace[]
 
     // tag::event-handler-repeated[]
     @EventHandler(namespace = "orders", name = "OrderPlaced")
