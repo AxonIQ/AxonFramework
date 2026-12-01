@@ -41,17 +41,21 @@ import java.lang.annotation.Target;
 public @interface Event {
 
     /**
-     * The namespace or (bounded) context of the event.
+     * The namespace, or bounded context, of the event.
      * <p>
-     * Is used to define the {@link QualifiedName#namespace()} of a fully qualified name.
+     * This becomes the {@link QualifiedName#namespace()} of the event's name.
      * <p>
-     * Defaults to the package name of the annotated class.
+     * Leave this attribute out, or set it to {@code ""} or
+     * {@link org.axonframework.messaging.core.annotation.Namespace#DEFAULT}, when this annotation should not name a
+     * namespace. The framework then looks for a
+     * {@link org.axonframework.messaging.core.annotation.Namespace @Namespace} on the class, an enclosing class, the
+     * package, or the module, and uses the first one that names a namespace. A {@code @Namespace} written on the class
+     * is used even when this attribute names one. When no {@code @Namespace} names one, the stock resolver uses the
+     * package name of the class.
+     * <p>
+     * {@link org.axonframework.messaging.core.annotation.Namespace#NONE} means the event's name has no namespace.
      *
-     * Use {@link org.axonframework.messaging.core.annotation.Namespace#NONE} for an event without a namespace, and
-     * {@link org.axonframework.messaging.core.annotation.Namespace#DEFAULT} (the default) to leave it unset. A
-     * {@link org.axonframework.messaging.core.annotation.Namespace @Namespace} directly on the class takes precedence.
-     *
-     * @return The namespace or (bounded) context of the event.
+     * @return the namespace of the event, or an empty string when this annotation does not name one
      * @see QualifiedName#namespace()
      * @see org.axonframework.messaging.core.annotation.AnnotationMessageTypeResolver
      */
