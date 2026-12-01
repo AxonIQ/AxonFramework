@@ -20,8 +20,10 @@ import org.axonframework.messaging.core.MessageStream;
 import org.axonframework.messaging.eventhandling.annotation.EventHandler;
 import org.junit.jupiter.api.*;
 
+import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
+import java.lang.annotation.Target;
 import java.lang.reflect.AnnotatedElement;
 import java.lang.reflect.Method;
 import java.util.List;
@@ -119,6 +121,20 @@ class AnnotatedHandlerElementTest {
         }
 
         @Test
+        void keepsHandlerAnnotationsOfACustomAnnotationOnEveryOccurrence() throws NoSuchMethodException {
+            // given
+            Method method = Handlers.class.getDeclaredMethod("composedWithSequencingPolicy", String.class);
+
+            // when
+            List<MessageHandlingMember<Handlers>> result = createHandlers(method);
+
+            // then
+            assertThat(result).hasSize(2);
+            assertThat(result).allSatisfy(member -> assertThat(member.<Object>attribute("SequencingPolicy.type"))
+                    .isPresent());
+        }
+
+        @Test
         void createsASingleMemberForASingleHandlerAnnotation() throws NoSuchMethodException {
             // given
             Method method = Handlers.class.getDeclaredMethod("single", String.class);
@@ -171,8 +187,21 @@ class AnnotatedHandlerElementTest {
         boolean enabled() default true;
     }
 
+    @Retention(RetentionPolicy.RUNTIME)
+    @Target(ElementType.METHOD)
+    @EventHandler(name = "First")
+    @EventHandler(name = "Second")
+    @SequencingPolicy
+    @interface ComposedWithSequencingPolicy {
+
+    }
+
     @SuppressWarnings("unused")
     static class Handlers {
+
+        @ComposedWithSequencingPolicy
+        void composedWithSequencingPolicy(String event) {
+        }
 
         @Composed
         void composed(String event) {

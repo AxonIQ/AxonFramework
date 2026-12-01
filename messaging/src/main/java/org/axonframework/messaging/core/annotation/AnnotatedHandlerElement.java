@@ -85,6 +85,11 @@ public final class AnnotatedHandlerElement implements AnnotatedElement {
             }
         }
         this.messageHandlerAttributes = messageHandlerAttributes;
+        // Handler annotations on the annotations of the chain apply to every occurrence, unless the method sets them
+        for (int i = 0; i < chain.size() - 1; i++) {
+            new AnnotatedHandlerAttributes(chain.get(i).annotationType()).getAll()
+                                                                         .forEach(this.handlerAttributes::putIfAbsent);
+        }
     }
 
     /**
