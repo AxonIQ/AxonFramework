@@ -199,6 +199,7 @@ public final class AnnotationUtils {
                                                 overrideOnly)) {
                     found = true;
                     collectAttributes(metaAnn, attributes, overrideOnly);
+                    break;
                 }
             }
         }

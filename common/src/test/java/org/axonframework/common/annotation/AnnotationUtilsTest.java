@@ -514,6 +514,21 @@ class AnnotationUtilsTest {
         }
 
         @Test
+        void findsTheFirstOfSeveralRepeatedMetaAnnotatedAnnotations() throws NoSuchMethodException {
+            Optional<Map<String, Object>> overrideOnlyResult =
+                    findAnnotationAttributes(methodNamed("repeatedKeyedAnnotated"),
+                                             Tagged.class,
+                                             AnnotationUtils.OVERRIDE_ONLY);
+            Optional<Map<String, Object>> defaultResult =
+                    findAnnotationAttributes(methodNamed("repeatedKeyedAnnotated"), Tagged.class);
+
+            assertThat(overrideOnlyResult).hasValueSatisfying(
+                    attributes -> assertThat(attributes).containsEntry("key", "x"));
+            assertThat(defaultResult).hasValueSatisfying(
+                    attributes -> assertThat(attributes).containsEntry("key", "x"));
+        }
+
+        @Test
         void terminatesOnCyclicMetaAnnotations() throws NoSuchMethodException {
             List<Map<String, Object>> taggedFirstResult =
                     findAllAnnotationAttributes(methodNamed("cycleTaggedAnnotated"), Tagged.class);
