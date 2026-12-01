@@ -146,6 +146,11 @@ An undefined `namespace` or `name` is taken from the name the payload type resol
 include::example$events/eventhandlers/NameResolutionHandlers.java[tag=event-handler-partial-name,indent=0]
 ----
 
+[WARNING]
+====
+A payload without an `@Event` annotation resolves to its package and simple name. `Map` resolves to `java.util.Map`. Setting only `name` keeps that namespace, so `@EventHandler(name = "OrderPlaced")` on a `Map` parameter subscribes to `java.util.OrderPlaced`. That handler does not receive an event published as `orders.OrderPlaced`. Set both `namespace` and `name`, or set `eventName`, when the payload has no name of its own.
+====
+
 Alternatively, the `eventName` attribute takes the fully qualified name, for example `"orders.OrderPlaced"`.
 It cannot be combined with `namespace` or `name`.
 
