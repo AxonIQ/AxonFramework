@@ -85,10 +85,15 @@ public final class AnnotatedHandlerElement implements AnnotatedElement {
             }
         }
         this.messageHandlerAttributes = messageHandlerAttributes;
-        // Handler annotations on the annotations of the chain apply to every occurrence, unless the method sets them
+        // Handler annotations on the annotations of the chain apply to every occurrence, with the attributes of the
+        // annotation instance overriding same-named ones, unless the method or the occurrence already set them
         for (int i = 0; i < chain.size() - 1; i++) {
-            new AnnotatedHandlerAttributes(chain.get(i).annotationType()).getAll()
-                                                                         .forEach(this.handlerAttributes::putIfAbsent);
+            Map<String, Object> overrides = attributesInChain(chain, i);
+            new AnnotatedHandlerAttributes(chain.get(i).annotationType()).getAll().forEach(
+                    (key, value) -> this.handlerAttributes.putIfAbsent(
+                            key, overrides.getOrDefault(key.substring(key.indexOf('.') + 1), value)
+                    )
+            );
         }
     }
 

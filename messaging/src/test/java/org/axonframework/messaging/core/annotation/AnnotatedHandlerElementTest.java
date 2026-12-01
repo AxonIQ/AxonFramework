@@ -135,6 +135,22 @@ class AnnotatedHandlerElementTest {
         }
 
         @Test
+        void appliesAttributesOfACustomAnnotationToItsHandlerMetaAnnotationsOnEveryOccurrence()
+                throws NoSuchMethodException {
+            // given
+            Method method = Handlers.class.getDeclaredMethod("overridingComposed", String.class);
+
+            // when
+            List<MessageHandlingMember<Handlers>> result = createHandlers(method);
+
+            // then
+            assertThat(result).extracting(member -> member.<String>attribute("EventHandler.name").orElseThrow())
+                              .containsExactly("First", "Second");
+            assertThat(result).allSatisfy(member -> assertThat(member.<Boolean>attribute("Policy.enabled"))
+                    .contains(false));
+        }
+
+        @Test
         void createsASingleMemberForASingleHandlerAnnotation() throws NoSuchMethodException {
             // given
             Method method = Handlers.class.getDeclaredMethod("single", String.class);
@@ -196,8 +212,30 @@ class AnnotatedHandlerElementTest {
 
     }
 
+    @Retention(RetentionPolicy.RUNTIME)
+    @Target({ElementType.METHOD, ElementType.ANNOTATION_TYPE})
+    @HasHandlerAttributes
+    @interface Policy {
+
+        boolean enabled() default true;
+    }
+
+    @Retention(RetentionPolicy.RUNTIME)
+    @Target(ElementType.METHOD)
+    @Policy(enabled = true)
+    @EventHandler(name = "First")
+    @EventHandler(name = "Second")
+    @interface OverridingComposed {
+
+        boolean enabled() default true;
+    }
+
     @SuppressWarnings("unused")
     static class Handlers {
+
+        @OverridingComposed(enabled = false)
+        void overridingComposed(String event) {
+        }
 
         @ComposedWithSequencingPolicy
         void composedWithSequencingPolicy(String event) {
