@@ -46,13 +46,13 @@ import java.util.Set;
  * As an {@link AnnotatedElement}, an occurrence exposes the method annotation its chain starts with, together with all
  * annotations of the method that are not message handler annotations.
  * <p>
- * This class is internal, as it only serves the creation of {@link MessageHandlingMember MessageHandlingMembers} by
- * the {@link AnnotatedMessageHandlingMemberDefinition}.
+ * Callers pass an instance to {@link MethodInvokingMessageHandlingMember} when a method declares several message
+ * handler annotations. Instances come from {@link #of}.
  *
  * @author Allard Buijze
  * @since 5.5.0
  */
-final class AnnotatedHandlerElement implements AnnotatedElement {
+public final class AnnotatedHandlerElement implements AnnotatedElement {
 
     private final Method method;
     private final int index;

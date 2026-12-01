@@ -320,7 +320,7 @@ public class AnnotatedHandlerInspector<T> {
     }
 
     private static <M extends MessageHandlingMember<?>> List<M> mostSpecificDeclaration(List<M> existing,
-                                                                                       List<M> candidate) {
+                                                                                        List<M> candidate) {
         Class<?> existingType = existing.getFirst().declaringClass();
         Class<?> candidateType = candidate.getFirst().declaringClass();
         if (existingType.equals(candidateType)) {
