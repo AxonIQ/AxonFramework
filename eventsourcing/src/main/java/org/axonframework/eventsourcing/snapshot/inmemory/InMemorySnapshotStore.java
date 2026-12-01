@@ -20,11 +20,14 @@ import org.axonframework.common.infra.ComponentDescriptor;
 import org.axonframework.conversion.ConversionException;
 import org.axonframework.conversion.Converter;
 import org.axonframework.eventsourcing.snapshot.api.Snapshot;
+import org.axonframework.eventsourcing.snapshot.api.SnapshotMatch;
+import org.axonframework.eventsourcing.snapshot.api.SnapshotQuery;
 import org.axonframework.eventsourcing.snapshot.store.SnapshotStore;
 import org.axonframework.messaging.core.QualifiedName;
 import org.axonframework.messaging.core.unitofwork.ProcessingContext;
 import org.jspecify.annotations.Nullable;
 
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
@@ -91,6 +94,36 @@ public class InMemorySnapshotStore implements SnapshotStore {
     }
 
     @Override
+    public CompletableFuture<@Nullable SnapshotMatch> load(List<SnapshotQuery> queries, Object identifier,
+                                                           @Nullable ProcessingContext context) {
+        List<SnapshotQuery> queryList =
+            List.copyOf(Objects.requireNonNull(queries, "The queries parameter must not be null."));
+        Objects.requireNonNull(identifier, "The identifier parameter must not be null.");
+
+        if (queryList.isEmpty()) {
+            throw new IllegalArgumentException("The queries parameter must not be empty.");
+        }
+
+        for (SnapshotQuery query : queryList) {
+            Map<Object, Snapshot> entitiesByIdentifier = entitiesByIdentifierByName.get(query.qualifiedName());
+            Snapshot stored = entitiesByIdentifier == null ? null : entitiesByIdentifier.get(identifier);
+
+            if (stored != null && query.accepts(stored.version())) {
+                return CompletableFuture.completedFuture(
+                    new SnapshotMatch(query.qualifiedName(), copySnapshot(stored))
+                );
+            }
+        }
+
+        return CompletableFuture.completedFuture(null);
+    }
+
+    /*
+     * Temporary: implemented only because SnapshotStore keeps this deprecated method so Axoniq Framework keeps
+     * compiling. Remove together with it.
+     */
+    @Override
+    @Deprecated(since = "5.4.3", forRemoval = true)
     public CompletableFuture<@Nullable Snapshot> load(QualifiedName qualifiedName, Object identifier,
                                                       @Nullable ProcessingContext context) {
         Objects.requireNonNull(qualifiedName, "The qualifiedName parameter must not be null.");
