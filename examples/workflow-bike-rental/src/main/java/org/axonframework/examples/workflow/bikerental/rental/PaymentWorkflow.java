@@ -33,6 +33,7 @@ import org.springframework.stereotype.Component;
 
 import java.time.Duration;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 
 import static io.axoniq.framework.workflow.dsl.api.EventAssociationsUtils.equalsTo;
@@ -53,7 +54,17 @@ public class PaymentWorkflow {
     private static final int RENTAL_FEE = 10;
     private static final Duration STEP_TIMEOUT = Duration.ofSeconds(5);
     private static final Duration RETRY_DELAY = Duration.ofSeconds(5);
-    private static final Duration PAYMENT_OUTCOME_TIMEOUT = Duration.ofSeconds(240);
+    private static final int MAX_PREPARE_ATTEMPTS = 6;
+    private static final Duration CONFIRMATION_WINDOW = Duration.ofSeconds(240);
+    /**
+     * Deadline of the payment outcome waits. These are registered before the payment is prepared, so their clock
+     * starts ticking during preparation. The worst case preparation time (every attempt using its full step timeout
+     * and retry delay) is added, so the customer always keeps the full {@link #CONFIRMATION_WINDOW} after the payment
+     * is prepared.
+     */
+    private static final Duration PAYMENT_OUTCOME_TIMEOUT = CONFIRMATION_WINDOW.plus(
+            STEP_TIMEOUT.plus(RETRY_DELAY).multipliedBy(MAX_PREPARE_ATTEMPTS)
+    );
 
     @Workflow(
             startOnEventClass = BikeRequestedEvent.class,
@@ -74,7 +85,15 @@ public class PaymentWorkflow {
                 ctx, "paymentRejected", PaymentRejectedEvent.class, paymentReference, PAYMENT_OUTCOME_TIMEOUT
         );
 
-        String paymentId = preparePayment(ctx, paymentReference);
+        var preparedPaymentId = preparePayment(ctx, paymentReference);
+        if (preparedPaymentId.isEmpty()) {
+            // No payment id was handed out, so the customer cannot confirm or reject anything.
+            cancelIfRunning(confirmed);
+            cancelIfRunning(rejected);
+            rejectRequest(ctx, bikeId, renter);
+            return;
+        }
+        String paymentId = preparedPaymentId.get();
 
         switch (awaitPaymentOutcome(ctx, confirmed, rejected)) {
             case CONFIRMED -> approveRequest(ctx, bikeId, renter);
@@ -86,9 +105,9 @@ public class PaymentWorkflow {
         }
     }
 
-    private String preparePayment(SimpleWorkflowContext ctx, String paymentReference) {
+    private Optional<String> preparePayment(SimpleWorkflowContext ctx, String paymentReference) {
         // A step name identifies a step durably, so each attempt needs its own step names.
-        for (int attempt = 1; ; attempt++) {
+        for (int attempt = 1; attempt <= MAX_PREPARE_ATTEMPTS; attempt++) {
             // Wait before sending, so the event cannot arrive before the workflow listens.
             var paymentPrepared = waitForPaymentEvent(
                     ctx, "paymentPrepared" + attempt, PaymentPreparedEvent.class, paymentReference, STEP_TIMEOUT
@@ -99,8 +118,7 @@ public class PaymentWorkflow {
 
             if (ctx.allMatch(WorkflowStepResult::success, preparePayment, paymentPrepared).success()) {
                 return paymentPrepared.resultAs(PaymentPreparedEvent.class)
-                                      .map(PaymentPreparedEvent::paymentId)
-                                      .orElseThrow();
+                                      .map(PaymentPreparedEvent::paymentId);
             }
             // allMatch stops at the first failure, so the other step may still be running.
             cancelIfRunning(preparePayment);
@@ -108,6 +126,8 @@ public class PaymentWorkflow {
             logger.info("Payment {} not prepared in attempt {}.", paymentReference, attempt);
             ctx.sleep("retryPayment" + attempt, RETRY_DELAY);
         }
+        logger.warn("Payment {} not prepared after {} attempts.", paymentReference, MAX_PREPARE_ATTEMPTS);
+        return Optional.empty();
     }
 
     private PaymentOutcome awaitPaymentOutcome(SimpleWorkflowContext ctx,
