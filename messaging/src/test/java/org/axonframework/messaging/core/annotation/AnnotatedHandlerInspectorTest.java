@@ -33,6 +33,9 @@ import org.axonframework.messaging.core.unitofwork.ProcessingContext;
 import org.axonframework.messaging.core.unitofwork.StubProcessingContext;
 import org.axonframework.messaging.eventhandling.EventMessage;
 import org.axonframework.messaging.eventhandling.annotation.EventHandler;
+import org.axonframework.messaging.queryhandling.GenericQueryMessage;
+import org.axonframework.messaging.queryhandling.QueryMessage;
+import org.axonframework.messaging.queryhandling.annotation.QueryHandler;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.*;
 
@@ -238,6 +241,12 @@ class AnnotatedHandlerInspectorTest {
         assertThatThrownBy(() -> commandHandler.handle(command, StubProcessingContext.forMessage(command), target)
                                                .ignoreEntries().asCompletableFuture().join())
                 .hasRootCauseInstanceOf(MessageTypeNotResolvedException.class);
+
+        var query = new GenericQueryMessage(new MessageType(String.class), "query");
+        var queryHandler = testSubject.getUniqueHandlers(ResultHandler.class, QueryMessage.class).getFirst();
+        assertThatThrownBy(() -> queryHandler.handle(query, StubProcessingContext.forMessage(query), target)
+                                            .ignoreEntries().asCompletableFuture().join())
+                .hasRootCauseInstanceOf(MessageTypeNotResolvedException.class);
     }
 
     private static class ResultHandler {
@@ -249,6 +258,11 @@ class AnnotatedHandlerInspectorTest {
 
         @CommandHandler
         int handle(String command) {
+            return 1;
+        }
+
+        @QueryHandler
+        int query(String query) {
             return 1;
         }
     }
