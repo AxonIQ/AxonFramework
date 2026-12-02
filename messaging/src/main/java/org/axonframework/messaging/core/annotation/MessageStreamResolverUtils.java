@@ -17,6 +17,7 @@
 package org.axonframework.messaging.core.annotation;
 
 import org.jspecify.annotations.Nullable;
+import org.axonframework.common.ObjectUtils;
 import org.axonframework.common.annotation.Internal;
 import org.axonframework.messaging.core.DelayedMessageStream;
 import org.axonframework.messaging.core.FluxUtils;
@@ -31,9 +32,9 @@ import org.axonframework.common.util.ClasspathResolver;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
-import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.Function;
 import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
 
@@ -63,6 +64,21 @@ import java.util.stream.StreamSupport;
 public class MessageStreamResolverUtils {
 
     /**
+     * Resolves an event handler result into a stream. If the resolver supplies no message type for a payload, the
+     * stream retains the payload with a message type derived from its class. The framework can use that payload as
+     * entity state or discard it. Command and query results are replies and require strict type resolution.
+     *
+     * @param result       The event handler result to map into a stream.
+     * @param typeResolver The resolver used to look up each payload's message type.
+     * @return The stream of resolved messages.
+     */
+    static MessageStream<?> resolveToStreamIgnoringUnresolvedTypes(@Nullable Object result,
+                                                                  MessageTypeResolver typeResolver) {
+        return resolve(result, value -> typeResolver.resolve(value)
+                                                    .orElseGet(() -> new MessageType(ObjectUtils.nullSafeTypeOf(value))), true);
+    }
+
+    /**
      * Resolves the given {@code result} into a {@link MessageStream} that may carry several {@link Message Messages},
      * using the {@code typeResolver} when a {@code Message} is constructed to define the {@link MessageType}.
      * <p>
@@ -87,7 +103,7 @@ public class MessageStreamResolverUtils {
      */
     public static MessageStream<?> resolveToStream(@Nullable Object result,
                                                    MessageTypeResolver typeResolver) {
-        return resolve(result, typeResolver, true);
+        return resolve(result, typeResolver::resolveOrThrow, true);
     }
 
     /**
@@ -107,13 +123,12 @@ public class MessageStreamResolverUtils {
      */
     public static MessageStream<?> resolveToSingleStream(@Nullable Object result,
                                                          MessageTypeResolver typeResolver) {
-        return resolve(result, typeResolver, false);
+        return resolve(result, typeResolver::resolveOrThrow, false);
     }
 
     private static MessageStream<?> resolve(@Nullable Object result,
-                                            MessageTypeResolver typeResolver,
+                                            Function<Object, MessageType> resolveType,
                                             boolean spreadIterables) {
-        Objects.requireNonNull(typeResolver, "The Message Type Resolver must not be null.");
         if (result == null) {
             return MessageStream.empty();
         }
@@ -121,10 +136,10 @@ public class MessageStreamResolverUtils {
         // Handle Project Reactor types first with traditional if-statements
         if (ClasspathResolver.projectReactorOnClasspath()) {
             if (result instanceof Mono<?> mono) {
-                return MonoUtils.asSingle(mono.map(r -> new GenericMessage(typeResolver.resolveOrThrow(r), r)));
+                return MonoUtils.asSingle(mono.map(r -> new GenericMessage(resolveType.apply(r), r)));
             }
             if (result instanceof Flux<?> flux) {
-                return FluxUtils.asMessageStream(flux.map(r -> new GenericMessage(typeResolver.resolveOrThrow(r), r)));
+                return FluxUtils.asMessageStream(flux.map(r -> new GenericMessage(resolveType.apply(r), r)));
             }
         }
 
@@ -132,20 +147,20 @@ public class MessageStreamResolverUtils {
         return switch (result) {
             case MessageStream<?> messageStream -> messageStream;
             case CompletableFuture<?> future -> DelayedMessageStream.create(
-                    future.thenApply(r -> asMessageStream(resolve(r, typeResolver, spreadIterables)))
+                    future.thenApply(r -> asMessageStream(resolve(r, resolveType, spreadIterables)))
             );
             case Optional<?> optional when optional.isPresent() -> resolve(optional.get(),
-                                                                           typeResolver,
+                                                                           resolveType,
                                                                            spreadIterables);
             case Optional<?> empty -> MessageStream.empty();
             case Iterable<?> iterable when spreadIterables -> MessageStream.fromStream(
                     StreamSupport.stream(iterable.spliterator(), false)
-                                 .map(r -> new GenericMessage(typeResolver.resolveOrThrow(r), r))
+                                 .map(r -> new GenericMessage(resolveType.apply(r), r))
             );
             case Stream<?> stream -> MessageStream.fromStream(
-                    stream.map(r -> new GenericMessage(typeResolver.resolveOrThrow(r), r))
+                    stream.map(r -> new GenericMessage(resolveType.apply(r), r))
             );
-            default -> MessageStream.just(new GenericMessage(typeResolver.resolveOrThrow(result), result));
+            default -> MessageStream.just(new GenericMessage(resolveType.apply(result), result));
         };
     }
 
