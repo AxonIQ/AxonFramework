@@ -26,6 +26,7 @@ import org.axonframework.messaging.core.interception.annotation.ChainedMessageHa
 import org.axonframework.messaging.core.interception.annotation.MessageHandlerInterceptorMemberChain;
 import org.axonframework.messaging.core.interception.annotation.MessageInterceptingMember;
 import org.axonframework.messaging.core.interception.annotation.NoMoreInterceptors;
+import org.axonframework.messaging.eventhandling.EventMessage;
 import org.jspecify.annotations.Nullable;
 
 import java.lang.reflect.Executable;
@@ -254,9 +255,13 @@ public class AnnotatedHandlerInspector<T> {
      * other message types may produce several results, and thus do spread a returned collection.
      */
     private MessageStream<?> resolveResultToStream(@Nullable Object result, Class<? extends Message> messageType) {
-        return CommandMessage.class.isAssignableFrom(messageType)
-                ? resolveToSingleStream(result, messageTypeResolver)
-                : resolveToStream(result, messageTypeResolver);
+        if (CommandMessage.class.isAssignableFrom(messageType)) {
+            return resolveToSingleStream(result, messageTypeResolver);
+        }
+        if (EventMessage.class.isAssignableFrom(messageType)) {
+            return MessageStreamResolverUtils.resolveToStreamIgnoringUnresolvedTypes(result, messageTypeResolver);
+        }
+        return resolveToStream(result, messageTypeResolver);
     }
 
     private void registerHandler(Class<?> type, MessageHandlingMember<? super T> handler) {

@@ -19,11 +19,14 @@ package org.axonframework.messaging.core.annotation;
 import org.axonframework.common.AxonConfigurationException;
 import org.axonframework.common.util.MockException;
 import org.axonframework.messaging.commandhandling.CommandMessage;
+import org.axonframework.messaging.commandhandling.GenericCommandMessage;
 import org.axonframework.messaging.commandhandling.annotation.CommandHandler;
 import org.axonframework.messaging.core.ClassBasedMessageTypeResolver;
 import org.axonframework.messaging.core.Message;
 import org.axonframework.messaging.core.MessageHandlerInterceptorChain;
 import org.axonframework.messaging.core.MessageStream;
+import org.axonframework.messaging.core.MessageType;
+import org.axonframework.messaging.core.MessageTypeNotResolvedException;
 import org.axonframework.messaging.core.interception.annotation.MessageHandlerInterceptor;
 import org.axonframework.messaging.core.interception.annotation.MessageHandlerInterceptorMemberChain;
 import org.axonframework.messaging.core.unitofwork.ProcessingContext;
@@ -215,6 +218,38 @@ class AnnotatedHandlerInspectorTest {
                     .isInstanceOf(AxonConfigurationException.class)
                     .hasMessageContaining(UnwrapHidingMember.class.getName())
                     .hasMessageContaining("WrappedMessageHandlingMember");
+        }
+    }
+
+    @Test
+    void permitsUnregisteredResultsOnlyForEventHandlers() {
+        var testSubject = AnnotatedHandlerInspector.inspectType(
+                ResultHandler.class, type -> type == String.class ? Optional.of(new MessageType(type)) : Optional.empty(),
+                parameterResolverFactory, ClasspathHandlerDefinition.forClass(ResultHandler.class)
+        );
+        var target = new ResultHandler();
+        var event = asEventMessage("event");
+        var eventHandler = testSubject.getUniqueHandlers(ResultHandler.class, EventMessage.class).getFirst();
+        assertThat(eventHandler.handle(event, StubProcessingContext.forMessage(event), target)
+                               .next().orElseThrow().message().payload()).isEqualTo(1);
+
+        var command = new GenericCommandMessage(new MessageType(String.class), "command");
+        var commandHandler = testSubject.getUniqueHandlers(ResultHandler.class, CommandMessage.class).getFirst();
+        assertThatThrownBy(() -> commandHandler.handle(command, StubProcessingContext.forMessage(command), target)
+                                               .ignoreEntries().asCompletableFuture().join())
+                .hasRootCauseInstanceOf(MessageTypeNotResolvedException.class);
+    }
+
+    private static class ResultHandler {
+
+        @EventHandler
+        int on(String event) {
+            return 1;
+        }
+
+        @CommandHandler
+        int handle(String command) {
+            return 1;
         }
     }
 

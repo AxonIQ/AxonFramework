@@ -18,6 +18,8 @@ package org.axonframework.messaging.core.annotation;
 
 import org.axonframework.messaging.core.ClassBasedMessageTypeResolver;
 import org.axonframework.messaging.core.MessageStream;
+import org.axonframework.messaging.core.MessageType;
+import org.axonframework.messaging.core.MessageTypeNotResolvedException;
 import org.axonframework.messaging.core.MessageTypeResolver;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.*;
@@ -29,6 +31,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.axonframework.messaging.core.annotation.MessageStreamResolverUtils.resolveToSingleStream;
 import static org.axonframework.messaging.core.annotation.MessageStreamResolverUtils.resolveToStream;
 
@@ -44,6 +47,17 @@ class MessageStreamResolverUtilsTest {
     private static final List<String> ELEMENTS = List.of("first", "second", "third");
 
     private final MessageTypeResolver typeResolver = new ClassBasedMessageTypeResolver();
+
+    @Test
+    void onlyLenientResolutionDerivesAnUnregisteredType() {
+        MessageTypeResolver strict = type -> Optional.empty();
+        var stream = MessageStreamResolverUtils.resolveToStreamIgnoringUnresolvedTypes("result", strict);
+        assertThat(stream.next().orElseThrow().message().type()).isEqualTo(new MessageType(String.class));
+        assertThrows(MessageTypeNotResolvedException.class,
+                     () -> resolveToStream("result", strict));
+        assertThrows(MessageTypeNotResolvedException.class,
+                     () -> resolveToSingleStream("result", strict));
+    }
 
     @Nested
     class SeveralResultsExpected {
