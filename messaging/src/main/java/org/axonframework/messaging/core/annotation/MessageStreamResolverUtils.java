@@ -127,7 +127,7 @@ public class MessageStreamResolverUtils {
     }
 
     private static MessageStream<?> resolve(@Nullable Object result,
-                                            Function<Object, MessageType> resolveType,
+                                            Function<Object, MessageType> typeResolver,
                                             boolean spreadIterables) {
         if (result == null) {
             return MessageStream.empty();
@@ -136,10 +136,10 @@ public class MessageStreamResolverUtils {
         // Handle Project Reactor types first with traditional if-statements
         if (ClasspathResolver.projectReactorOnClasspath()) {
             if (result instanceof Mono<?> mono) {
-                return MonoUtils.asSingle(mono.map(r -> new GenericMessage(resolveType.apply(r), r)));
+                return MonoUtils.asSingle(mono.map(r -> new GenericMessage(typeResolver.apply(r), r)));
             }
             if (result instanceof Flux<?> flux) {
-                return FluxUtils.asMessageStream(flux.map(r -> new GenericMessage(resolveType.apply(r), r)));
+                return FluxUtils.asMessageStream(flux.map(r -> new GenericMessage(typeResolver.apply(r), r)));
             }
         }
 
@@ -147,20 +147,20 @@ public class MessageStreamResolverUtils {
         return switch (result) {
             case MessageStream<?> messageStream -> messageStream;
             case CompletableFuture<?> future -> DelayedMessageStream.create(
-                    future.thenApply(r -> asMessageStream(resolve(r, resolveType, spreadIterables)))
+                    future.thenApply(r -> asMessageStream(resolve(r, typeResolver, spreadIterables)))
             );
             case Optional<?> optional when optional.isPresent() -> resolve(optional.get(),
-                                                                           resolveType,
+                                                                           typeResolver,
                                                                            spreadIterables);
             case Optional<?> empty -> MessageStream.empty();
             case Iterable<?> iterable when spreadIterables -> MessageStream.fromStream(
                     StreamSupport.stream(iterable.spliterator(), false)
-                                 .map(r -> new GenericMessage(resolveType.apply(r), r))
+                                 .map(r -> new GenericMessage(typeResolver.apply(r), r))
             );
             case Stream<?> stream -> MessageStream.fromStream(
-                    stream.map(r -> new GenericMessage(resolveType.apply(r), r))
+                    stream.map(r -> new GenericMessage(typeResolver.apply(r), r))
             );
-            default -> MessageStream.just(new GenericMessage(resolveType.apply(result), result));
+            default -> MessageStream.just(new GenericMessage(typeResolver.apply(result), result));
         };
     }
 
