@@ -857,7 +857,7 @@ class AnnotatedCommandHandlingComponentTest {
 
             // when / then
             assertThatThrownBy(() -> annotatedComponent(handler))
-                    .isInstanceOf(AxonConfigurationException.class)
+                    .isInstanceOf(UnsupportedHandlerException.class)
                     .hasMessageContaining("@MetadataValue");
         }
 
