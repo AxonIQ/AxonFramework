@@ -26,6 +26,7 @@ import org.axonframework.messaging.core.interception.annotation.MessageHandlerIn
 import org.axonframework.messaging.core.interception.annotation.MessageInterceptingMember;
 import org.axonframework.messaging.core.interception.annotation.NoMoreInterceptors;
 import org.axonframework.messaging.eventhandling.EventMessage;
+import org.axonframework.messaging.queryhandling.QueryMessage;
 import org.jspecify.annotations.Nullable;
 
 import java.lang.reflect.Executable;
@@ -247,11 +248,23 @@ public class AnnotatedHandlerInspector<T> {
      * Resolves a handler's return value into a {@link MessageStream}, taking the {@code messageType} the handler is
      * subscribed for into account to decide how many {@link Message Messages} it may produce.
      * <p>
-     * Handlers of {@link CommandMessage CommandMessages} produce exactly one result, as expressed by
-     * {@link org.axonframework.messaging.commandhandling.CommandHandler} returning a {@link MessageStream.Single}. A
-     * collection returned by such a handler is therefore carried as the payload of a single {@link Message}, since
-     * spreading it over one {@code Message} per element would silently discard all elements but the first. Handlers of
-     * other message types may produce several results, and thus do spread a returned collection.
+     * Command handlers resolve to a single, strictly typed {@link Message}: they produce exactly one result, as
+     * expressed by {@link org.axonframework.messaging.commandhandling.CommandHandler} returning a
+     * {@link MessageStream.Single}. A collection returned by such a handler is therefore carried as the payload of a
+     * single {@link Message}, since spreading it over one {@code Message} per element would silently discard all
+     * elements but the first.
+     * <p>
+     * Event handlers tolerate result types the {@code messageTypeResolver} cannot resolve, as the framework may use
+     * their result as entity state or discard it. They may produce several results, and thus do spread a returned
+     * collection.
+     * <p>
+     * Query handlers and all other handler kinds may produce several results too, and thus do spread a returned
+     * collection as well. They resolve strictly, requiring the {@code messageTypeResolver} to resolve the type of
+     * each result.
+     *
+     * @param result      the handler's return value to resolve into a {@link MessageStream}
+     * @param messageType the message type the handler is subscribed for
+     * @return the {@link MessageStream} resolved from the handler's return value
      */
     private MessageStream<?> resolveResultToStream(@Nullable Object result, Class<? extends Message> messageType) {
         if (CommandMessage.class.isAssignableFrom(messageType)) {
@@ -260,6 +273,12 @@ public class AnnotatedHandlerInspector<T> {
         if (EventMessage.class.isAssignableFrom(messageType)) {
             return MessageStreamResolverUtils.resolveToStreamIgnoringUnresolvedTypes(result, messageTypeResolver);
         }
+        if (QueryMessage.class.isAssignableFrom(messageType)) {
+            return resolveToStream(result, messageTypeResolver);
+        }
+        // Other handler kinds, such as @ResetHandler (ResetContext), @ReplayStatusChangedHandler
+        // (ReplayStatusChanged), and handlers of the plain Message type (@MessageHandlerInterceptor,
+        // @ExceptionHandler, @MessageHandler, and MessageStreamResolver#apply), reach this method at handle time too.
         return resolveToStream(result, messageTypeResolver);
     }
 
