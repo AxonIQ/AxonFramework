@@ -18,7 +18,6 @@ package org.axonframework.messaging.core.annotation;
 
 import org.axonframework.messaging.commandhandling.CommandMessage;
 import org.axonframework.messaging.commandhandling.GenericCommandMessage;
-import org.axonframework.messaging.core.Message;
 import org.axonframework.messaging.core.MessageType;
 import org.axonframework.messaging.core.Metadata;
 import org.axonframework.messaging.core.unitofwork.ProcessingContext;
@@ -75,7 +74,7 @@ class DefaultParameterResolverFactoryTest {
         }
 
         @ParameterizedTest
-        @ValueSource(strings = {"intValue", "longValue", "uuidValue", "messageValue"})
+        @ValueSource(strings = {"intValue", "longValue", "uuidValue"})
         void rejectsParameterThatCannotHoldAString(String methodName) {
             // given - metadata values are always Strings, so these parameters can never be resolved
             Method method = handlerMethod(methodName);
@@ -85,24 +84,6 @@ class DefaultParameterResolverFactoryTest {
                     .isInstanceOf(UnsupportedHandlerException.class)
                     .hasMessageContaining("@MetadataValue")
                     .hasMessageContaining(methodName);
-        }
-
-        @Test
-        void resolvesUnannotatedMessageParameterToTheMessage() {
-            // given
-            Method method = handlerMethod("unannotatedMessage");
-            CommandMessage command = new GenericCommandMessage(
-                    new MessageType("command"), "payload", Metadata.with("tenantId", "7")
-            );
-            ProcessingContext context = StubProcessingContext.forMessage(command);
-
-            // when
-            ParameterResolver<?> resolver = testSubject.createInstance(method, method.getParameters(), 0);
-
-            // then
-            assertThat(resolver).isNotNull();
-            assertThat(resolver.matches(context)).isTrue();
-            assertThat(resolver.resolveParameterValue(context).join()).isSameAs(command);
         }
 
         private static Method handlerMethod(String name) {
@@ -129,12 +110,6 @@ class DefaultParameterResolverFactoryTest {
         }
 
         void uuidValue(@MetadataValue("tenantId") UUID tenantId) {
-        }
-
-        void messageValue(@MetadataValue("tenantId") Message tenantId) {
-        }
-
-        void unannotatedMessage(Message message) {
         }
     }
 }

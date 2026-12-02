@@ -45,6 +45,9 @@ public class DefaultParameterResolverFactory implements ParameterResolverFactory
                                                Parameter[] parameters,
                                                int parameterIndex) {
         Class<?> parameterType = parameters[parameterIndex].getType();
+        if (Message.class.isAssignableFrom(parameterType)) {
+            return new MessageParameterResolver(parameterType);
+        }
         Optional<Map<String, Object>> metadataValueAnnotation =
                 AnnotationUtils.findAnnotationAttributes(parameters[parameterIndex], MetadataValue.class);
         if (metadataValueAnnotation.isPresent()) {
@@ -56,9 +59,6 @@ public class DefaultParameterResolverFactory implements ParameterResolverFactory
                                 + " of String.", executable);
             }
             return new AnnotatedMetadataParameterResolver(metadataValueAnnotation.get(), parameterType);
-        }
-        if (Message.class.isAssignableFrom(parameterType)) {
-            return new MessageParameterResolver(parameterType);
         }
         if (Metadata.class.isAssignableFrom(parameterType)) {
             return MetadataParameterResolver.INSTANCE;
