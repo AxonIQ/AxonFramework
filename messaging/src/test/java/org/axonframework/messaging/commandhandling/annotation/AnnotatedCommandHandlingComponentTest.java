@@ -847,6 +847,7 @@ class AnnotatedCommandHandlingComponentTest {
                 void intercept(Integer payload, @MetadataValue("tenantId") int tenantId) {
                     // method implementation not relevant
                 }
+
                 @CommandHandler
                 void handle(Integer payload) {
                     // method implementation not relevant
