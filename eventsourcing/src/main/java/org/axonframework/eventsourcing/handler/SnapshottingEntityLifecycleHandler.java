@@ -213,8 +213,6 @@ public class SnapshottingEntityLifecycleHandler<I, E> implements EntityLifecycle
         try {
             stored = snapshotStore.store(versionedType.qualifiedName(), identifier, newSnapshot, context);
         } catch (Exception e) {
-            // A store can fail before it returns a future, e.g. when the transport rejects an oversized snapshot.
-            // Snapshotting is best effort, so that must not fail the sourcing of the entity either.
             stored = CompletableFuture.failedFuture(e);
         }
 
