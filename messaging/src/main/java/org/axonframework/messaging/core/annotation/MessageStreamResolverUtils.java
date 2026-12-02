@@ -64,21 +64,6 @@ import java.util.stream.StreamSupport;
 public class MessageStreamResolverUtils {
 
     /**
-     * Resolves an event handler result into a stream. If the resolver supplies no message type for a payload, the
-     * stream retains the payload with a message type derived from its class. The framework can use that payload as
-     * entity state or discard it. Command and query results are replies and require strict type resolution.
-     *
-     * @param result       The event handler result to map into a stream.
-     * @param typeResolver The resolver used to look up each payload's message type.
-     * @return The stream of resolved messages.
-     */
-    static MessageStream<?> resolveToStreamIgnoringUnresolvedTypes(@Nullable Object result,
-                                                                  MessageTypeResolver typeResolver) {
-        return resolve(result, value -> typeResolver.resolve(value)
-                                                    .orElseGet(() -> new MessageType(ObjectUtils.nullSafeTypeOf(value))), true);
-    }
-
-    /**
      * Resolves the given {@code result} into a {@link MessageStream} that may carry several {@link Message Messages},
      * using the {@code typeResolver} when a {@code Message} is constructed to define the {@link MessageType}.
      * <p>
@@ -124,6 +109,21 @@ public class MessageStreamResolverUtils {
     public static MessageStream<?> resolveToSingleStream(@Nullable Object result,
                                                          MessageTypeResolver typeResolver) {
         return resolve(result, typeResolver::resolveOrThrow, false);
+    }
+
+    /**
+     * Resolves an event handler result into a stream. If the resolver supplies no message type for a payload, the
+     * stream retains the payload with a message type derived from its class. The framework can use that payload as
+     * entity state or discard it. Command and query results are replies and require strict type resolution.
+     *
+     * @param result       The event handler result to map into a stream.
+     * @param typeResolver The resolver used to look up each payload's message type.
+     * @return The stream of resolved messages.
+     */
+    static MessageStream<?> resolveToStreamIgnoringUnresolvedTypes(@Nullable Object result,
+                                                                  MessageTypeResolver typeResolver) {
+        return resolve(result, value -> typeResolver.resolve(value)
+                                                    .orElseGet(() -> new MessageType(ObjectUtils.nullSafeTypeOf(value))), true);
     }
 
     private static MessageStream<?> resolve(@Nullable Object result,
