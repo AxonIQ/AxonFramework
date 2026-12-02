@@ -66,6 +66,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -363,6 +364,66 @@ class SnapshottingEntityLifecycleHandlerTest {
     }
 
     @Nested
+    class WhenSnapshotStoreFails {
+
+        @Test
+        void sourcingSucceedsAndLogsWarningWhenStoreThrows() {
+            // given
+            SnapshottingEntityLifecycleHandler<String, Account> failingHandler = handlerOn(
+                eventStore,
+                SnapshotPolicy.afterEvents(2),
+                snapshotStoreStoring(() -> {
+                    throw new IllegalStateException("Snapshot exceeds the maximum message size");
+                })
+            );
+            publish(
+                new AccountCreated(ACCOUNT_ID, "Alice"),
+                new FundsDeposited(ACCOUNT_ID, 100),
+                new FundsDeposited(ACCOUNT_ID, 200)
+            );
+            handlerLog.clear();
+
+            // when
+            Account account = source(failingHandler);
+
+            // then
+            assertThat(account).isEqualTo(new Account(ACCOUNT_ID, "Alice", 300));
+            assertThat(handlerLog.getEvents())
+                .extracting(LogEvent::getMessage)
+                .extracting(Message::getFormattedMessage)
+                .contains("Snapshotting failed for Account#0.0.1 with identifier " + ACCOUNT_ID);
+        }
+
+        @Test
+        void sourcingSucceedsAndLogsWarningWhenStoreCompletesExceptionally() {
+            // given
+            SnapshottingEntityLifecycleHandler<String, Account> failingHandler = handlerOn(
+                eventStore,
+                SnapshotPolicy.afterEvents(2),
+                snapshotStoreStoring(() -> CompletableFuture.failedFuture(
+                    new IllegalStateException("Snapshot store unavailable")
+                ))
+            );
+            publish(
+                new AccountCreated(ACCOUNT_ID, "Alice"),
+                new FundsDeposited(ACCOUNT_ID, 100),
+                new FundsDeposited(ACCOUNT_ID, 200)
+            );
+            handlerLog.clear();
+
+            // when
+            Account account = source(failingHandler);
+
+            // then
+            assertThat(account).isEqualTo(new Account(ACCOUNT_ID, "Alice", 300));
+            assertThat(handlerLog.getEvents())
+                .extracting(LogEvent::getMessage)
+                .extracting(Message::getFormattedMessage)
+                .contains("Snapshotting failed for Account#0.0.1 with identifier " + ACCOUNT_ID);
+        }
+    }
+
+    @Nested
     class WhenSubscribed {
 
         @Test
@@ -456,6 +517,12 @@ class SnapshottingEntityLifecycleHandlerTest {
     }
 
     private SnapshottingEntityLifecycleHandler<String, Account> handlerOn(EventStore store, SnapshotPolicy policy) {
+        return handlerOn(store, policy, snapshotStore);
+    }
+
+    private SnapshottingEntityLifecycleHandler<String, Account> handlerOn(EventStore store,
+                                                                          SnapshotPolicy policy,
+                                                                          SnapshotStore snapshotStore) {
         return new SnapshottingEntityLifecycleHandler<>(
             store,
             (id, ctx) -> EventCriteria.havingTags(Tag.of("account", id)),
@@ -475,6 +542,25 @@ class SnapshottingEntityLifecycleHandlerTest {
             Account.class,
             snapshotStore
         );
+    }
+
+    private static SnapshotStore snapshotStoreStoring(Supplier<CompletableFuture<Void>> storeResult) {
+        return new SnapshotStore() {
+            @Override
+            public CompletableFuture<Void> store(QualifiedName qualifiedName, Object identifier, Snapshot snapshot,
+                                                 @Nullable ProcessingContext context) {
+                return storeResult.get();
+            }
+
+            @Override
+            public CompletableFuture<@Nullable Snapshot> load(QualifiedName qualifiedName, Object identifier,
+                                                              @Nullable ProcessingContext context) {
+                return CompletableFuture.completedFuture(null);
+            }
+
+            @Override
+            public void describeTo(ComponentDescriptor descriptor) {}
+        };
     }
 
     private ManagedEntity<String, Account> managedEntity(AtomicReference<Account> stateRef) {
