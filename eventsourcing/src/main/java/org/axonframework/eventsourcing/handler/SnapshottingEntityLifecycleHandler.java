@@ -209,12 +209,18 @@ public class SnapshottingEntityLifecycleHandler<I, E> implements EntityLifecycle
     private void storeSnapshot(I identifier, E entity, Position position, ProcessingContext context) {
         Snapshot newSnapshot = new Snapshot(position, versionedType.version(), entity, ClockUtils.instant(), Map.of());
 
-        snapshotStore.store(versionedType.qualifiedName(), identifier, newSnapshot, context)
-            .whenComplete((voidResult, ex) -> {
-                if (ex != null) {
-                    logger.warn("Snapshotting failed for {} with identifier {}", versionedType, identifier, ex);
-                }
-            });
+        CompletableFuture<Void> stored;
+        try {
+            stored = snapshotStore.store(versionedType.qualifiedName(), identifier, newSnapshot, context);
+        } catch (Exception e) {
+            stored = CompletableFuture.failedFuture(e);
+        }
+
+        stored.whenComplete((voidResult, ex) -> {
+            if (ex != null) {
+                logger.warn("Snapshotting failed for {} with identifier {}", versionedType, identifier, ex);
+            }
+        });
     }
 
     private E convertSnapshotPayload(I identifier, SnapshotEventMessage message) {
