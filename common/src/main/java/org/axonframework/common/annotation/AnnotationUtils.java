@@ -88,9 +88,11 @@ public final class AnnotationUtils {
      * Find the attributes of an annotation of type {@code annotationType} on the given {@code element}. The returned
      * optional has a value present if the annotation has been found, either directly on the {@code element}, or as a
      * meta-annotation. Annotations grouped in the container annotation of a {@link Repeatable} annotation type are
-     * inspected as if they were placed directly, on the {@code element} as well as on meta-annotations. When several
-     * occurrences match, the attributes of the first one are returned; use
-     * {@link #findAllAnnotationAttributes(AnnotatedElement, Class)} to find all of them.
+     * inspected as if they were placed directly, on the {@code element} as well as on meta-annotations. When the
+     * annotation is placed on the {@code element} more than once, the attributes of the first one are returned. When it
+     * is found through several meta-annotations instead, their attributes are merged into one map in declaration
+     * order, so a later occurrence overwrites same-named attributes of an earlier one. Use
+     * {@link #findAllAnnotationAttributes(AnnotatedElement, Class)} to get the attributes of each occurrence.
      * <p>
      * The map of attributes contains all the attributes found on the annotation, as well as attributes of any
      * annotations on which the targeted annotation was placed (directly, or indirectly).
@@ -112,9 +114,11 @@ public final class AnnotationUtils {
      * Find the attributes of an annotation of type {@code annotationType} on the given {@code element}. The returned
      * optional has a value present if the annotation has been found, either directly on the {@code element}, or as a
      * meta-annotation. Annotations grouped in the container annotation of a {@link Repeatable} annotation type are
-     * inspected as if they were placed directly, on the {@code element} as well as on meta-annotations. When several
-     * occurrences match, the attributes of the first one are returned; use
-     * {@link #findAllAnnotationAttributes(AnnotatedElement, Class)} to find all of them.
+     * inspected as if they were placed directly, on the {@code element} as well as on meta-annotations. When the
+     * annotation is placed on the {@code element} more than once, the attributes of the first one are returned. When it
+     * is found through several meta-annotations instead, their attributes are merged into one map in declaration
+     * order, so a later occurrence overwrites same-named attributes of an earlier one. Use
+     * {@link #findAllAnnotationAttributes(AnnotatedElement, Class)} to get the attributes of each occurrence.
      * <p>
      * The map of attributes contains all the attributes found on the annotation. The {@code overrideOnly} parameter
      * defines whether all attributes of any annotation on which the targeted annotation was placed (directly, or
@@ -141,9 +145,11 @@ public final class AnnotationUtils {
      * Find the attributes of an annotation with given {@code annotationName} on the given {@code element}. The returned
      * optional has a value present if the annotation has been found, either directly on the {@code element}, or as a
      * meta-annotation. Annotations grouped in the container annotation of a {@link Repeatable} annotation type are
-     * inspected as if they were placed directly, on the {@code element} as well as on meta-annotations. When several
-     * occurrences match, the attributes of the first one are returned; use
-     * {@link #findAllAnnotationAttributes(AnnotatedElement, Class)} to find all of them.
+     * inspected as if they were placed directly, on the {@code element} as well as on meta-annotations. When the
+     * annotation is placed on the {@code element} more than once, the attributes of the first one are returned. When it
+     * is found through several meta-annotations instead, their attributes are merged into one map in declaration
+     * order, so a later occurrence overwrites same-named attributes of an earlier one. Use
+     * {@link #findAllAnnotationAttributes(AnnotatedElement, Class)} to get the attributes of each occurrence.
      * <p>
      * The map of attributes contains all the attributes found on the annotation, as well as attributes of any
      * annotations on which the targeted annotation was placed (directly, or indirectly).
@@ -161,9 +167,11 @@ public final class AnnotationUtils {
      * Find the attributes of an annotation with given {@code annotationName} on the given {@code element}. The returned
      * optional has a value present if the annotation has been found, either directly on the {@code element}, or as a
      * meta-annotation. Annotations grouped in the container annotation of a {@link Repeatable} annotation type are
-     * inspected as if they were placed directly, on the {@code element} as well as on meta-annotations. When several
-     * occurrences match, the attributes of the first one are returned; use
-     * {@link #findAllAnnotationAttributes(AnnotatedElement, Class)} to find all of them.
+     * inspected as if they were placed directly, on the {@code element} as well as on meta-annotations. When the
+     * annotation is placed on the {@code element} more than once, the attributes of the first one are returned. When it
+     * is found through several meta-annotations instead, their attributes are merged into one map in declaration
+     * order, so a later occurrence overwrites same-named attributes of an earlier one. Use
+     * {@link #findAllAnnotationAttributes(AnnotatedElement, Class)} to get the attributes of each occurrence.
      * <p>
      * The map of attributes contains all the attributes found on the annotation. The {@code overrideOnly} parameter
      * defines whether all attributes of any annotation on which the targeted annotation was placed (directly, or
@@ -199,7 +207,6 @@ public final class AnnotationUtils {
                                                 overrideOnly)) {
                     found = true;
                     collectAttributes(metaAnn, attributes, overrideOnly);
-                    break;
                 }
             }
         }

@@ -36,7 +36,6 @@ import org.axonframework.messaging.core.annotation.MessageHandlingMember;
 import org.axonframework.messaging.core.annotation.MetadataValue;
 import org.axonframework.messaging.core.annotation.WrappedMessageHandlingMember;
 import org.axonframework.messaging.core.interception.annotation.InterceptorChainParameterResolverFactory;
-import org.axonframework.messaging.core.interception.annotation.MessageHandlerInterceptor;
 import org.axonframework.messaging.core.interception.annotation.MessageHandlerInterceptorDefinition;
 import org.axonframework.messaging.core.interception.annotation.MessageInterceptingMember;
 import org.axonframework.messaging.core.unitofwork.ProcessingContext;
@@ -103,7 +102,7 @@ public class AppendCriteriaBuilderDefinition implements HandlerEnhancerDefinitio
 
         private AppendCriteriaBuilderMember(MessageHandlingMember<T> delegate, Method method) {
             super(delegate);
-            Object interceptedType = interceptedTypeOf(delegate, method);
+            Object interceptedType = delegate.attribute(HandlerAttributes.INTERCEPTOR_MESSAGE_TYPE).orElse(null);
             if (interceptedType != CommandMessage.class) {
                 // for example a method also annotated with @EventHandlerInterceptor, which would never see a command
                 throw new AxonConfigurationException(
@@ -135,20 +134,6 @@ public class AppendCriteriaBuilderDefinition implements HandlerEnhancerDefinitio
                     );
                 }
             }
-        }
-
-        /**
-         * Returns the message type the builder intercepts: the first interceptor annotation on the method that does
-         * not intercept commands, if any, as the member reports only one of several interceptor annotations.
-         */
-        private static @Nullable Object interceptedTypeOf(MessageHandlingMember<?> delegate, Method method) {
-            return AnnotationUtils.findAllAnnotationAttributes(method, MessageHandlerInterceptor.class)
-                                  .stream()
-                                  .map(attributes -> attributes.get("messageType"))
-                                  .filter(type -> type != CommandMessage.class)
-                                  .findFirst()
-                                  .orElseGet(() -> delegate.attribute(HandlerAttributes.INTERCEPTOR_MESSAGE_TYPE)
-                                                           .orElse(null));
         }
 
         private static boolean isAllowedParameter(Parameter parameter) {

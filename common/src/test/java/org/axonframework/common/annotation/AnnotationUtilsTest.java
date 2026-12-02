@@ -514,7 +514,7 @@ class AnnotationUtilsTest {
         }
 
         @Test
-        void findsTheFirstOfSeveralRepeatedMetaAnnotatedAnnotations() throws NoSuchMethodException {
+        void mergesTheAttributesOfSeveralRepeatedMetaAnnotatedAnnotations() throws NoSuchMethodException {
             Optional<Map<String, Object>> overrideOnlyResult =
                     findAnnotationAttributes(methodNamed("repeatedKeyedAnnotated"),
                                              Tagged.class,
@@ -522,10 +522,17 @@ class AnnotationUtilsTest {
             Optional<Map<String, Object>> defaultResult =
                     findAnnotationAttributes(methodNamed("repeatedKeyedAnnotated"), Tagged.class);
 
-            assertThat(overrideOnlyResult).hasValueSatisfying(
-                    attributes -> assertThat(attributes).containsEntry("key", "x"));
-            assertThat(defaultResult).hasValueSatisfying(
-                    attributes -> assertThat(attributes).containsEntry("key", "x"));
+            // the second @KeyedTagged overwrites the attributes of the first one
+            assertThat(overrideOnlyResult).hasValue(Map.of("key", "y"));
+            assertThat(defaultResult).hasValue(Map.of("key", "y", "extra", "customExtra"));
+        }
+
+        @Test
+        void findsTheFirstOfSeveralRepeatedAnnotationsPlacedDirectly() throws NoSuchMethodException {
+            Optional<Map<String, Object>> result =
+                    findAnnotationAttributes(methodNamed("repeatedKeyedAnnotated"), KeyedTagged.class);
+
+            assertThat(result).hasValue(Map.of("key", "x", "extra", "defaultExtra"));
         }
 
         @Test
