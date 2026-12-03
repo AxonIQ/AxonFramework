@@ -50,8 +50,9 @@ import java.util.function.UnaryOperator;
  * <p>
  * The configurer automatically configures default components:
  * <ul>
- * <li>Registers an {@link InMemoryTokenStore} if no {@link TokenStore} is present after every
- * {@link ConfigurationEnhancer} has run, so an enhancer can still provide a persistent {@code TokenStore}</li>
+ * <li>Registers an {@link InMemoryTokenStore} if no {@link TokenStore} is present after the
+ * {@link ConfigurationEnhancer}s with an order below {@link Integer#MAX_VALUE} have run, so such an enhancer can
+ * still provide a persistent {@code TokenStore}</li>
  * <li>Automatically wires available {@link TokenStore} and {@link StreamableEventSource} components to all processors</li>
  * <li>Applies shared customizations through the {@link #defaults(BiFunction)} and {@link #defaults(UnaryOperator)} methods</li>
  * </ul>
@@ -221,10 +222,13 @@ public class PooledStreamingEventProcessorsConfigurer {
     }
 
     /**
-     * Registers an {@link InMemoryTokenStore} when no {@link TokenStore} is present. Runs as the last
-     * {@link ConfigurationEnhancer}, so an enhancer that registers a persistent {@code TokenStore} if none is present
-     * (for example a MongoDB module) sees no {@code TokenStore} yet, while a {@code TokenStore} the user registered
-     * still wins over both.
+     * Registers an {@link InMemoryTokenStore} when no {@link TokenStore} is present. Runs with order
+     * {@link Integer#MAX_VALUE}, after every {@link ConfigurationEnhancer} with a lower order, so an enhancer that
+     * registers a persistent {@code TokenStore} if none is present (for example a MongoDB module) sees no
+     * {@code TokenStore} yet, while a {@code TokenStore} the user registered still wins over both.
+     * <p>
+     * Enhancers with the same order run in registration order, so an enhancer with order {@link Integer#MAX_VALUE}
+     * may run after this one and find the in-memory default already present.
      */
     private static class InMemoryTokenStoreDefault implements ConfigurationEnhancer {
 
