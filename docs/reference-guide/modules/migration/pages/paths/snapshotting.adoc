@@ -154,8 +154,7 @@ SnapshotTransformerChain chain = SnapshotTransformerChain.builder()
                 .fromAggregateBased(VersionedType.of("com.example.bank.BankAccount", "0.0.0"))
                 .storedBy(new XStreamConverter(xStream))
                 .to(VersionedType.of("com.example.bank.Account", "1.0.0"))
-                .transform(LegacyAccount.class, legacy -> new Account(legacy.id, legacy.balance))
-                .build())
+                .transform(LegacyAccount.class, legacy -> new Account(legacy.id, legacy.balance)))
         .build();
 
 configurer.componentRegistry(registry -> registry.registerComponent(SnapshotTransformerChain.class, c -> chain));
