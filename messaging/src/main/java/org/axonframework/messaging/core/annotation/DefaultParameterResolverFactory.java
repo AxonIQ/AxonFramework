@@ -53,10 +53,10 @@ public class DefaultParameterResolverFactory implements ParameterResolverFactory
         if (metadataValueAnnotation.isPresent()) {
             if (!parameterType.isAssignableFrom(String.class)) {
                 throw new UnsupportedHandlerException(
-                        "Unable to resolve @MetadataValue parameter " + parameterIndex + " ("
-                                + parameterType.getSimpleName() + ") in handler " + executable.toGenericString()
-                                + ". Metadata values are Strings, so the parameter must be a String or a supertype"
-                                + " of String.", executable);
+                        executable, parameterIndex,
+                        "Metadata values are Strings, so a @MetadataValue parameter must be a String or a supertype"
+                                + " of String."
+                );
             }
             return new AnnotatedMetadataParameterResolver(metadataValueAnnotation.get(), parameterType);
         }

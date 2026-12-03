@@ -83,6 +83,7 @@ class DefaultParameterResolverFactoryTest {
             assertThatThrownBy(() -> testSubject.createInstance(method, method.getParameters(), 0))
                     .isInstanceOf(UnsupportedHandlerException.class)
                     .hasMessageContaining("@MetadataValue")
+                    .hasMessageContaining("parameter tenantId (")
                     .hasMessageContaining(methodName);
         }
 
