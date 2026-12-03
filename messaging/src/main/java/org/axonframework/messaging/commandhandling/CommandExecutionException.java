@@ -84,7 +84,7 @@ public class CommandExecutionException extends HandlerExecutionException {
      * @param detailsType the {@link VersionedType} describing the type and version of the details
      */
     public CommandExecutionException(String message,
-                                     Throwable cause,
+                                     @Nullable Throwable cause,
                                      @Nullable Object details,
                                      @Nullable VersionedType detailsType) {
         super(message, cause, details, detailsType);
@@ -139,7 +139,7 @@ public class CommandExecutionException extends HandlerExecutionException {
      */
     @Internal
     public CommandExecutionException(String message,
-                                     Throwable cause,
+                                     @Nullable Throwable cause,
                                      @Nullable Object details,
                                      @Nullable VersionedType detailsType,
                                      @Nullable Converter converter,
