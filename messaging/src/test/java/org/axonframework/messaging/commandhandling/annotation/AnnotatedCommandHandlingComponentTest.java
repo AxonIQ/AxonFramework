@@ -50,6 +50,8 @@ import org.axonframework.messaging.core.QualifiedName;
 import org.axonframework.messaging.core.annotation.AnnotationMessageTypeResolver;
 import org.axonframework.messaging.core.annotation.ClasspathHandlerDefinition;
 import org.axonframework.messaging.core.annotation.ClasspathParameterResolverFactory;
+import org.axonframework.messaging.core.annotation.MetadataValue;
+import org.axonframework.messaging.core.annotation.UnsupportedHandlerException;
 import org.axonframework.messaging.core.conversion.DelegatingMessageConverter;
 import org.axonframework.messaging.core.interception.annotation.ExceptionHandler;
 import org.axonframework.messaging.core.interception.annotation.MessageHandlerInterceptor;
@@ -836,6 +838,27 @@ class AnnotatedCommandHandlingComponentTest {
             assertThatThrownBy(() -> annotatedComponent(handler))
                     .isInstanceOf(AxonConfigurationException.class)
                     .hasMessageContaining("declare a parameter of type InterceptorChain");
+        }
+
+        @Test
+        void interceptorWithNonStringMetadataValueParameterIsRejected() {
+            // given - metadata values are Strings, so an int parameter can never be resolved
+            var handler = new Object() {
+                @CommandHandlerInterceptor
+                void intercept(Integer payload, @MetadataValue("tenantId") int tenantId) {
+                    // method implementation not relevant
+                }
+
+                @CommandHandler
+                void handle(Integer payload) {
+                    // method implementation not relevant
+                }
+            };
+
+            // when / then
+            assertThatThrownBy(() -> annotatedComponent(handler))
+                    .isInstanceOf(UnsupportedHandlerException.class)
+                    .hasMessageContaining("@MetadataValue");
         }
 
         @Test

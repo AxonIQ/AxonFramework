@@ -116,9 +116,7 @@ public class MethodInvokingMessageHandlingMember<T> implements MessageHandlingMe
         for (int i = 0; i < parameterCount; i++) {
             parameterResolvers[i] = parameterResolverFactory.createInstance(method, parameters, i);
             if (parameterResolvers[i] == null) {
-                throw new UnsupportedHandlerException(
-                        "Unable to resolve parameter " + i + " (" + parameters[i].getType().getSimpleName() +
-                                ") in handler " + method.toGenericString() + ".", method);
+                throw new UnsupportedHandlerException(method, i, null);
             }
             if (supportedPayloadType.isAssignableFrom(parameterResolvers[i].supportedPayloadType())) {
                 supportedPayloadType = parameterResolvers[i].supportedPayloadType();
