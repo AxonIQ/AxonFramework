@@ -40,7 +40,7 @@ public class CommandExecutionException extends HandlerExecutionException {
      * @param message The message describing the exception.
      * @param cause   The cause of the exception.
      */
-    public CommandExecutionException(String message, Throwable cause) {
+    public CommandExecutionException(String message, @Nullable Throwable cause) {
         super(message, cause);
     }
 
@@ -53,7 +53,7 @@ public class CommandExecutionException extends HandlerExecutionException {
      * @param details an object providing more error details (might be {@code null})
      */
     public CommandExecutionException(String message,
-                                     Throwable cause,
+                                     @Nullable Throwable cause,
                                      @Nullable Object details) {
         super(message, cause, details);
     }
@@ -68,7 +68,7 @@ public class CommandExecutionException extends HandlerExecutionException {
      * @param writableStackTrace whether the stack trace should be generated ({@code true}) or not ({@code false})
      */
     public CommandExecutionException(String message,
-                                     Throwable cause,
+                                     @Nullable Throwable cause,
                                      @Nullable Object details,
                                      boolean writableStackTrace) {
         super(message, cause, details, writableStackTrace);
@@ -110,7 +110,7 @@ public class CommandExecutionException extends HandlerExecutionException {
      */
     @Internal
     public CommandExecutionException(String message,
-                                     Throwable cause,
+                                     @Nullable Throwable cause,
                                      @Nullable Object details,
                                      @Nullable Converter converter,
                                      boolean writableStackTrace) {
