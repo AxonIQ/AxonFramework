@@ -128,9 +128,11 @@ public class AnnotationMessageTypeResolver implements MessageTypeResolver {
         // An empty annotation value means "unset", so the specification's default applies. The namespace default
         // may be null, which results in a MessageType without a namespace.
         String annotatedNamespace = (String) namespaceAttributes.get(specification.namespaceAttribute());
-        String namespace = StringUtils.nonEmptyOrNull(annotatedNamespace)
-                ? annotatedNamespace
-                : specification.namespaceDefault().apply(payloadType);
+        String namespace = Namespace.NONE.equals(annotatedNamespace)
+                ? null
+                : StringUtils.nonEmptyOrNull(annotatedNamespace)
+                        ? annotatedNamespace
+                        : specification.namespaceDefault().apply(payloadType);
         String annotatedName = (String) nameAttributes.get(specification.nameAttribute());
         String name = StringUtils.nonEmptyOrNull(annotatedName)
                 ? annotatedName
