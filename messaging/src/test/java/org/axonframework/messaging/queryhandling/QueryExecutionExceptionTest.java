@@ -67,4 +67,23 @@ class QueryExecutionExceptionTest {
         assertThat(exception.getDetails(String.class)).contains("details");
         assertThat(exception.detailsType()).contains(type);
     }
+
+    @Test
+    void constructorWithDetailsTypeAndConverterAppliesItLazily() {
+        // given
+        String stringDetails = "details";
+        byte[] byteDetails = stringDetails.getBytes(StandardCharsets.UTF_8);
+        Converter converter = spy(new ChainingContentTypeConverter());
+        VersionedType type = VersionedType.of("MyQueryError", "1.0.0");
+
+        // when
+        QueryExecutionException exception =
+                new QueryExecutionException("message", null, byteDetails, type, converter, false);
+        String result = exception.getDetails(String.class).orElse(null);
+
+        // then
+        assertThat(result).isEqualTo(stringDetails);
+        assertThat(exception.detailsType()).contains(type);
+        verify(converter).convert(eq(byteDetails), eq((Type) String.class));
+    }
 }

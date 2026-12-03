@@ -114,6 +114,36 @@ public class CommandExecutionException extends HandlerExecutionException {
                                      @Nullable Object details,
                                      @Nullable Converter converter,
                                      boolean writableStackTrace) {
-        super(message, cause, details, converter, writableStackTrace);
+        this(message, cause, details, null, converter, writableStackTrace);
+    }
+
+    /**
+     * Initializes the exception with given {@code message}, {@code cause}, an object providing application-specific
+     * {@code details}, its {@code detailsType}, a {@code converter}, and {@code writableStackTrace}.
+     * <p/>
+     * This constructor is used by messaging infrastructure to attach a {@link Converter} and {@link VersionedType}
+     * when reconstructing {@code details} from raw data received over an infrastructure boundary (for example, a
+     * command dispatched through Axon Server). It is not meant to be used directly by application code, which typically
+     * already has the details object in its final form and can use
+     * {@link #CommandExecutionException(String, Throwable, Object, VersionedType)} instead.
+     *
+     * @param message            the message describing the exception
+     * @param cause              the cause of the exception
+     * @param details            an object providing more error details, potentially raw data awaiting conversion (maybe
+     *                           {@code null})
+     * @param detailsType        the {@link VersionedType} describing the type and version of the details
+     * @param converter          the {@link Converter} to lazily apply when {@link #getDetails(Class)} is called with a
+     *                           type {@code details} does not already match, or {@code null} if no such conversion is
+     *                           available
+     * @param writableStackTrace whether the stack trace should be generated ({@code true}) or not ({@code false})
+     */
+    @Internal
+    public CommandExecutionException(String message,
+                                     Throwable cause,
+                                     @Nullable Object details,
+                                     @Nullable VersionedType detailsType,
+                                     @Nullable Converter converter,
+                                     boolean writableStackTrace) {
+        super(message, cause, details, detailsType, converter, writableStackTrace);
     }
 }

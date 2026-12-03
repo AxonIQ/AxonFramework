@@ -157,12 +157,34 @@ public abstract class HandlerExecutionException extends AxonException {
         this(message, cause, details, null, converter, writableStackTrace);
     }
 
-    private HandlerExecutionException(String message,
-                                      @Nullable Throwable cause,
-                                      @Nullable Object details,
-                                      @Nullable VersionedType detailsType,
-                                      @Nullable Converter converter,
-                                      boolean writableStackTrace) {
+    /**
+     * Initializes an execution exception with given {@code message}, {@code cause}, application-specific
+     * {@code details}, {@code detailsType}, {@code converter}, and {@code writableStackTrace}.
+     * <p/>
+     * This constructor is used by messaging infrastructure to attach a {@link Converter} and {@link VersionedType}
+     * when reconstructing {@code details} from raw data received over an infrastructure boundary (for example, a remote
+     * command or query response). It is not meant to be used directly by application code, which typically already has
+     * the details object in its final form and can use
+     * {@link #HandlerExecutionException(String, Throwable, Object, VersionedType)} instead.
+     *
+     * @param message            a message describing the exception
+     * @param cause              the cause of the execution exception
+     * @param details            an object providing application-specific details of the exception, potentially raw data
+     *                           awaiting conversion
+     * @param detailsType        the {@link VersionedType} describing the type and version of the details
+     * @param converter          the {@link Converter} to lazily apply when {@link #getDetails(Class)},
+     *                           {@link #getDetails(TypeReference)}, or {@link #getDetails(Type)} is called with a type
+     *                           {@code details} does not already match, or {@code null} if no such conversion is
+     *                           available
+     * @param writableStackTrace whether the stack trace should be generated ({@code true}) or not ({@code false})
+     */
+    @Internal
+    public HandlerExecutionException(String message,
+                                     @Nullable Throwable cause,
+                                     @Nullable Object details,
+                                     @Nullable VersionedType detailsType,
+                                     @Nullable Converter converter,
+                                     boolean writableStackTrace) {
         super(message, cause, writableStackTrace);
         this.details = details;
         this.detailsType = detailsType;
@@ -205,8 +227,7 @@ public abstract class HandlerExecutionException extends AxonException {
     private static @Nullable HandlerExecutionException findExceptionWithDetails(@Nullable Throwable throwable) {
         Throwable current = throwable;
         while (current != null) {
-            if (current instanceof HandlerExecutionException exception
-                    && (exception.details != null || exception.detailsType != null)) {
+            if (current instanceof HandlerExecutionException exception && exception.details != null) {
                 return exception;
             }
             current = current.getCause();

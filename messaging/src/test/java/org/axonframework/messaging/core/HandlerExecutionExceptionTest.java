@@ -115,6 +115,33 @@ class HandlerExecutionExceptionTest {
     }
 
     @Test
+    void resolveDetailsDoesNotStopOnExceptionWithDetailsTypeOnly() {
+        VersionedType type = VersionedType.of("MyErrorType", "1.0.0");
+        StubHandlerExecutionException inner =
+                new StubHandlerExecutionException("inner", null, "InnerDetails!");
+        StubHandlerExecutionException outer =
+                new StubHandlerExecutionException("outer", inner, null, type);
+
+        assertThat(HandlerExecutionException.resolveDetails(outer)).contains("InnerDetails!");
+    }
+
+    @Test
+    void constructorWithDetailsTypeAndConverterAppliesItLazily() {
+        String stringDetails = "details";
+        byte[] byteDetails = stringDetails.getBytes(StandardCharsets.UTF_8);
+        Converter converter = spy(new ChainingContentTypeConverter());
+        VersionedType type = VersionedType.of("MyErrorType", "1.0.0");
+
+        StubHandlerExecutionException exception =
+                new StubHandlerExecutionException("test", null, byteDetails, type, converter, false);
+        String result = exception.getDetails(String.class).orElse(null);
+
+        assertThat(result).isEqualTo(stringDetails);
+        assertThat(exception.detailsType()).contains(type);
+        verify(converter).convert(eq(byteDetails), eq((Type) String.class));
+    }
+
+    @Test
     void validatePresenceOfStackTraceWithWritableStackTraceSetting() {
         Exception exception = new StubHandlerExecutionException("Some message");
         assertEquals(0, exception.getStackTrace().length);
@@ -337,6 +364,15 @@ class HandlerExecutionExceptionTest {
                                              Converter converter,
                                              boolean writableStackTrace) {
             super(message, cause, details, converter, writableStackTrace);
+        }
+
+        public StubHandlerExecutionException(String message,
+                                             Throwable cause,
+                                             Object details,
+                                             VersionedType detailsType,
+                                             Converter converter,
+                                             boolean writableStackTrace) {
+            super(message, cause, details, detailsType, converter, writableStackTrace);
         }
     }
 }
