@@ -1101,6 +1101,31 @@ class AnnotationBasedEntityEvolvingComponentTest {
     }
 
     @Nested
+    class StrictTypeResolution {
+
+        record Balance(int amount) {
+
+            @EventHandler
+            Balance on(Deposited event) {
+                return new Balance(amount + event.amount());
+            }
+        }
+
+        @Test
+        void evolvesUnregisteredEntity() {
+            var evolver = new AnnotationBasedEntityEvolvingComponent<>(
+                    Balance.class, converter,
+                    type -> type == Deposited.class ? Optional.of(new MessageType(type)) : Optional.empty(),
+                    ClasspathParameterResolverFactory.forClass(Balance.class),
+                    ClasspathHandlerDefinition.forClass(Balance.class)
+            );
+            var event = asEventMessage(new Deposited(3));
+            assertThat(evolver.evolve(new Balance(2), event, StubProcessingContext.forMessage(event)))
+                    .isEqualTo(new Balance(5));
+        }
+    }
+
+    @Nested
     class ImmutableEntityChaining {
 
         // handlers of immutable records cannot record state on the entity, so they report to this trace
