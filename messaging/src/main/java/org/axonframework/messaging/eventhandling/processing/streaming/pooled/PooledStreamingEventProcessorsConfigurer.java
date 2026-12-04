@@ -19,6 +19,7 @@ package org.axonframework.messaging.eventhandling.processing.streaming.pooled;
 import org.axonframework.common.annotation.Internal;
 import org.axonframework.common.configuration.ComponentRegistry;
 import org.axonframework.common.configuration.Configuration;
+import org.axonframework.common.configuration.ConfigurationEnhancer;
 import org.axonframework.common.configuration.ModuleBuilder;
 import org.axonframework.messaging.eventhandling.configuration.EventHandlingComponentsConfigurer;
 import org.axonframework.messaging.eventhandling.configuration.EventProcessingConfigurer;
@@ -49,8 +50,9 @@ import java.util.function.UnaryOperator;
  * <p>
  * The configurer automatically configures default components:
  * <ul>
- * <li>Registers an {@link InMemoryTokenStore} if no
- * {@link TokenStore} is present</li>
+ * <li>Registers an {@link InMemoryTokenStore} if no {@link TokenStore} is present after the
+ * {@link ConfigurationEnhancer}s with an order below {@link Integer#MAX_VALUE} have run, so such an enhancer can
+ * still provide a persistent {@code TokenStore}</li>
  * <li>Automatically wires available {@link TokenStore} and {@link StreamableEventSource} components to all processors</li>
  * <li>Applies shared customizations through the {@link #defaults(BiFunction)} and {@link #defaults(UnaryOperator)} methods</li>
  * </ul>
@@ -90,7 +92,7 @@ public class PooledStreamingEventProcessorsConfigurer {
      */
     @Internal
     public void build() {
-        componentRegistry(cr -> cr.registerIfNotPresent(TokenStore.class, cfg -> new InMemoryTokenStore()));
+        componentRegistry(cr -> cr.registerEnhancer(new InMemoryTokenStoreDefault()));
         componentRegistry(
                 cr -> cr.registerComponent(
                         PooledStreamingEventProcessorModule.Customization.class,
@@ -217,5 +219,27 @@ public class PooledStreamingEventProcessorsConfigurer {
         Objects.requireNonNull(registryAction, "registryAction may not be null");
         parent.componentRegistry(registryAction);
         return this;
+    }
+
+    /**
+     * Registers an {@link InMemoryTokenStore} when no {@link TokenStore} is present. Runs with order
+     * {@link Integer#MAX_VALUE}, after every {@link ConfigurationEnhancer} with a lower order, so an enhancer that
+     * registers a persistent {@code TokenStore} if none is present (for example a MongoDB module) sees no
+     * {@code TokenStore} yet, while a {@code TokenStore} the user registered still wins over both.
+     * <p>
+     * Enhancers with the same order run in registration order, so an enhancer with order {@link Integer#MAX_VALUE}
+     * may run after this one and find the in-memory default already present.
+     */
+    private static class InMemoryTokenStoreDefault implements ConfigurationEnhancer {
+
+        @Override
+        public void enhance(ComponentRegistry registry) {
+            registry.registerIfNotPresent(TokenStore.class, cfg -> new InMemoryTokenStore());
+        }
+
+        @Override
+        public int order() {
+            return Integer.MAX_VALUE;
+        }
     }
 }
