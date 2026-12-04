@@ -46,6 +46,7 @@ import java.util.Optional;
 public abstract class HandlerExecutionException extends AxonException {
 
     private final @Nullable Object details;
+    private final @Nullable VersionedType detailsType;
     private final @Nullable Converter converter;
 
     /**
@@ -75,10 +76,11 @@ public abstract class HandlerExecutionException extends AxonException {
                                       @Nullable Throwable cause,
                                       @Nullable HandlerExecutionException detailsSource) {
         this(message,
-            cause,
-            detailsSource == null ? null : detailsSource.details,
-            detailsSource == null ? null : detailsSource.converter,
-            false);
+             cause,
+             detailsSource == null ? null : detailsSource.details,
+             detailsSource == null ? null : detailsSource.detailsType,
+             detailsSource == null ? null : detailsSource.converter,
+             false);
     }
 
     /**
@@ -108,7 +110,23 @@ public abstract class HandlerExecutionException extends AxonException {
                                      @Nullable Throwable cause,
                                      @Nullable Object details,
                                      boolean writableStackTrace) {
-        this(message, cause, details, null, writableStackTrace);
+        this(message, cause, details, null, null, writableStackTrace);
+    }
+
+    /**
+     * Initializes an execution exception with given {@code message}, {@code cause}, application-specific
+     * {@code details}, and {@code detailsType}.
+     *
+     * @param message     a message describing the exception
+     * @param cause       the cause of the execution exception
+     * @param details     an object providing application-specific details of the exception
+     * @param detailsType the {@link VersionedType} describing the type and version of the details
+     */
+    public HandlerExecutionException(String message,
+                                     @Nullable Throwable cause,
+                                     @Nullable Object details,
+                                     @Nullable VersionedType detailsType) {
+        this(message, cause, details, detailsType, null, false);
     }
 
     /**
@@ -136,8 +154,40 @@ public abstract class HandlerExecutionException extends AxonException {
                                      @Nullable Object details,
                                      @Nullable Converter converter,
                                      boolean writableStackTrace) {
+        this(message, cause, details, null, converter, writableStackTrace);
+    }
+
+    /**
+     * Initializes an execution exception with given {@code message}, {@code cause}, application-specific
+     * {@code details}, {@code detailsType}, {@code converter}, and {@code writableStackTrace}.
+     * <p/>
+     * This constructor is used by messaging infrastructure to attach a {@link Converter} and {@link VersionedType}
+     * when reconstructing {@code details} from raw data received over an infrastructure boundary (for example, a remote
+     * command or query response). It is not meant to be used directly by application code, which typically already has
+     * the details object in its final form and can use
+     * {@link #HandlerExecutionException(String, Throwable, Object, VersionedType)} instead.
+     *
+     * @param message            a message describing the exception
+     * @param cause              the cause of the execution exception
+     * @param details            an object providing application-specific details of the exception, potentially raw data
+     *                           awaiting conversion
+     * @param detailsType        the {@link VersionedType} describing the type and version of the details
+     * @param converter          the {@link Converter} to lazily apply when {@link #getDetails(Class)},
+     *                           {@link #getDetails(TypeReference)}, or {@link #getDetails(Type)} is called with a type
+     *                           {@code details} does not already match, or {@code null} if no such conversion is
+     *                           available
+     * @param writableStackTrace whether the stack trace should be generated ({@code true}) or not ({@code false})
+     */
+    @Internal
+    public HandlerExecutionException(String message,
+                                     @Nullable Throwable cause,
+                                     @Nullable Object details,
+                                     @Nullable VersionedType detailsType,
+                                     @Nullable Converter converter,
+                                     boolean writableStackTrace) {
         super(message, cause, writableStackTrace);
         this.details = details;
+        this.detailsType = detailsType;
         this.converter = converter;
     }
 
@@ -152,6 +202,19 @@ public abstract class HandlerExecutionException extends AxonException {
     public static <R> Optional<R> resolveDetails(@Nullable Throwable throwable) {
         HandlerExecutionException detailsSource = findExceptionWithDetails(throwable);
         return detailsSource == null ? Optional.empty() : detailsSource.getDetails();
+    }
+
+    /**
+     * Resolve the {@link VersionedType} of the details from the given {@code throwable}, taking into account that the
+     * details may be available in any of the {@code HandlerExecutionExceptions} in the "cause" chain.
+     *
+     * @param throwable the exception to resolve the details type from
+     * @return an {@code Optional} containing the {@link VersionedType} of the details, if present in the given
+     *         {@code throwable}
+     */
+    public static Optional<VersionedType> resolveDetailsType(@Nullable Throwable throwable) {
+        HandlerExecutionException detailsSource = findExceptionWithDetails(throwable);
+        return detailsSource == null ? Optional.empty() : detailsSource.detailsType();
     }
 
     /**
@@ -170,6 +233,16 @@ public abstract class HandlerExecutionException extends AxonException {
             current = current.getCause();
         }
         return null;
+    }
+
+    /**
+     * Returns an {@code Optional} containing the {@link VersionedType} describing the type and version of this
+     * exception's details, if provided.
+     *
+     * @return an {@code Optional} containing the {@link VersionedType} of the details, if provided
+     */
+    public Optional<VersionedType> detailsType() {
+        return Optional.ofNullable(detailsType);
     }
 
     /**
