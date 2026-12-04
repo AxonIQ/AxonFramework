@@ -16,8 +16,11 @@
 
 package org.axonframework.eventsourcing.eventstore;
 
+import org.axonframework.common.property.Property;
+import org.axonframework.common.property.PropertyAccessStrategy;
 import org.axonframework.eventsourcing.annotation.EventTag;
 import org.axonframework.eventsourcing.annotation.EventTags;
+import org.axonframework.eventsourcing.eventstore.fixture.NonPublicEvents;
 import org.axonframework.messaging.core.MessageType;
 import org.axonframework.messaging.eventhandling.EventMessage;
 import org.axonframework.messaging.eventhandling.GenericEventMessage;
@@ -36,6 +39,7 @@ import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.IntStream;
 
@@ -536,6 +540,547 @@ class AnnotationBasedTagResolverTest {
             assertTrue(result.contains(new Tag("privateChildField", "privateChildValue")));
             assertTrue(result.contains(new Tag("publicChildField", "publicChildValue")));
             assertTrue(result.contains(new Tag("childValue", "childMethodValue")));
+        }
+    }
+
+    @Nested
+    class FieldAccessTests {
+
+        static class FieldWithGetter {
+
+            @EventTag
+            private final String id = "fieldValue";
+
+            public String getId() {
+                return "getterValue";
+            }
+        }
+
+        static class FieldWithRecordStyleAccessor {
+
+            @EventTag
+            private final String id = "fieldValue";
+
+            public String id() {
+                return "accessorValue";
+            }
+        }
+
+        static class FieldWithoutAccessor {
+
+            @EventTag
+            private final String id = "fieldValue";
+        }
+
+        static class FieldWithNonPublicGetter {
+
+            @EventTag
+            private final String id = "fieldValue";
+
+            @SuppressWarnings("unused")
+            private String getId() {
+                return "getterValue";
+            }
+        }
+
+        static class FieldWithCollectionGetter {
+
+            @EventTag
+            private final List<String> ids = List.of("fieldValue");
+
+            public List<String> getIds() {
+                return Arrays.asList("first", null, "second");
+            }
+        }
+
+        static class FieldWithNullReturningGetter {
+
+            @EventTag
+            private final String id = "fieldValue";
+
+            public String getId() {
+                return null;
+            }
+        }
+
+        static class FieldWithThrowingGetter {
+
+            @EventTag
+            private final String id = "fieldValue";
+
+            public String getId() {
+                throw new IllegalStateException("Test exception");
+            }
+        }
+
+        static class FieldWithCustomAccess {
+
+            @EventTag
+            private final String id = "fieldValue";
+        }
+
+        static class FieldWithFailingPropertyResolution {
+
+            @EventTag
+            private final String id = "fieldValue";
+        }
+
+        static class FieldWithOptionalGetter {
+
+            @EventTag
+            private final String id = "fieldValue";
+
+            public Optional<String> getId() {
+                return Optional.of(id);
+            }
+        }
+
+        static class InheritedFieldBase {
+
+            @EventTag
+            private final String id = "fieldValue";
+        }
+
+        static class InheritingSubclass extends InheritedFieldBase {
+
+        }
+
+        static class HiddenFieldBase {
+
+            @EventTag(key = "baseId")
+            private final String id = "baseValue";
+        }
+
+        static class HidingFieldSubclass extends HiddenFieldBase {
+
+            @EventTag(key = "subId")
+            private final String id = "subValue";
+
+            public String getId() {
+                return id;
+            }
+        }
+
+        static class PublicFieldBase {
+
+            public final String id = "baseValue";
+        }
+
+        static class PrivateFieldHidingPublicField extends PublicFieldBase {
+
+            @EventTag
+            private final String id = "subValue";
+        }
+
+        static class PublicFieldHidingPublicField extends PublicFieldBase {
+
+            @EventTag
+            public final String id = "subValue";
+        }
+
+        static class PublicFieldWithoutAccessor {
+
+            @EventTag
+            public final String id = "fieldValue";
+        }
+
+        static class PublicFieldWithGetterBase {
+
+            public final String id = "baseValue";
+
+            public String getId() {
+                return "baseGetterValue";
+            }
+        }
+
+        static class PrivateFieldUnderInheritedGetter extends PublicFieldWithGetterBase {
+
+            @EventTag
+            private final String id = "subValue";
+        }
+
+        interface RegionConstant {
+
+            String region = "CONSTANT";
+        }
+
+        static class PrivateFieldHidingConstant implements RegionConstant {
+
+            @EventTag
+            private final String region = "fieldValue";
+        }
+
+        enum TaggedEnum {
+
+            ACTIVE("fieldValue");
+
+            @EventTag
+            private final String name;
+
+            TaggedEnum(String name) {
+                this.name = name;
+            }
+        }
+
+        static class PrivateFieldBase {
+
+            @EventTag
+            private final String id = "baseValue";
+        }
+
+        static class SubclassWithUnrelatedGetter extends PrivateFieldBase {
+
+            public String getId() {
+                return "subclassGetterValue";
+            }
+        }
+
+        static class GetterBase {
+
+            @EventTag
+            private final String id = "fieldValue";
+
+            public String getId() {
+                return "baseGetterValue";
+            }
+        }
+
+        static class SubclassOverridingGetter extends GetterBase {
+
+            @Override
+            public String getId() {
+                return "overridingGetterValue";
+            }
+        }
+
+        @Test
+        void shouldReadFieldThroughGetter() {
+            // given
+            var event = anEventMessage(new FieldWithGetter());
+
+            // when
+            var result = tagResolver.resolve(event);
+
+            // then the getter's value wins over the raw field value
+            assertEquals(Set.of(new Tag("id", "getterValue")), result);
+        }
+
+        @Test
+        void shouldReadFieldThroughRecordStyleAccessor() {
+            // given
+            var event = anEventMessage(new FieldWithRecordStyleAccessor());
+
+            // when
+            var result = tagResolver.resolve(event);
+
+            // then
+            assertEquals(Set.of(new Tag("id", "accessorValue")), result);
+        }
+
+        @Test
+        void shouldReadFieldDirectlyWhenItHasNoAccessor() {
+            // given
+            var event = anEventMessage(new FieldWithoutAccessor());
+
+            // when
+            var result = tagResolver.resolve(event);
+
+            // then
+            assertEquals(Set.of(new Tag("id", "fieldValue")), result);
+        }
+
+        @Test
+        void shouldReadFieldDirectlyWhenItsGetterIsNotPublic() {
+            // given
+            var event = anEventMessage(new FieldWithNonPublicGetter());
+
+            // when
+            var result = tagResolver.resolve(event);
+
+            // then
+            assertEquals(Set.of(new Tag("id", "fieldValue")), result);
+        }
+
+        @Test
+        void shouldCreateTagForEveryNonNullElementReturnedByGetter() {
+            // given
+            var event = anEventMessage(new FieldWithCollectionGetter());
+
+            // when
+            var result = tagResolver.resolve(event);
+
+            // then
+            assertEquals(Set.of(new Tag("ids", "first"), new Tag("ids", "second")), result);
+        }
+
+        @Test
+        void shouldNotCreateTagWhenGetterReturnsNull() {
+            // given
+            var event = anEventMessage(new FieldWithNullReturningGetter());
+
+            // when
+            var result = tagResolver.resolve(event);
+
+            // then the getter's null wins over the non-null field value
+            assertTrue(result.isEmpty());
+        }
+
+        @Test
+        void shouldThrowExceptionWhenGetterThrows() {
+            // given
+            var event = anEventMessage(new FieldWithThrowingGetter());
+
+            // when/then
+            var exception = assertThrows(
+                    AnnotationBasedTagResolver.TagResolutionException.class,
+                    () -> tagResolver.resolve(event)
+            );
+            assertTrue(exception.getMessage().contains("field: id"));
+        }
+
+        @Test
+        void shouldReadFieldThroughRegisteredPropertyAccessStrategy() {
+            // given
+            var strategy = new FixedValuePropertyAccessStrategy(FieldWithCustomAccess.class, "strategyValue");
+            PropertyAccessStrategy.register(strategy);
+            try {
+                var event = anEventMessage(new FieldWithCustomAccess());
+
+                // when
+                var result = tagResolver.resolve(event);
+
+                // then
+                assertEquals(Set.of(new Tag("id", "strategyValue")), result);
+            } finally {
+                PropertyAccessStrategy.unregister(strategy);
+            }
+        }
+
+        @Test
+        void shouldReadFieldDirectlyWhenResolvingPropertyFails() {
+            // given
+            var strategy = new FailingPropertyAccessStrategy(FieldWithFailingPropertyResolution.class);
+            PropertyAccessStrategy.register(strategy);
+            try {
+                var event = anEventMessage(new FieldWithFailingPropertyResolution());
+
+                // when
+                var result = tagResolver.resolve(event);
+
+                // then
+                assertEquals(Set.of(new Tag("id", "fieldValue")), result);
+            } finally {
+                PropertyAccessStrategy.unregister(strategy);
+            }
+        }
+
+        @Test
+        void shouldResolvePropertyOnDeclaringClassOfField() {
+            // given a strategy that only resolves properties of the class declaring the tagged field
+            var strategy = new FixedValuePropertyAccessStrategy(InheritedFieldBase.class, "strategyValue");
+            PropertyAccessStrategy.register(strategy);
+            try {
+                var event = anEventMessage(new InheritingSubclass());
+
+                // when
+                var result = tagResolver.resolve(event);
+
+                // then
+                assertEquals(Set.of(new Tag("id", "strategyValue")), result);
+            } finally {
+                PropertyAccessStrategy.unregister(strategy);
+            }
+        }
+
+        @Test
+        void shouldUseToStringOfOptionalReturnedByGetter() {
+            // given
+            var event = anEventMessage(new FieldWithOptionalGetter());
+
+            // when
+            var result = tagResolver.resolve(event);
+
+            // then the getter determines the tag value, so an Optional is not unwrapped
+            assertEquals(Set.of(new Tag("id", "Optional[fieldValue]")), result);
+        }
+
+        @Test
+        void shouldReadHiddenFieldsThroughAccessorOfTheirDeclaringClass() {
+            // given
+            var event = anEventMessage(new HidingFieldSubclass());
+
+            // when
+            var result = tagResolver.resolve(event);
+
+            // then the superclass field, which has no accessor in its own class, is read directly
+            assertEquals(Set.of(new Tag("subId", "subValue"), new Tag("baseId", "baseValue")), result);
+        }
+
+        @Test
+        void shouldReadPrivateFieldHidingPublicFieldOfSuperclassDirectly() {
+            // given
+            var event = anEventMessage(new PrivateFieldHidingPublicField());
+
+            // when
+            var result = tagResolver.resolve(event);
+
+            // then the tagged field is read, not the public superclass field it hides
+            assertEquals(Set.of(new Tag("id", "subValue")), result);
+        }
+
+        @Test
+        void shouldReadPrivateFieldHidingInterfaceConstantDirectly() {
+            // given
+            var event = anEventMessage(new PrivateFieldHidingConstant());
+
+            // when
+            var result = tagResolver.resolve(event);
+
+            // then the tagged field is read, not the interface constant it hides
+            assertEquals(Set.of(new Tag("region", "fieldValue")), result);
+        }
+
+        @Test
+        void shouldReadPublicFieldWithoutAccessor() {
+            // given
+            var event = anEventMessage(new PublicFieldWithoutAccessor());
+
+            // when
+            var result = tagResolver.resolve(event);
+
+            // then
+            assertEquals(Set.of(new Tag("id", "fieldValue")), result);
+        }
+
+        @Test
+        void shouldReadPublicFieldHidingPublicFieldOfSuperclass() {
+            // given
+            var event = anEventMessage(new PublicFieldHidingPublicField());
+
+            // when
+            var result = tagResolver.resolve(event);
+
+            // then
+            assertEquals(Set.of(new Tag("id", "subValue")), result);
+        }
+
+        @Test
+        void shouldReadPrivateFieldThroughInheritedPublicGetter() {
+            // given
+            var event = anEventMessage(new PrivateFieldUnderInheritedGetter());
+
+            // when
+            var result = tagResolver.resolve(event);
+
+            // then the public getter the class inherits provides the value
+            assertEquals(Set.of(new Tag("id", "baseGetterValue")), result);
+        }
+
+        @Test
+        void shouldReadEnumFieldNamedNameThroughEnumName() {
+            // given
+            var event = anEventMessage(TaggedEnum.ACTIVE);
+
+            // when
+            var result = tagResolver.resolve(event);
+
+            // then the inherited accessor Enum.name() provides the value
+            assertEquals(Set.of(new Tag("name", "ACTIVE")), result);
+        }
+
+        @Test
+        void shouldNotReadPrivateFieldOfSuperclassThroughUnrelatedGetterOfSubclass() {
+            // given
+            var event = anEventMessage(new SubclassWithUnrelatedGetter());
+
+            // when
+            var result = tagResolver.resolve(event);
+
+            // then
+            assertEquals(Set.of(new Tag("id", "baseValue")), result);
+        }
+
+        @Test
+        void shouldReadFieldOfSuperclassThroughGetterOverriddenBySubclass() {
+            // given
+            var event = anEventMessage(new SubclassOverridingGetter());
+
+            // when
+            var result = tagResolver.resolve(event);
+
+            // then
+            assertEquals(Set.of(new Tag("id", "overridingGetterValue")), result);
+        }
+
+        @Test
+        void shouldReadFieldOfNonPublicTypeInOtherPackageThroughPublicGetter() {
+            // given
+            var event = anEventMessage(NonPublicEvents.withTaggedFieldAndPublicGetter());
+
+            // when
+            var result = tagResolver.resolve(event);
+
+            // then
+            assertEquals(Set.of(new Tag("id", "getterValue")), result);
+        }
+
+        /**
+         * A {@link PropertyAccessStrategy} failing to resolve any property of one target class.
+         */
+        private static class FailingPropertyAccessStrategy extends PropertyAccessStrategy {
+
+            private final Class<?> targetClass;
+
+            private FailingPropertyAccessStrategy(Class<?> targetClass) {
+                this.targetClass = targetClass;
+            }
+
+            @Override
+            protected int getPriority() {
+                return Integer.MAX_VALUE;
+            }
+
+            @Override
+            protected <T> Property<T> propertyFor(Class<? extends T> targetClass, String property) {
+                if (!this.targetClass.equals(targetClass)) {
+                    return null;
+                }
+                throw new IllegalStateException("Test exception");
+            }
+        }
+
+        /**
+         * A {@link PropertyAccessStrategy} resolving every property of one target class to a fixed value, standing in
+         * for strategies contributed by extensions.
+         */
+        private static class FixedValuePropertyAccessStrategy extends PropertyAccessStrategy {
+
+            private final Class<?> targetClass;
+            private final String value;
+
+            private FixedValuePropertyAccessStrategy(Class<?> targetClass, String value) {
+                this.targetClass = targetClass;
+                this.value = value;
+            }
+
+            @Override
+            protected int getPriority() {
+                return Integer.MAX_VALUE;
+            }
+
+            @Override
+            @SuppressWarnings("unchecked")
+            protected <T> Property<T> propertyFor(Class<? extends T> targetClass, String property) {
+                if (!this.targetClass.equals(targetClass)) {
+                    return null;
+                }
+                return new Property<>() {
+                    @Override
+                    public <V> V getValue(T target) {
+                        return (V) value;
+                    }
+                };
+            }
         }
     }
 

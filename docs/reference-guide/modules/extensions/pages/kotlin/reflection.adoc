@@ -8,11 +8,16 @@ Having the module on the classpath is all that is needed: there is nothing to co
 == Property access
 
 `KotlinReflectPropertyAccessStrategy` resolves properties of Kotlin classes through Kotlin reflection.
-It has a higher priority than the default strategy, so Kotlin classes are always resolved through it.
+It has a higher priority than the default strategy, so Kotlin classes are resolved through it first.
+It defers to the default strategy when a property, or the `box-impl` method of its value class, cannot be made accessible, or when Kotlin reflection fails internally.
 Classes not compiled by Kotlin keep using the default strategy.
 
-Axon Framework reads properties, for example, to resolve entity identifiers from commands and events.
+Axon Framework reads properties, for example, to resolve entity identifiers from commands and events, to match entity routing keys, to derive the sequence identifier of a `PropertySequencingPolicy`, and to read the values of fields annotated with `@EventTag`.
+The strategy reads a property whatever its visibility, so private properties are readable for each of these uses.
+For a class in a named module, this requires the package of the class to be opened, either unconditionally or to both the Kotlin extension and `kotlin.reflect`; otherwise the strategy returns no property or reading it fails.
 When such a property is a Kotlin `value class`, the strategy wraps the underlying value into the value class where needed.
+A `@EventTag` property typed as a value class results in a tag holding the `toString()` of the value class, not of its underlying value.
+Annotate the property or its field for this, not the getter through `@get:EventTag`, which still tags the underlying value under a mangled name.
 Identifier types can therefore be declared as value classes:
 
 [source,kotlin]

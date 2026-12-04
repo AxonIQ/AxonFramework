@@ -22,6 +22,7 @@ import org.slf4j.LoggerFactory;
 
 import java.lang.invoke.MethodHandles;
 import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.util.Arrays;
 import java.util.Optional;
 
@@ -38,7 +39,7 @@ public abstract class AbstractMethodPropertyAccessStrategy extends PropertyAcces
     private static final Logger logger = LoggerFactory.getLogger(MethodHandles.lookup().lookupClass());
 
     @Override
-    public <T> Property<T> propertyFor(Class<? extends T> targetClass, @Nullable String property) {
+    public <T> @Nullable Property<T> propertyFor(Class<? extends T> targetClass, @Nullable String property) {
         String methodName = getterName(property);
         Optional<Method> method = getMethod(targetClass, methodName);
         if (!method.isPresent()) {
@@ -55,6 +56,7 @@ public abstract class AbstractMethodPropertyAccessStrategy extends PropertyAcces
         return Arrays.stream(targetClass.getMethods())
                      .filter(method -> method.getName().equals(methodName))
                      .filter(method -> method.getParameterCount() == 0)
+                     .filter(method -> !Modifier.isStatic(method.getModifiers()))
                      .filter(this::isNotReturningVoid)
                      .findFirst();
     }

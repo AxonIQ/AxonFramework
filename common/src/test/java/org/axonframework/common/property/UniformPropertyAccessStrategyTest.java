@@ -16,7 +16,9 @@
 
 package org.axonframework.common.property;
 
+import org.junit.jupiter.api.Test;
 
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.fail;
 
 public class UniformPropertyAccessStrategyTest
@@ -52,6 +54,11 @@ public class UniformPropertyAccessStrategyTest
         return "voidMethod";
     }
 
+    @Test
+    void staticMethodIsNoPropertyAccessor() {
+        assertNull(getProperty("staticProperty"));
+    }
+
     @SuppressWarnings("UnusedDeclaration")
     static class TestMessage {
 
@@ -65,6 +72,10 @@ public class UniformPropertyAccessStrategyTest
 
         public void voidMethod() {
             fail("This method should never be invoked");
+        }
+
+        public static String staticProperty() {
+            return "staticValue";
         }
     }
 }

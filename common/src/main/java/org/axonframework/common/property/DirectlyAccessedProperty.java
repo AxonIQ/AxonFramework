@@ -31,6 +31,8 @@ public class DirectlyAccessedProperty<T> implements Property<T> {
 
 	public DirectlyAccessedProperty(Field field, String property){
 		this.field = field;
+		// a public field of a non-public type is only readable from another package when made accessible
+		field.trySetAccessible();
 		this.property = property;
 	}
 

@@ -43,6 +43,14 @@ import java.lang.annotation.Target;
  * }
  * </pre>
  * <p>
+ * The value of an annotated field is read through its public accessor when it has one, and directly from the field
+ * otherwise. An accessor of a field {@code x} is any public instance method of the class declaring the field, including
+ * inherited ones such as {@link Enum#name()}, named {@code x()} or {@code getX()}, without parameters and not returning
+ * {@code void}. When both exist, {@code getX()} takes precedence over {@code x()}. The accessor then determines the tag
+ * value, and an exception thrown by it fails the tag resolution. With the Kotlin extension on the classpath, a property
+ * of a Kotlin class is read through the Kotlin property itself instead. See
+ * {@link org.axonframework.eventsourcing.eventstore.AnnotationBasedTagResolver} for details.
+ * <p>
  * Special handling is provided for Iterable and Map:
  * <ul>
  *     <li>For {@link Iterable} values:
