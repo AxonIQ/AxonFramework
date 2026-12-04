@@ -18,14 +18,21 @@ package org.axonframework.messaging.core.annotation;
 
 import org.axonframework.common.util.MockException;
 import org.axonframework.messaging.commandhandling.CommandMessage;
+import org.axonframework.messaging.commandhandling.GenericCommandMessage;
 import org.axonframework.messaging.commandhandling.annotation.CommandHandler;
 import org.axonframework.messaging.core.ClassBasedMessageTypeResolver;
 import org.axonframework.messaging.core.MessageHandlerInterceptorChain;
+import org.axonframework.messaging.core.MessageStream;
+import org.axonframework.messaging.core.MessageType;
+import org.axonframework.messaging.core.MessageTypeNotResolvedException;
 import org.axonframework.messaging.core.interception.annotation.MessageHandlerInterceptor;
 import org.axonframework.messaging.core.interception.annotation.MessageHandlerInterceptorMemberChain;
 import org.axonframework.messaging.core.unitofwork.StubProcessingContext;
 import org.axonframework.messaging.eventhandling.EventMessage;
 import org.axonframework.messaging.eventhandling.annotation.EventHandler;
+import org.axonframework.messaging.queryhandling.GenericQueryMessage;
+import org.axonframework.messaging.queryhandling.QueryMessage;
+import org.axonframework.messaging.queryhandling.annotation.QueryHandler;
 import org.junit.jupiter.api.*;
 
 import java.util.Collection;
@@ -39,6 +46,7 @@ import java.util.stream.Stream;
 
 import static java.util.Arrays.asList;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.axonframework.messaging.core.annotation.MessageStreamResolverUtils.resolveToStream;
 import static org.axonframework.messaging.eventhandling.EventTestUtils.asEventMessage;
 import static org.junit.jupiter.api.Assertions.*;
@@ -188,6 +196,49 @@ class AnnotatedHandlerInspectorTest {
         assertThat(result.hasNextAvailable()).isFalse();
         assertThat(result.isCompleted()).isTrue();
         assertThat(result.error()).containsInstanceOf(MockException.class);
+    }
+
+    @Test
+    void permitsUnregisteredResultsOnlyForEventHandlers() {
+        var testSubject = AnnotatedHandlerInspector.inspectType(
+                ResultHandler.class, type -> type == String.class ? Optional.of(new MessageType(type)) : Optional.empty(),
+                parameterResolverFactory, ClasspathHandlerDefinition.forClass(ResultHandler.class)
+        );
+        var target = new ResultHandler();
+        var event = asEventMessage("event");
+        var eventHandler = testSubject.getUniqueHandlers(ResultHandler.class, EventMessage.class).getFirst();
+        assertThat(eventHandler.handle(event, StubProcessingContext.forMessage(event), target)
+                               .next().orElseThrow().message().payload()).isEqualTo(1);
+
+        var command = new GenericCommandMessage(new MessageType(String.class), "command");
+        var commandHandler = testSubject.getUniqueHandlers(ResultHandler.class, CommandMessage.class).getFirst();
+        assertThatThrownBy(() -> commandHandler.handle(command, StubProcessingContext.forMessage(command), target)
+                                               .ignoreEntries().asCompletableFuture().join())
+                .hasRootCauseInstanceOf(MessageTypeNotResolvedException.class);
+
+        var query = new GenericQueryMessage(new MessageType(String.class), "query");
+        var queryHandler = testSubject.getUniqueHandlers(ResultHandler.class, QueryMessage.class).getFirst();
+        assertThatThrownBy(() -> queryHandler.handle(query, StubProcessingContext.forMessage(query), target)
+                                            .ignoreEntries().asCompletableFuture().join())
+                .hasRootCauseInstanceOf(MessageTypeNotResolvedException.class);
+    }
+
+    private static class ResultHandler {
+
+        @EventHandler
+        int on(String event) {
+            return 1;
+        }
+
+        @CommandHandler
+        int handle(String command) {
+            return 1;
+        }
+
+        @QueryHandler
+        int query(String query) {
+            return 1;
+        }
     }
 
     @SuppressWarnings("unused")
