@@ -36,7 +36,7 @@
     </modules>
 
     <properties>
-        <kotlin.version>2.4.21</kotlin.version>
+        <kotlin.version>2.5.0</kotlin.version>
         <kotlin-serialization.version>1.13.0</kotlin-serialization.version>
         <!-- Logging -->
         <mockk.version>1.14.9</mockk.version>
@@ -69,7 +69,7 @@
             <dependency>
                 <groupId>io.mockk</groupId>
                 <artifactId>mockk-jvm</artifactId>
-                <version>1.14.12</version>
+                <version>1.14.13</version>
                 <scope>test</scope>
             </dependency>
             <dependency>
