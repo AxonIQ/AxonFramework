@@ -17,6 +17,7 @@
 package org.axonframework.messaging.eventhandling.processing.streaming.pooled;
 
 import org.axonframework.common.ClockUtils;
+import org.axonframework.common.FutureUtils;
 import org.axonframework.common.ProcessUtils;
 import org.axonframework.messaging.core.MessageStream;
 import org.axonframework.messaging.core.unitofwork.ProcessingContext;
@@ -97,6 +98,7 @@ class Coordinator {
     private final BiConsumer<Integer, UnaryOperator<TrackerStatus>> processingStatusUpdater;
     private final long tokenClaimInterval;
     private final long claimExtensionThreshold;
+    private final long noCapacityDelay;
     private final long tokenStoreInitRetryInterval;
     private final long tokenStoreInitMaxRetries;
     @Deprecated(forRemoval = true, since = "5.2.0")
@@ -112,6 +114,8 @@ class Coordinator {
     private final AtomicReference<RunState> runState;
     private final Map<Integer, Instant> releasesDeadlines = new ConcurrentHashMap<>();
     private final Map<Integer, Integer> releasesLastBackOffSeconds = new ConcurrentHashMap<>();
+    private final Map<Integer, CompletableFuture<Void>> releasesInProgress = new ConcurrentHashMap<>();
+    private final Map<CoordinatorTask, List<Integer>> segmentsReleasedForTasks = new ConcurrentHashMap<>();
     private final Queue<CoordinatorTask> coordinatorTasks = new ConcurrentLinkedQueue<>();
     private final AtomicReference<@Nullable CoordinationTask> coordinationTask = new AtomicReference<>();
     private final AtomicLong coordinationTaskGeneration = new AtomicLong(-1);
@@ -139,6 +143,7 @@ class Coordinator {
         this.processingStatusUpdater = builder.processingStatusUpdater;
         this.tokenClaimInterval = builder.tokenClaimInterval;
         this.claimExtensionThreshold = builder.claimExtensionThreshold;
+        this.noCapacityDelay = builder.noCapacityDelay;
         this.tokenStoreInitRetryInterval = builder.tokenStoreInitRetryInterval;
         this.tokenStoreInitMaxRetries = builder.tokenStoreInitMaxRetries;
         this.clock = builder.clock;
@@ -232,7 +237,11 @@ class Coordinator {
 
     /**
      * Instructs this coordinator to release the segment with the given {@code segmentId}. Furthermore, it will be
-     * ignored for "re-claiming" for the specified {@code releaseDuration}.
+     * ignored for "re-claiming" for the specified {@code releaseDuration}, or until the release of the segment has
+     * completed, whichever comes last.
+     * <p>
+     * Claim and split instructions for a segment that is being released, and merge instructions, wait until the
+     * release has completed.
      * <p>
      * If the coordinator is not actively processing {@code segmentId}, it will be disregarded for processing for the
      * given timeframe nonetheless.
@@ -251,9 +260,9 @@ class Coordinator {
     /**
      * Instructs this coordinator to split the segment for the given {@code segmentId}.
      * <p>
-     * If this coordinator is currently in charge of the specified segment, the {@link WorkPackage} will be aborted and
-     * subsequently its segment split. When this coordinator is not in charge of the specified {@code segmentId}, it
-     * will try to claim the segment's {@link TrackingToken} and then split it.
+     * If this coordinator is currently in charge of the specified segment, it releases the segment first, keeping its
+     * claim, after which the segment is split. When this coordinator is not in charge of the specified
+     * {@code segmentId}, it will try to claim the segment's {@link TrackingToken} and then split it.
      * <p>
      * In either way, the segment's claim (if present) will be released, so that another thread can proceed with
      * processing it.
@@ -278,9 +287,10 @@ class Coordinator {
     /**
      * Instructs this coordinator to merge the segment for the given {@code segmentId}.
      * <p>
-     * If this coordinator is currently in charge of the {@code segmentId} and the segment to merge it with, both
-     * {@link WorkPackage}s will be aborted, after which the merge will start. When this coordinator is not in charge of
-     * one of the two segments, it will try to claim either segment's {@link TrackingToken} and perform the merge then.
+     * If this coordinator is currently in charge of the {@code segmentId} or the segment to merge it with, it releases
+     * these segments first, keeping their claims, after which the merge will start. When this coordinator is not in
+     * charge of one of the two segments, it will try to claim either segment's {@link TrackingToken} and perform the
+     * merge then.
      * <p>
      * In either approach, this operation will delete one of the segments and release the claim on the other, so that
      * another thread can proceed with processing it.
@@ -427,6 +437,7 @@ class Coordinator {
         private BiConsumer<Integer, UnaryOperator<TrackerStatus>> processingStatusUpdater;
         private long tokenClaimInterval = 5000;
         private long claimExtensionThreshold = 5000;
+        private long noCapacityDelay = 100;
         private long tokenStoreInitRetryInterval = 100;
         private long tokenStoreInitMaxRetries = 30;
         @Deprecated(forRemoval = true, since = "5.2.0")
@@ -555,6 +566,18 @@ class Coordinator {
          */
         Builder claimExtensionThreshold(long claimExtensionThreshold) {
             this.claimExtensionThreshold = claimExtensionThreshold;
+            return this;
+        }
+
+        /**
+         * Sets the time the coordinator waits before it offers events to its work packages again, when one of them has
+         * no room for more. Defaults to {@code 100}.
+         *
+         * @param noCapacityDelay the time in milliseconds
+         * @return the current Builder instance, for fluent interfacing
+         */
+        Builder noCapacityDelay(long noCapacityDelay) {
+            this.noCapacityDelay = noCapacityDelay;
             return this;
         }
 
@@ -741,7 +764,8 @@ class Coordinator {
      *     <li>{@link WorkPackage#extendClaimIfThresholdIsMet() Extend the claims} of all {@code WorkPackages} with an
      *     outstanding worker, to relieve them of this effort.
      *     This is an optimization activated through {@link Builder#coordinatorClaimExtension(boolean)}.</li>
-     *     <li>Validating if there are {@link CoordinatorTask CoordinatorTasks} to run, and run a single one if there are any.</li>
+     *     <li>Running the first {@link CoordinatorTask} in the queue that does not touch a segment that is still being
+     *     released, if any.</li>
      *     <li>Periodically checking for unclaimed segments, claim these and start a {@code WorkPackage} per claim.</li>
      *     <li>(Re)Opening an Event stream based on the lower bound token of all active {@code WorkPackages}.</li>
      *     <li>Reading events from the stream.</li>
@@ -784,7 +808,20 @@ class Coordinator {
                         "Processor [{}] (Coordination Task [{}]). Stopped processing. Runnable flag is false. Releasing claims and closing the event stream.",
                         name,
                         generation);
-                abortWorkPackages(null).thenRun(() -> runState.get().shutdownHandle().complete(null));
+                // Also await releases that started earlier, e.g. on an error, and end the tasks that will not run.
+                abortWorkPackages(null)
+                        .thenCompose(ignored -> awaitReleasesInProgress())
+                        // Releases log their own failures; only an Error they rethrow arrives here. Shutdown
+                        // continues regardless, so the claims kept for abandoned tasks are released and the
+                        // shutdown handle completes.
+                        .exceptionally(failure -> {
+                            logger.warn("Processor [{}] (Coordination Task [{}]). Releasing segments on shutdown "
+                                                + "failed. Continuing shutdown.",
+                                        name, generation, failure);
+                            return null;
+                        })
+                        .thenCompose(ignored -> abandonTasks())
+                        .whenComplete((ignored, failure) -> runState.get().shutdownHandle().complete(null));
                 closeStreamQuietly();
                 return;
             }
@@ -833,9 +870,8 @@ class Coordinator {
                                                                }));
             }
 
-            if (!coordinatorTasks.isEmpty()) {
-                // Process any available coordinator tasks.
-                CoordinatorTask task = coordinatorTasks.remove();
+            CoordinatorTask task = nextRunnableTask();
+            if (task != null) {
                 logger.debug("Processor [{}] (Coordination Task [{}]) found task [{}] to run.",
                              name,
                              generation,
@@ -843,6 +879,10 @@ class Coordinator {
                 task.run()
                     .thenRun(() -> unclaimedSegmentValidationThreshold = 0)
                     .whenComplete((result, exception) -> {
+                        List<Integer> releasedSegments = segmentsReleasedForTasks.remove(task);
+                        if (releasedSegments != null) {
+                            releasedSegments.forEach(releasesDeadlines::remove);
+                        }
                         processingGate.set(false);
                         if (exception != null) {
                             logger.warn(
@@ -926,6 +966,73 @@ class Coordinator {
             });
         }
 
+        /**
+         * Takes the first task from the queue that neither touches a segment that is being released, nor conflicts with
+         * an earlier task that waits. Other tasks stay queued until the release they wait for has completed. Tasks that
+         * may touch the same segment thus run in the order they were given.
+         * <p>
+         * A task that gives up segments this coordinator processes has those released first, see
+         * {@link #releaseForTask(CoordinatorTask, List)}, and is taken once these releases have completed.
+         *
+         * @return the first task that can run, or {@code null} if there is none
+         */
+        private @Nullable CoordinatorTask nextRunnableTask() {
+            List<CoordinatorTask> waitingTasks = new ArrayList<>();
+            for (CoordinatorTask task : coordinatorTasks) {
+                if (task.touchesAnyOf(releasesInProgress.keySet())
+                        || waitingTasks.stream().anyMatch(task::conflictsWith)) {
+                    waitingTasks.add(task);
+                    continue;
+                }
+                List<WorkPackage> workPackagesToRelease = task.workPackagesToRelease();
+                if (workPackagesToRelease.isEmpty()) {
+                    coordinatorTasks.remove(task);
+                    return task;
+                }
+                releaseForTask(task, workPackagesToRelease);
+                waitingTasks.add(task);
+            }
+            return null;
+        }
+
+        /**
+         * Releases the segments of the given {@code workPackages} for the given {@code task}, which rewrites their
+         * tokens, such as a {@link SplitTask} or {@link MergeTask}. These are released like any other segment, except
+         * that their claims are kept for the task, which takes them over. Until the task has completed, the segments
+         * are blocked from being claimed again.
+         *
+         * @param task         the task giving up the segments
+         * @param workPackages the work packages of the segments to release
+         */
+        private void releaseForTask(CoordinatorTask task, List<WorkPackage> workPackages) {
+            List<Integer> segmentIds = workPackages.stream().map(wp -> wp.segment().getSegmentId()).toList();
+            logger.debug("Processor [{}] (Coordination Task [{}]) releases segments {} for task [{}].",
+                         name, generation, segmentIds, task.getDescription());
+            segmentsReleasedForTasks.put(task, segmentIds);
+            Instant blockedUntil = clock.instant().plus(CoordinatorTask.RECLAIM_BLOCK_TIMEOUT);
+            segmentIds.forEach(segmentId -> releasesDeadlines.put(segmentId, blockedUntil));
+            workPackages.forEach(workPackage -> abortWorkPackage(workPackage, null, false));
+        }
+
+        /**
+         * Completes the tasks that will not run anymore unsuccessfully and releases the claims kept for them.
+         *
+         * @return a {@link CompletableFuture} completing once the kept claims have been released
+         */
+        private CompletableFuture<Void> abandonTasks() {
+            CoordinatorTask task;
+            while ((task = coordinatorTasks.poll()) != null) {
+                task.complete(false, null);
+            }
+            CompletableFuture<?>[] claimReleases = segmentsReleasedForTasks.values()
+                                                                           .stream()
+                                                                           .flatMap(List::stream)
+                                                                           .map(this::releaseClaim)
+                                                                           .toArray(CompletableFuture[]::new);
+            segmentsReleasedForTasks.clear();
+            return CompletableFuture.allOf(claimReleases);
+        }
+
         private void coordinateEvents() {
             if (workPackages.isEmpty()) {
                 // We didn't start any work packages. Retry later.
@@ -969,7 +1076,10 @@ class Coordinator {
                 errorWaitBackOff = 500;
                 processingGate.set(false);
 
-                if (isSpaceAvailable() && hasNextEvent()) {
+                // Read once: the stream only calls back once it was found without events, so waiting for that
+                // callback is only safe when hasNextEvent() was asked, which it is not when there was no space.
+                boolean spaceAvailable = isSpaceAvailable();
+                if (spaceAvailable && hasNextEvent()) {
                     // All work package have space available to handle events and there are still events on the stream.
                     // We should thus start this process again immediately.
                     // It will likely jump all the if-statement directly, thus initiating the reading of events ASAP.
@@ -979,7 +1089,7 @@ class Coordinator {
                             name,
                             generation);
                     scheduleImmediateCoordinationTask();
-                } else if (isSpaceAvailable()) {
+                } else if (spaceAvailable) {
                     if (!availabilityCallbackSupported) {
                         logger.trace(
                                 "Processor [{}] (Coordination Task [{}]). Space available, no events pending, "
@@ -988,7 +1098,7 @@ class Coordinator {
                                 generation);
                         scheduleCoordinationTask(500);
                     } else {
-                        long delay = Math.min(claimExtensionThreshold, tokenClaimInterval);
+                        long delay = Math.min(claimExtensionThreshold / 2, tokenClaimInterval);
                         logger.trace(
                                 "Processor [{}] (Coordination Task [{}]). Space available, no events pending. "
                                         + "Scheduling delayed coordination task (itself) with delay of {}ms.",
@@ -1000,10 +1110,11 @@ class Coordinator {
                 } else {
                     logger.trace(
                             "Processor [{}] (Coordination Task [{}]). No space available in work packages. "
-                                    + "Scheduling coordination task (itself) with delay of 100ms.",
+                                    + "Scheduling coordination task (itself) with delay of {}ms.",
                             name,
-                            generation);
-                    scheduleCoordinationTask(100);
+                            generation,
+                            noCapacityDelay);
+                    scheduleCoordinationTask(noCapacityDelay);
                 }
             } catch (Throwable e) {
                 logger.warn(
@@ -1139,7 +1250,7 @@ class Coordinator {
             List<Segment> candidates = new ArrayList<>();
             for (Segment segment : segments) {
                 int segmentId = segment.getSegmentId();
-                if (workPackages.containsKey(segmentId)) {
+                if (workPackages.containsKey(segmentId) || releasesInProgress.containsKey(segmentId)) {
                     continue;
                 }
                 if (isSegmentBlockedFromClaim(segmentId)) {
@@ -1381,8 +1492,10 @@ class Coordinator {
             }
 
             // If a work package has been aborted by something else than the Coordinator. We should abandon it.
+            // A release only starts once per work package, so its release deadline is only advanced once as well.
             workPackages.values().stream()
                         .filter(WorkPackage::isAbortTriggered)
+                        .filter(workPackage -> !releasesInProgress.containsKey(workPackage.segment().getSegmentId()))
                         .forEach(workPackage -> {
                             advanceReleaseDeadlineFor(workPackage.segment().getSegmentId());
                             abortWorkPackage(workPackage, null);
@@ -1506,10 +1619,46 @@ class Coordinator {
             closeStreamQuietly();
         }
 
+        /**
+         * Aborts the given {@code work} package and releases its segment: the final progress is persisted, the release
+         * listeners are notified and the claim is released, in that order. A failed abort or final store does not stop
+         * the release.
+         * <p>
+         * Until the release has ended, this coordinator does not claim the segment again, regardless of its release
+         * deadline, so the remainder of the release cannot act on a new claim. Aborting a work package whose segment is
+         * already being released joins that release.
+         *
+         * @param work  the work package to abort
+         * @param cause the reason to abort the work package, may be {@code null}
+         * @return a {@link CompletableFuture} completing once the release of the segment has ended
+         */
         private CompletableFuture<Void> abortWorkPackage(WorkPackage work, @Nullable Throwable cause) {
+            return abortWorkPackage(work, cause, true);
+        }
+
+        /**
+         * Aborts the given {@code work} package and releases its segment like
+         * {@link #abortWorkPackage(WorkPackage, Throwable)}, releasing its claim only when {@code releaseClaim} is
+         * {@code true}.
+         *
+         * @param work         the work package to abort
+         * @param cause        the reason to abort the work package, may be {@code null}
+         * @param releaseClaim whether to release the claim once the release listeners have been notified
+         * @return a {@link CompletableFuture} completing once the release of the segment has ended
+         */
+        private CompletableFuture<Void> abortWorkPackage(WorkPackage work,
+                                                         @Nullable Throwable cause,
+                                                         boolean releaseClaim) {
             int segmentId = work.segment().getSegmentId();
-            return work.abort(cause)
-                       .thenRun(() -> {
+            CompletableFuture<Void> release = new CompletableFuture<>();
+            CompletableFuture<Void> ongoingRelease = releasesInProgress.putIfAbsent(segmentId, release);
+            if (ongoingRelease != null) {
+                return ongoingRelease;
+            }
+            // Composed, so anything the abort throws, an Error included, fails the chain and the release still ends.
+            emptyCompletedFuture().thenCompose(ignored -> work.abort(cause))
+                       // A package that failed to abort cannot be relied upon either, so it goes regardless.
+                       .whenComplete((ignored, failure) -> {
                            if (workPackages.remove(segmentId, work)) {
                                logger.debug("Processor [{}] (Coordination Task [{}]) released claim on {}.",
                                             name, generation, work.segment());
@@ -1519,10 +1668,16 @@ class Coordinator {
                        // listeners wind down WHILE the claim is still held, then release the claim LAST so no
                        // other node can resume past durable progress or pick up work still running here.
                        .thenCompose(unused -> unitOfWorkFactory.create().executeWithResult(work::onSegmentReleased))
+                       // A failed abort or final store leaves the listeners to wind down and the claim to release.
+                       .exceptionally(failure -> {
+                           logger.warn("Processor [{}] (Coordination Task [{}]). Aborting or storing the final "
+                                               + "progress of {} failed. Continuing its release.",
+                                       name, generation, work.segment(), failure);
+                           return null;
+                       })
                        .thenCompose(r -> notifyReleaseListeners(work.segment()))
-                       .thenComposeAsync(r -> unitOfWorkFactory.create().executeWithResult(
-                               context -> tokenStore.releaseClaim(name, segmentId, context)
-                       ), executorService)
+                       .thenComposeAsync(r -> releaseClaim ? releaseClaim(segmentId) : emptyCompletedFuture(),
+                                         executorService)
                        .exceptionally(throwable -> {
                            Throwable unwrapped = throwable instanceof CompletionException ce ? ce.getCause() : throwable;
                            if (unwrapped instanceof Error error) {
@@ -1535,7 +1690,14 @@ class Coordinator {
                                    segmentId,
                                    unwrapped);
                            return null;
-                       });
+                       })
+                       .whenComplete((ignored, failure) -> {
+                           releasesInProgress.remove(segmentId, release);
+                           // Queued tasks may have waited for this release.
+                           scheduleCoordinator();
+                       })
+                       .whenComplete(FutureUtils.alsoComplete(release));
+            return release;
         }
 
         /**
@@ -1572,6 +1734,25 @@ class Coordinator {
                                                     unwrapped);
                                             return null;
                                         });
+        }
+
+        private CompletableFuture<Void> releaseClaim(int segmentId) {
+            return unitOfWorkFactory.create().executeWithResult(
+                    context -> tokenStore.releaseClaim(name, segmentId, context)
+            );
+        }
+
+        /**
+         * Returns a {@link CompletableFuture} completing once all releases running at the time of invocation have
+         * ended, whether they succeeded or not.
+         *
+         * @return a {@link CompletableFuture} completing once the running releases have ended
+         */
+        private CompletableFuture<Void> awaitReleasesInProgress() {
+            return CompletableFuture.allOf(releasesInProgress.values()
+                                                             .stream()
+                                                             .map(release -> release.exceptionally(failure -> null))
+                                                             .toArray(CompletableFuture[]::new));
         }
 
         private void advanceReleaseDeadlineFor(int segmentId) {

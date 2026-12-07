@@ -514,6 +514,28 @@ class AnnotationUtilsTest {
         }
 
         @Test
+        void mergesTheAttributesOfSeveralRepeatedMetaAnnotatedAnnotations() throws NoSuchMethodException {
+            Optional<Map<String, Object>> overrideOnlyResult =
+                    findAnnotationAttributes(methodNamed("repeatedKeyedAnnotated"),
+                                             Tagged.class,
+                                             AnnotationUtils.OVERRIDE_ONLY);
+            Optional<Map<String, Object>> defaultResult =
+                    findAnnotationAttributes(methodNamed("repeatedKeyedAnnotated"), Tagged.class);
+
+            // the second @KeyedTagged overwrites the attributes of the first one
+            assertThat(overrideOnlyResult).hasValue(Map.of("key", "y"));
+            assertThat(defaultResult).hasValue(Map.of("key", "y", "extra", "customExtra"));
+        }
+
+        @Test
+        void findsTheFirstOfSeveralRepeatedAnnotationsPlacedDirectly() throws NoSuchMethodException {
+            Optional<Map<String, Object>> result =
+                    findAnnotationAttributes(methodNamed("repeatedKeyedAnnotated"), KeyedTagged.class);
+
+            assertThat(result).hasValue(Map.of("key", "x", "extra", "defaultExtra"));
+        }
+
+        @Test
         void terminatesOnCyclicMetaAnnotations() throws NoSuchMethodException {
             List<Map<String, Object>> taggedFirstResult =
                     findAllAnnotationAttributes(methodNamed("cycleTaggedAnnotated"), Tagged.class);
@@ -764,6 +786,105 @@ class AnnotationUtilsTest {
             String key() default "overridden";
 
             String extra() default "extraValue";
+        }
+    }
+
+    @Nested
+    class ContainerAnnotationLookupTest {
+
+        @Test
+        void findsAttributesOfTheFirstRepeatedAnnotationOnTheElement() throws NoSuchMethodException {
+            // given
+            Method method = ContainerAnnotationLookupTest.class.getDeclaredMethod("repeatedlyLabeled");
+
+            // when
+            Optional<Map<String, Object>> result = findAnnotationAttributes(method, Label.class);
+
+            // then
+            assertThat(result).contains(Map.of("text", "first"));
+        }
+
+        @Test
+        void findsAttributesOfAnAnnotationRepeatedOnAMetaAnnotation() throws NoSuchMethodException {
+            // given
+            Method method = ContainerAnnotationLookupTest.class.getDeclaredMethod("composedLabeled");
+
+            // when
+            Optional<Map<String, Object>> result =
+                    findAnnotationAttributes(method, Label.class, AnnotationUtils.OVERRIDE_ONLY);
+
+            // then
+            assertThat(result).contains(Map.of("text", "metaFirst"));
+        }
+
+        @Test
+        void detectsAnAnnotationRepeatedOnAMetaAnnotation() throws NoSuchMethodException {
+            // given
+            Method method = ContainerAnnotationLookupTest.class.getDeclaredMethod("composedLabeled");
+
+            // when
+            boolean result = AnnotationUtils.isAnnotationPresent(method, Label.class);
+
+            // then
+            assertThat(result).isTrue();
+        }
+
+        @Test
+        void detectsAMetaAnnotationTypeCarryingAContainerAnnotation() {
+            // given
+            Set<Class<? extends Annotation>> annotatedWithLabel = new HashSet<>();
+
+            // when
+            boolean result = AnnotationUtils.isAnnotatedWith(ComposedLabel.class, Label.class,
+                                                             annotatedWithLabel, new HashSet<>());
+
+            // then
+            assertThat(result).isTrue();
+            assertThat(annotatedWithLabel).contains(ComposedLabel.class);
+        }
+
+        @Test
+        void stillFindsTheContainerAnnotationItself() throws NoSuchMethodException {
+            // given
+            Method method = ContainerAnnotationLookupTest.class.getDeclaredMethod("repeatedlyLabeled");
+
+            // when
+            boolean result = AnnotationUtils.isAnnotationPresent(method, Labels.class);
+
+            // then
+            assertThat(result).isTrue();
+        }
+
+        @Label(text = "first")
+        @Label(text = "second")
+        void repeatedlyLabeled() {
+        }
+
+        @ComposedLabel
+        void composedLabeled() {
+        }
+
+        @Retention(RetentionPolicy.RUNTIME)
+        @Target({ElementType.METHOD, ElementType.ANNOTATION_TYPE})
+        @Repeatable(Labels.class)
+        @interface Label {
+
+            String text();
+        }
+
+        @Retention(RetentionPolicy.RUNTIME)
+        @Target({ElementType.METHOD, ElementType.ANNOTATION_TYPE})
+        @interface Labels {
+
+            Label[] value();
+        }
+
+        @Retention(RetentionPolicy.RUNTIME)
+        @Target(ElementType.METHOD)
+        @Label(text = "metaFirst")
+        @Label(text = "metaSecond")
+        @interface ComposedLabel {
+
         }
     }
 

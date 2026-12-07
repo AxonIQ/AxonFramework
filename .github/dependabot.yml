@@ -19,10 +19,15 @@ updates:
         - "major"
 
 - package-ecosystem: maven
-  directories:
-    - "/"
-    - "!/examples/university-java-springboot-4"
-    - "!/extensions/spring/spring-boot-compatibility-tests/spring-boot-4"
+  directory: "/"
+  # The Spring Boot 4 modules have their own entries below. The "!" negation of "directories" only filters the
+  # directory list, not the Maven modules Dependabot discovers through the root pom's <modules>, so exclude-paths
+  # is what keeps them out of this entry's Spring Boot 3 ignore rules.
+  exclude-paths:
+    - "examples/university-java-springboot-4"
+    - "examples/workflow-bike-rental"
+    - "examples/spring-cloud/springboot4"
+    - "extensions/spring/spring-boot-compatibility-tests/spring-boot-4"
   schedule:
     interval: weekly
     day: "sunday"
@@ -46,6 +51,8 @@ updates:
       versions: [ "[4.0.0,)" ]
     - dependency-name: "org.springdoc:*"
       versions: [ "[3.0.0,)" ]
+    - dependency-name: "org.springframework.cloud:*"
+      versions: [ "[2025.1.0,)" ]
     - dependency-name: "org.springframework.data:*"
       versions: [ "[2025.0.0,)" ]
     - dependency-name: "org.openrewrite.recipe:*"
@@ -54,8 +61,15 @@ updates:
       versions: [ "3.10.0" ]
 
 
+# Spring Boot 4 examples. They are excluded from the general "/" maven entry above, whose ignore rules keep the
+# Spring Boot 3 modules on springdoc 2.x and the Spring Cloud 2025.0.x train. Left in there, those rules make
+# Dependabot downgrade these modules (springdoc 3.x to 2.x), which breaks them on Spring Boot 4. Spring Cloud
+# 2026.0.x requires Spring Boot 4.2.x, so spring-cloud/springboot4 needs its Cloud and Boot versions upgraded together.
 - package-ecosystem: maven
-  directory: "/examples/university-java-springboot-4"
+  directories:
+    - "/examples/university-java-springboot-4"
+    - "/examples/workflow-bike-rental"
+    - "/examples/spring-cloud/springboot4"
   schedule:
     interval: weekly
     day: "sunday"
@@ -108,3 +122,8 @@ updates:
         - "patch"
         - "minor"
         - "major"
+  ignore:
+    # asciidoctor-kroki 1.x and 2.x require Asciidoctor.js 4 (and 2.x requires Node 22+), but Antora 3.x
+    # bundles Asciidoctor.js 2.2. Stay on the 0.x line until Antora ships on Asciidoctor.js 4.
+    - dependency-name: "asciidoctor-kroki"
+      versions: [">=1.0.0"]

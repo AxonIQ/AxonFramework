@@ -1,20 +1,17 @@
 /*
- * Copyright (c) 2010-2026. AxonIQ B.V.
+ * Copyright (c) 2010-2026. Axon Framework
  *
- * Licensed under the AXONIQ TERMS OF SERVICE,
- * Version 29 April 2026 (the "License");
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
  *
- * The software is available for evaluation use without registration.
- * Continued use beyond the evaluation period requires registration
- * and a commercial license. See the License for the specific language
- * governing permissions and limitations under the License.
- * You may not use this file except in compliance with the License.
+ *    http://www.apache.org/licenses/LICENSE-2.0
  *
- * You may obtain a copy of the License at:
- *  https://www.axoniq.io/legal/terms-of-service
- *
- * For licensing information and to register, visit:
- *  https://www.axoniq.io/pricing
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
  */
 package org.axonframework.examples.workflow.bikerental.rental;
 
@@ -36,6 +33,7 @@ import org.springframework.stereotype.Component;
 
 import java.time.Duration;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 
 import static io.axoniq.framework.workflow.dsl.api.EventAssociationsUtils.equalsTo;
@@ -56,7 +54,17 @@ public class PaymentWorkflow {
     private static final int RENTAL_FEE = 10;
     private static final Duration STEP_TIMEOUT = Duration.ofSeconds(5);
     private static final Duration RETRY_DELAY = Duration.ofSeconds(5);
-    private static final Duration PAYMENT_OUTCOME_TIMEOUT = Duration.ofSeconds(240);
+    private static final int MAX_PREPARE_ATTEMPTS = 6;
+    private static final Duration CONFIRMATION_WINDOW = Duration.ofSeconds(240);
+    /**
+     * Deadline of the payment outcome waits. These are registered before the payment is prepared, so their clock
+     * starts ticking during preparation. The worst case preparation time (every attempt using its full step timeout
+     * and retry delay) is added, so the customer always keeps the full {@link #CONFIRMATION_WINDOW} after the payment
+     * is prepared.
+     */
+    private static final Duration PAYMENT_OUTCOME_TIMEOUT = CONFIRMATION_WINDOW.plus(
+            STEP_TIMEOUT.plus(RETRY_DELAY).multipliedBy(MAX_PREPARE_ATTEMPTS)
+    );
 
     @Workflow(
             startOnEventClass = BikeRequestedEvent.class,
@@ -69,9 +77,25 @@ public class PaymentWorkflow {
         String renter = bikeRequest.get("renter");
         String paymentReference = bikeRequest.get("rentalReference");
 
-        String paymentId = preparePayment(ctx, paymentReference);
+        // Listen for the outcome before preparing the payment, so a fast confirmation cannot be missed.
+        var confirmed = waitForPaymentEvent(
+                ctx, "paymentConfirmed", PaymentConfirmedEvent.class, paymentReference, PAYMENT_OUTCOME_TIMEOUT
+        );
+        var rejected = waitForPaymentEvent(
+                ctx, "paymentRejected", PaymentRejectedEvent.class, paymentReference, PAYMENT_OUTCOME_TIMEOUT
+        );
 
-        switch (awaitPaymentOutcome(ctx, paymentReference)) {
+        var preparedPaymentId = preparePayment(ctx, paymentReference);
+        if (preparedPaymentId.isEmpty()) {
+            // No payment id was handed out, so the customer cannot confirm or reject anything.
+            cancelIfRunning(confirmed);
+            cancelIfRunning(rejected);
+            rejectRequest(ctx, bikeId, renter);
+            return;
+        }
+        String paymentId = preparedPaymentId.get();
+
+        switch (awaitPaymentOutcome(ctx, confirmed, rejected)) {
             case CONFIRMED -> approveRequest(ctx, bikeId, renter);
             case REJECTED -> rejectRequest(ctx, bikeId, renter);
             case EXPIRED -> {
@@ -81,9 +105,9 @@ public class PaymentWorkflow {
         }
     }
 
-    private String preparePayment(SimpleWorkflowContext ctx, String paymentReference) {
+    private Optional<String> preparePayment(SimpleWorkflowContext ctx, String paymentReference) {
         // A step name identifies a step durably, so each attempt needs its own step names.
-        for (int attempt = 1; ; attempt++) {
+        for (int attempt = 1; attempt <= MAX_PREPARE_ATTEMPTS; attempt++) {
             // Wait before sending, so the event cannot arrive before the workflow listens.
             var paymentPrepared = waitForPaymentEvent(
                     ctx, "paymentPrepared" + attempt, PaymentPreparedEvent.class, paymentReference, STEP_TIMEOUT
@@ -94,8 +118,7 @@ public class PaymentWorkflow {
 
             if (ctx.allMatch(WorkflowStepResult::success, preparePayment, paymentPrepared).success()) {
                 return paymentPrepared.resultAs(PaymentPreparedEvent.class)
-                                      .map(PaymentPreparedEvent::paymentId)
-                                      .orElseThrow();
+                                      .map(PaymentPreparedEvent::paymentId);
             }
             // allMatch stops at the first failure, so the other step may still be running.
             cancelIfRunning(preparePayment);
@@ -103,15 +126,13 @@ public class PaymentWorkflow {
             logger.info("Payment {} not prepared in attempt {}.", paymentReference, attempt);
             ctx.sleep("retryPayment" + attempt, RETRY_DELAY);
         }
+        logger.warn("Payment {} not prepared after {} attempts.", paymentReference, MAX_PREPARE_ATTEMPTS);
+        return Optional.empty();
     }
 
-    private PaymentOutcome awaitPaymentOutcome(SimpleWorkflowContext ctx, String paymentReference) {
-        var confirmed = waitForPaymentEvent(
-                ctx, "paymentConfirmed", PaymentConfirmedEvent.class, paymentReference, PAYMENT_OUTCOME_TIMEOUT
-        );
-        var rejected = waitForPaymentEvent(
-                ctx, "paymentRejected", PaymentRejectedEvent.class, paymentReference, PAYMENT_OUTCOME_TIMEOUT
-        );
+    private PaymentOutcome awaitPaymentOutcome(SimpleWorkflowContext ctx,
+                                               WorkflowStepResult confirmed,
+                                               WorkflowStepResult rejected) {
         ctx.anyMatch(WorkflowStepResult::success, confirmed, rejected).await();
 
         // success() blocks until the step finishes, so check isCompleted() first.
