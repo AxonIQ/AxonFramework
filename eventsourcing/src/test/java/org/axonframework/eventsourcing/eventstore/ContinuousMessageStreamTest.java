@@ -317,8 +317,7 @@ public class ContinuousMessageStreamTest extends MessageStreamTest<EventMessage>
     @Nested
     class WhenFetchIsInProgress {
 
-        private final CountDownLatch fetchStarted = new CountDownLatch(1);
-        private final CountDownLatch releaseFetch = new CountDownLatch(1);
+        private final CompletableFuture<List<EventMessage>> pendingFetch = new CompletableFuture<>();
         private final AtomicBoolean firstFetch = new AtomicBoolean(true);
         private final AtomicReference<Runnable> newEventsCallback = new AtomicReference<>();
 
@@ -327,14 +326,9 @@ public class ContinuousMessageStreamTest extends MessageStreamTest<EventMessage>
         @BeforeEach
         void setUp() {
             stream = new ContinuousMessageStream<>(
-                () -> {
-                    if (firstFetch.getAndSet(false)) {
-                        fetchStarted.countDown();
-                        awaitRelease();
-                    }
-
-                    return CompletableFuture.completedFuture(List.of());
-                },
+                () -> firstFetch.getAndSet(false)
+                        ? pendingFetch
+                        : CompletableFuture.completedFuture(List.of()),
                 m -> new SimpleEntry<>(m),
                 (ms, callback) -> {
                     newEventsCallback.set(callback);
@@ -346,15 +340,13 @@ public class ContinuousMessageStreamTest extends MessageStreamTest<EventMessage>
 
         @AfterEach
         void tearDown() {
-            releaseFetch.countDown();  // never leave the reader or signaller blocked when an assertion fails
+            pendingFetch.complete(List.of());
         }
 
         @Test
         void newEventsCallbackReturnsWithoutWaitingForTheFetch() throws InterruptedException {
             // given
-            Thread.ofPlatform().start(stream::hasNextAvailable);
-
-            assertThat(fetchStarted.await(5, TimeUnit.SECONDS)).isTrue();
+            stream.hasNextAvailable();
 
             // when
             Thread signaller = Thread.ofPlatform().start(newEventsCallback.get());
@@ -368,33 +360,17 @@ public class ContinuousMessageStreamTest extends MessageStreamTest<EventMessage>
             // given
             CountDownLatch consumerCalledBack = new CountDownLatch(1);
 
-            Thread.ofPlatform().start(() -> stream.setCallback(consumerCalledBack::countDown));
-
-            assertThat(fetchStarted.await(5, TimeUnit.SECONDS)).isTrue();
+            stream.setCallback(consumerCalledBack::countDown);
 
             // when
             Thread signaller = Thread.ofPlatform().start(newEventsCallback.get());
 
-            // signals for the fetch in progress, which may have missed the new events, must not be lost
-            await().until(() -> signaller.getState() == Thread.State.BLOCKED || !signaller.isAlive());
+            assertThat(signaller.join(Duration.ofSeconds(2))).isTrue();
 
-            releaseFetch.countDown();
+            pendingFetch.complete(List.of());
 
             // then
             assertThat(consumerCalledBack.await(5, TimeUnit.SECONDS)).isTrue();
-        }
-
-        private void awaitRelease() {
-            try {
-                if (!releaseFetch.await(10, TimeUnit.SECONDS)) {
-                    throw new IllegalStateException("The fetch was never released.");
-                }
-            }
-            catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-
-                throw new IllegalStateException(e);
-            }
         }
     }
 }

@@ -100,7 +100,7 @@ public final class ContinuousMessageStream<E> extends AbstractMessageStream<Even
     }
 
     @Override
-    protected FetchResult<Entry<EventMessage>> fetchNext() {
+    protected synchronized FetchResult<Entry<EventMessage>> fetchNext() {
         if (callbackRegistration == null) {
             this.callbackRegistration = callbackTracker.apply(this, this::onExternalSignal);
         }
