@@ -56,8 +56,11 @@ import org.junit.jupiter.api.*;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -895,6 +898,125 @@ class PooledStreamingEventProcessorModuleTest {
                     .isInstanceOf(AxonConfigurationException.class)
                     .hasMessageContaining("event processor '" + processorName + "'")
                     .hasMessageContaining("TokenStore");
+        }
+    }
+
+    @Nested
+    class DeclarativeHandlerFailureTest {
+
+        @Test
+        void throwingHandlerStillBlocksLaterEventsOfItsSequenceWhileOtherSequencesContinue() {
+            sequenceOrderStaysIntactWhenFirstAttemptOfA1Fails(
+                    (event, context) -> {
+                        throw new IllegalStateException("boom");
+                    }
+            );
+        }
+
+        @Test
+        void handlerReturningFailedStreamStillBlocksLaterEventsOfItsSequenceWhileOtherSequencesContinue() {
+            sequenceOrderStaysIntactWhenFirstAttemptOfA1Fails(
+                    (event, context) -> MessageStream.failed(new IllegalStateException("boom"))
+            );
+        }
+
+        @Test
+        void siblingHandlerOfTheSameEventRunsAgainOnRetryAfterAnotherHandlerThrows() {
+            // given
+            var firstAttempt = new AtomicBoolean(true);
+            var siblingHandled = new CopyOnWriteArrayList<String>();
+            var component = SimpleEventHandlingComponent.create("component");
+            component.subscribe(new QualifiedName(String.class), (event, context) -> {
+                if (firstAttempt.getAndSet(false)) {
+                    throw new IllegalStateException("boom");
+                }
+                return MessageStream.empty();
+            });
+            component.subscribe(new QualifiedName(String.class), (event, context) -> {
+                siblingHandled.add(event.payloadAs(String.class));
+                return MessageStream.empty();
+            });
+            var eventSource = new AsyncInMemoryStreamableEventSource(false, false);
+            var configuration = startedConfiguration(eventSource, component, null);
+
+            // when
+            eventSource.publishMessage(EventTestUtils.asEventMessage("A1"));
+
+            // then
+            await().atMost(Duration.ofSeconds(10)).untilAsserted(
+                    () -> assertThat(siblingHandled).containsExactly("A1", "A1")
+            );
+
+            // cleanup
+            configuration.shutdown();
+        }
+
+        private void sequenceOrderStaysIntactWhenFirstAttemptOfA1Fails(
+                org.axonframework.messaging.eventhandling.EventHandler failingHandler
+        ) {
+            // given
+            var firstAttemptOfA1 = new AtomicBoolean(true);
+            var otherSequenceHandled = new CountDownLatch(1);
+            var handled = new CopyOnWriteArrayList<String>();
+            var component = SimpleEventHandlingComponent.create("component");
+            component.subscribe(new QualifiedName(String.class), (event, context) -> {
+                String payload = event.payloadAs(String.class);
+                if (payload.equals("A1") && firstAttemptOfA1.getAndSet(false)) {
+                    return failingHandler.handle(event, context);
+                }
+                if (payload.equals("A1")) {
+                    awaitLatch(otherSequenceHandled);
+                }
+                handled.add(payload);
+                if (payload.equals("B1")) {
+                    otherSequenceHandled.countDown();
+                }
+                return MessageStream.empty();
+            });
+            var eventSource = new AsyncInMemoryStreamableEventSource(false, false);
+            SequencingPolicy<EventMessage> bySequenceLetter =
+                    (event, context) -> Optional.of(event.payloadAs(String.class).substring(0, 1));
+            var configuration = startedConfiguration(eventSource, component, bySequenceLetter);
+
+            // when
+            eventSource.publishMessage(EventTestUtils.asEventMessage("A1"));
+            eventSource.publishMessage(EventTestUtils.asEventMessage("A2"));
+            eventSource.publishMessage(EventTestUtils.asEventMessage("B1"));
+
+            // then
+            await().atMost(Duration.ofSeconds(10)).untilAsserted(
+                    () -> assertThat(handled).containsExactly("B1", "A1", "A2")
+            );
+
+            // cleanup
+            configuration.shutdown();
+        }
+
+        private static void awaitLatch(CountDownLatch latch) {
+            try {
+                latch.await(10, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }
+
+        private static AxonConfiguration startedConfiguration(
+                AsyncInMemoryStreamableEventSource eventSource,
+                EventHandlingComponent component,
+                @Nullable SequencingPolicy<EventMessage> sequencingPolicy
+        ) {
+            var module = EventProcessorModule
+                    .pooledStreaming("failure-ordering-processor")
+                    .eventHandlingComponents(components -> components.declarative("component", cfg -> component))
+                    .customized((cfg, c) -> {
+                        c.eventSource(eventSource).tokenStore(new InMemoryTokenStore()).tokenClaimInterval(50);
+                        return sequencingPolicy == null ? c : c.sequencingPolicy(sequencingPolicy);
+                    });
+            var configurer = MessagingConfigurer.create();
+            configurer.eventProcessing(ep -> ep.pooledStreaming(ps -> ps.processor(module)));
+            var configuration = configurer.build();
+            configuration.start();
+            return configuration;
         }
     }
 
