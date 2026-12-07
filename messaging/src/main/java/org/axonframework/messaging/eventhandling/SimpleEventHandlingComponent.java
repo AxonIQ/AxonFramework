@@ -130,7 +130,12 @@ public class SimpleEventHandlingComponent implements
         MessageStream<Message> result = MessageStream.empty();
 
         for (var handler : handlers) {
-            var handlerResult = handler.handle(event, context);
+            MessageStream<Message> handlerResult;
+            try {
+                handlerResult = handler.handle(event, context);
+            } catch (Exception e) {
+                handlerResult = MessageStream.failed(e);
+            }
             result = result.concatWith(handlerResult);
         }
         return result.ignoreEntries().cast();
@@ -221,7 +226,12 @@ public class SimpleEventHandlingComponent implements
         MessageStream<Message> result = MessageStream.empty();
 
         for (ResetHandler handler : resetHandlers) {
-            MessageStream<Message> handlerResult = handler.handle(resetContext, context);
+            MessageStream<Message> handlerResult;
+            try {
+                handlerResult = handler.handle(resetContext, context);
+            } catch (Exception e) {
+                handlerResult = MessageStream.failed(e);
+            }
             result = result.concatWith(handlerResult);
         }
 
@@ -240,7 +250,12 @@ public class SimpleEventHandlingComponent implements
         MessageStream<Message> result = MessageStream.empty();
 
         for (ReplayStatusChangedHandler handler : replayStatusChangedHandlers) {
-            MessageStream<Message> handlerResult = handler.handle(statusChange, context);
+            MessageStream<Message> handlerResult;
+            try {
+                handlerResult = handler.handle(statusChange, context);
+            } catch (Exception e) {
+                handlerResult = MessageStream.failed(e);
+            }
             result = result.concatWith(handlerResult);
         }
 
