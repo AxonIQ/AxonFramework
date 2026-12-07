@@ -70,7 +70,10 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
@@ -149,6 +152,9 @@ public class AggregateBasedJpaEventStorageEngine implements EventStorageEngine {
      * Tracks runnables for callbacks attached to streams for when new events may have become available.
      */
     private final Map<Object, Runnable> streamCallbacks = new ConcurrentHashMap<>();
+    private final ExecutorService fetchExecutor = Executors.newThreadPerTaskExecutor(
+            Thread.ofVirtual().name("AggregateBasedJpaEventStorageEngine-fetch-", 0).factory()
+    );
 
     private EventCoordinator.Handle eventCoordinatorHandle;
 
@@ -355,44 +361,48 @@ public class AggregateBasedJpaEventStorageEngine implements EventStorageEngine {
         );
     }
 
-    private List<TokenAndEvent> queryTokensAndEventsBy(AtomicReference<GapAwareTrackingToken> cursorRef,
-                                                        StreamingCondition condition) {
-        TokenAndEventBatch result;
-        do {
-            result = queryBatch(cursorRef, condition);
-            // fetch as long as there are no events and the stream did not arrive at it's head
-        } while (result.events.isEmpty() && !result.exhausted);
-        return result.events;
+    private CompletableFuture<List<TokenAndEvent>> queryTokensAndEventsBy(
+            AtomicReference<GapAwareTrackingToken> cursorRef,
+            StreamingCondition condition
+    ) {
+        return queryBatch(cursorRef, condition).thenCompose(
+                result -> result.events.isEmpty() && !result.exhausted
+                        ? queryTokensAndEventsBy(cursorRef, condition)
+                        : CompletableFuture.completedFuture(result.events)
+        );
     }
 
-    private TokenAndEventBatch queryBatch(AtomicReference<GapAwareTrackingToken> cursorRef,
-                                          StreamingCondition condition) {
-        return entityManagerExecutor(null).apply(em -> {
-            List<TokenAndEvent> matches = new ArrayList<>();
-            GapAwareTrackingToken cleanedToken = cleanedToken(em, cursorRef.get());
-            List<AggregateEventEntry> events = queryEventsBy(em, cleanedToken);
+    private CompletableFuture<TokenAndEventBatch> queryBatch(AtomicReference<GapAwareTrackingToken> cursorRef,
+                                                             StreamingCondition condition) {
+        return CompletableFuture.supplyAsync(
+                () -> entityManagerExecutor(null).apply(em -> {
+                    List<TokenAndEvent> matches = new ArrayList<>();
+                    GapAwareTrackingToken cleanedToken = cleanedToken(em, cursorRef.get());
+                    List<AggregateEventEntry> events = queryEventsBy(em, cleanedToken);
 
-            GapAwareTrackingToken token = cleanedToken;
-            Instant gapTimeoutThreshold = tokenOperations.gapTimeoutThreshold();
+                    GapAwareTrackingToken token = cleanedToken;
+                    Instant gapTimeoutThreshold = tokenOperations.gapTimeoutThreshold();
 
-            for (AggregateEventEntry event : events) {
-                String type = event.aggregateType();
-                String identifier = event.aggregateIdentifier();
+                    for (AggregateEventEntry event : events) {
+                        String type = event.aggregateType();
+                        String identifier = event.aggregateIdentifier();
 
-                // A null type or identifier is allowed, but those cannot form a valid tag:
-                Set<Tag> tags = type == null || identifier == null ? Set.of() : Set.of(new Tag(type, identifier));
+                        // A null type or identifier is allowed, but those cannot form a valid tag:
+                        Set<Tag> tags = type == null || identifier == null ? Set.of() : Set.of(new Tag(type, identifier));
 
-                // Always advance the cursor past every scanned event, regardless of match:
-                token = calculateToken(token, event.globalIndex(), event.timestamp(), gapTimeoutThreshold);
-                cursorRef.set(token);
+                        // Always advance the cursor past every scanned event, regardless of match:
+                        token = calculateToken(token, event.globalIndex(), event.timestamp(), gapTimeoutThreshold);
+                        cursorRef.set(token);
 
-                if (condition.matches(new QualifiedName(event.type()), tags)) {
-                    matches.add(new TokenAndEvent(token, event));
-                }
-            }
-            // A partial batch means we've reached the end of the currently known event store.
-            return new TokenAndEventBatch(matches, events.size() < batchSize);
-        }).join();
+                        if (condition.matches(new QualifiedName(event.type()), tags)) {
+                            matches.add(new TokenAndEvent(token, event));
+                        }
+                    }
+                    // A partial batch means we've reached the end of the currently known event store.
+                    return new TokenAndEventBatch(matches, events.size() < batchSize);
+                }),
+                fetchExecutor
+        ).thenCompose(Function.identity());
     }
 
     private GapAwareTrackingToken cleanedToken(EntityManager entityManager, GapAwareTrackingToken lastToken) {
@@ -508,6 +518,7 @@ public class AggregateBasedJpaEventStorageEngine implements EventStorageEngine {
             eventCoordinatorHandle.terminate();
             eventCoordinatorHandle = null;
         }
+        fetchExecutor.shutdown();
     }
 
     private void onAppendDetected() {

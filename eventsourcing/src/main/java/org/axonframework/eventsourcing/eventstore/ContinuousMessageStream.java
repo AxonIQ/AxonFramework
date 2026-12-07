@@ -16,14 +16,17 @@
 
 package org.axonframework.eventsourcing.eventstore;
 
+import org.axonframework.common.FutureUtils;
 import org.axonframework.common.Registration;
 import org.axonframework.common.annotation.Internal;
 import org.axonframework.messaging.core.AbstractMessageStream;
 import org.axonframework.messaging.core.MessageStream;
 import org.axonframework.messaging.eventhandling.EventMessage;
+import org.jspecify.annotations.Nullable;
 
 import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -34,8 +37,8 @@ import java.util.function.Supplier;
  * <p>
  * The stream relies on externally provided functional strategies to control its behavior:
  * <ul>
- *     <li>A {@code fetcher} to obtain the next batch of elements. The fetcher owns all cursor/position
- *          state internally and is simply called each time more data is needed.</li>
+ *     <li>A {@code fetcher} to obtain a {@link CompletableFuture} for the next batch of elements. The fetcher owns all
+ *          cursor/position state internally and is simply called each time more data is needed.</li>
  *     <li>A {@code converter} to transform fetched elements into {@link Entry} instances.</li>
  *     <li>A {@code callbackTracker} to manage callback registration for new data availability.</li>
  * </ul>
@@ -49,29 +52,32 @@ import java.util.function.Supplier;
 @Internal
 public final class ContinuousMessageStream<E> extends AbstractMessageStream<EventMessage> {
 
-    private final Supplier<List<E>> fetcher;
+    private final Supplier<CompletableFuture<List<E>>> fetcher;
     private final BiFunction<ContinuousMessageStream<?>, Runnable, Registration> callbackTracker;
     private final Function<E, Entry<EventMessage>> converter;
 
     private List<E> data = List.of();
-    private Throwable error;
+    private @Nullable Throwable error;
     private int position;  // position within data
-    private Registration callbackRegistration;
+    private @Nullable Registration callbackRegistration;
     private boolean sealed;
+    private @Nullable CompletableFuture<List<E>> inFlightFetch;
+    private boolean refetchRequested;
 
     /**
      * Creates a new {@code ContinuousMessageStream} instance configured with the given strategies.
      *
-     * @param fetcher         a supplier that returns the next batch of elements to emit. The fetcher is responsible
-     *                        for tracking its own position; it is called repeatedly whenever the stream needs more data.
-     *                        Must not return {@code null}, but may return an empty list to indicate no new data is currently available.
+     * @param fetcher         a supplier returning a {@link CompletableFuture} for the next batch of elements to emit.
+     *                        The fetcher is responsible for tracking its own position; it is called whenever the stream
+     *                        needs more data and no fetch is currently in flight. Must not return {@code null}, and may
+     *                        complete with an empty list to indicate no new data is currently available.
      * @param converter       a function converting each fetched element into an {@link Entry} containing an
      *                        {@link EventMessage}
      * @param callbackTracker a function that, given this stream and a callback {@link Runnable}, registers a listener
      *                        and returns a {@link Registration} allowing it to be canceled
      */
     public ContinuousMessageStream(
-            Supplier<List<E>> fetcher,
+            Supplier<CompletableFuture<List<E>>> fetcher,
             Function<E, Entry<EventMessage>> converter,
             BiFunction<ContinuousMessageStream<?>, Runnable, Registration> callbackTracker
     ) {
@@ -86,13 +92,25 @@ public final class ContinuousMessageStream<E> extends AbstractMessageStream<Even
     }
 
     @Override
+    protected FetchResult.NoValue<Entry<EventMessage>> terminalState() {
+        if (sealed && position >= data.size()) {
+            return error == null ? FetchResult.completed() : FetchResult.error(error);
+        }
+        return FetchResult.notReady();
+    }
+
+    @Override
     protected FetchResult<Entry<EventMessage>> fetchNext() {
         if (callbackRegistration == null) {
-            this.callbackRegistration = callbackTracker.apply(this, this::signalProgress);
+            this.callbackRegistration = callbackTracker.apply(this, this::onExternalSignal);
         }
 
         if (position >= data.size()) {
-            fetchMore();  // TODO #3854 - ContinuousMessageStream may block in its MessageStream::peek call (and methods that rely on it) which is not allowed
+            fetchMore();
+
+            if (inFlightFetch != null) {
+                return FetchResult.notReady();
+            }
 
             if (sealed) {  // can happen if closed explicitely or because there was an error
                 return error == null ? FetchResult.completed() : FetchResult.error(error);
@@ -111,17 +129,63 @@ public final class ContinuousMessageStream<E> extends AbstractMessageStream<Even
     }
 
     private void fetchMore() {
-        if (!sealed) {
-            try {
-                this.data = fetcher.get();
-                this.position = 0;
-            } catch (Exception e) {
-                error = e;
+        if (sealed || inFlightFetch != null) {
+            return;
+        }
 
+        try {
+            CompletableFuture<List<E>> future = Objects.requireNonNull(fetcher.get(), "fetcher must not return null");
+            this.inFlightFetch = future;
+            future.whenComplete((result, throwable) -> onFetchComplete(future, result, throwable));
+        } catch (Exception e) {
+            error = e;
+            seal();
+        }
+    }
+
+    private void onFetchComplete(CompletableFuture<List<E>> future,
+                                 @Nullable List<E> result,
+                                 @Nullable Throwable throwable) {
+        boolean shouldSignal = false;
+
+        synchronized (this) {
+            if (sealed || this.inFlightFetch != future) {
+                return;
+            }
+            this.inFlightFetch = null;
+
+            if (throwable != null) {
+                error = FutureUtils.unwrap(throwable);
                 seal();
-                signalProgress();
+                shouldSignal = true;
+            } else {
+                this.data = result != null ? result : List.of();
+                this.position = 0;
+
+                if (!this.data.isEmpty() || this.refetchRequested) {
+                    this.refetchRequested = false;
+                    shouldSignal = true;
+                }
             }
         }
+
+        if (shouldSignal) {
+            signalProgress();
+        }
+    }
+
+    private void onExternalSignal() {
+        synchronized (this) {
+            if (sealed) {
+                return;
+            }
+            if (inFlightFetch != null) {
+                refetchRequested = true;
+                return;
+            }
+        }
+
+        signalProgress();
     }
 
     private void seal() {
@@ -130,6 +194,10 @@ public final class ContinuousMessageStream<E> extends AbstractMessageStream<Even
 
             if (callbackRegistration != null) {
                 callbackRegistration.cancel();
+            }
+            if (inFlightFetch != null) {
+                inFlightFetch.cancel(false);
+                inFlightFetch = null;
             }
         }
     }

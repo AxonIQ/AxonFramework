@@ -229,11 +229,11 @@ class AggregateBasedJpaEventStorageEngineIT
         await().untilAsserted(() -> assertThat(called).isTrue());
 
         // Verify there indeed is a new message:
-        assertThat(stream.next())
+        await().untilAsserted(() -> assertThat(stream.next())
                 .isNotEmpty()
                 .map(Entry::message)
                 .map(m -> m.payloadAs(String.class))
-                .contains("event");
+                .contains("event"));
     }
 
     @Test
@@ -388,7 +388,7 @@ class AggregateBasedJpaEventStorageEngineIT
 
         MessageStream<EventMessage> eventStream =
                 gapConfigTestSubject.stream(StreamingCondition.startingFrom(startPosition));
-        assertThat(eventStream.hasNextAvailable()).isTrue();
+        await().untilAsserted(() -> assertThat(eventStream.hasNextAvailable()).isTrue());
         TrackingToken token = eventStream.next()
                                          .flatMap(TrackingToken::fromContext)
                                          .orElseThrow(AssertionError::new);
