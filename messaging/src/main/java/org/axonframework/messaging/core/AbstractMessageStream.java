@@ -23,6 +23,7 @@ import org.slf4j.LoggerFactory;
 
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -60,6 +61,17 @@ import static org.axonframework.messaging.core.MessageStreamUtils.NO_OP_CALLBACK
  * Invocation of the callback does not guarantee that entries are available; consumers must
  * always re-check the stream using {@link #next()}, {@link #peek()}, {@link #isCompleted()},
  * and {@link #error()}.
+ * <p>
+ * When the callback is invoked because of a progress signal, it runs on the thread that signaled, which is usually a
+ * thread shared with other streams, such as the one notifying all streams of a data source at once. The callback must
+ * therefore only signal or hand off, and finish in microseconds. While a thread handles a progress signal, calling
+ * {@link #next()}, {@link #peek()} or {@link #hasNextAvailable()} on any stream based on this class throws an
+ * {@link IllegalStateException}, as reading can involve I/O that would delay every other stream using that thread.
+ * When the callback of this stream does so, the exception completes this stream exceptionally with it as the error.
+ * Consumers read after the callback returned, on a thread of their own. A callback invoked from
+ * {@link #setCallback(Runnable)} itself runs on the thread that registered it, and is not subject to this
+ * restriction. When debug logging is enabled for this class, a callback that takes more than 100 ms to handle a
+ * signal is logged.
  * <p>
  * {@link #fetchNext()} should not block. If no data is currently available, implementations should
  * return {@link FetchResult.NotReady} and rely on {@link #signalProgress()} to indicate future
@@ -296,7 +308,11 @@ public abstract class AbstractMessageStream<M extends Message> implements Messag
      * - a read by another caller does not fetch, but returns empty and sets recheckAfterFetch, so
      *   the consumer is called back once the fetch returns;
      * - signalProgress() from another thread sets recheckAfterFetch for the same reason; a signal
-     *   from the fetching thread itself is caused by that fetch, so its result reflects it;
+     *   from the fetching thread itself is raised during that fetch, so a result with an entry or
+     *   completion reflects it, but NotReady may not: a delegate passes on a signal it received
+     *   during its own fetch after that fetch returns, possibly with no entry, so the consumer is
+     *   called back then. A fetch must therefore not signal progress for a state it then reports
+     *   as NotReady, or every read owes a callback;
      * - terminalState(), onCompleted() and the describe hooks are not invoked, as they use the
      *   same subclass state as fetchNext(). Completing the stream meanwhile, as close() does,
      *   leaves onCompleted() to the fetching thread, which runs it once its fetch returns, and
@@ -394,6 +410,21 @@ public abstract class AbstractMessageStream<M extends Message> implements Messag
     private boolean callbackPending;
 
     /**
+     * Marks the threads that are currently running a callback because of a call to {@link #signalProgress()}, of any
+     * stream. These threads are shared with other streams, so a slow call on one of them delays all of them. Reading
+     * from a stream on a marked thread is therefore rejected, whichever stream's callback is running. The value is the
+     * stream whose callback is running, so that a rejection can name it. A callback may signal other streams, in which
+     * case the value is that of the innermost one, and the previous value is restored once it is done.
+     */
+    private static final ThreadLocal<AbstractMessageStream<?>> HANDLING_SIGNAL = new ThreadLocal<>();
+
+    /**
+     * The time a callback may take to handle a progress signal before it is logged, when debug logging is enabled:
+     * 100 milliseconds.
+     */
+    private static final long SLOW_CALLBACK_NANOS = 100_000_000L;
+
+    /**
      * The thread making the {@link #fetchNext()} call that is in progress, or {@code null} if no fetch is in progress.
      * That call runs without this stream's lock held. While it is in progress, no other fetch is started, and
      * {@link #terminalState()}, {@link #onCompleted()}, {@link #describeFlags()} and {@link #describeDelegates()} are
@@ -412,6 +443,15 @@ public abstract class AbstractMessageStream<M extends Message> implements Messag
      * Only access while synchronized on this class.
      */
     private boolean recheckAfterFetch;
+
+    /**
+     * Indicates that, while a fetch was in progress, the thread making it signaled progress, typically because a
+     * delegate it read delivered a signal. When that fetch returns {@link FetchResult.NotReady}, the signal may announce
+     * an entry the fetch did not see, so a callback is owed then.
+     * <p>
+     * Only access while synchronized on this class.
+     */
+    private boolean signaledByFetchingThread;
 
     /**
      * Indicates that this stream completed while a fetch was in progress, so {@link #onCompleted()} still has to run.
@@ -535,7 +575,9 @@ public abstract class AbstractMessageStream<M extends Message> implements Messag
      * <p>
      * This method does not wait for a {@link #fetchNext()} call that is in progress. A signal from
      * another thread during such a call is remembered instead, and the registered callback is
-     * invoked once the call returns, as the fetch may have missed what the signal announces.
+     * invoked once the call returns, as the fetch may have missed what the signal announces. A
+     * signal from the thread making that call, such as one a delegate passes on while being read,
+     * has the same effect when the call returns {@link FetchResult.NotReady}.
      *
      * <h3>Ordering requirement</h3>
      * Implementations <b>must ensure that any state changes that make progress observable
@@ -579,13 +621,20 @@ public abstract class AbstractMessageStream<M extends Message> implements Messag
             if (fetchingThread != null) {
 
                 /*
-                 * A signal from the fetching thread itself is raised by that fetch, so its result
-                 * reflects it already. A signal from elsewhere may announce state the fetch missed,
-                 * so the consumer is told to look again once the fetch returns.
+                 * A signal from elsewhere may announce state the fetch missed, so the consumer is
+                 * told to look again once the fetch returns. A signal from the fetching thread itself
+                 * is raised during that fetch, usually by a delegate it reads. A fetch that returns
+                 * an entry or completes reflects it. A fetch that returns NotReady may not: a delegate
+                 * delivers a signal it received from another thread during its own fetch after that
+                 * fetch returns, possibly with no entry for this fetch, so the consumer must look
+                 * again then too.
                  */
 
                 if (Thread.currentThread() != fetchingThread) {
                     this.recheckAfterFetch = true;
+                }
+                else {
+                    this.signaledByFetchingThread = true;
                 }
 
                 return;
@@ -598,7 +647,85 @@ public abstract class AbstractMessageStream<M extends Message> implements Messag
             this.callbackPending = false;
         }
 
-        invokeCallbackSafely();
+        AbstractMessageStream<?> enclosing = HANDLING_SIGNAL.get();  // not null when signaled from within a callback
+        boolean timed = logger.isDebugEnabled();
+        long start = timed ? System.nanoTime() : 0L;
+
+        HANDLING_SIGNAL.set(this);
+
+        try {
+            invokeCallbackSafely();
+        }
+        finally {
+            if (enclosing == null) {
+                HANDLING_SIGNAL.remove();
+            }
+            else {
+                HANDLING_SIGNAL.set(enclosing);
+            }
+
+            if (timed) {
+                reportSlowCallback(System.nanoTime() - start);
+            }
+        }
+    }
+
+    /**
+     * Logs that handling a progress signal took long, if it did. Only invoked when debug logging is enabled. The time
+     * includes that of the callbacks of other streams that the callback signaled.
+     */
+    private void reportSlowCallback(long nanos) {
+        if (nanos >= SLOW_CALLBACK_NANOS) {
+            Runnable slow;
+
+            synchronized (this) {
+                slow = callback;
+            }
+
+            logger.debug(
+                    "Callback [{}] of stream [{}] ran for {} ms on thread [{}]. Callbacks run on a thread shared with "
+                            + "other streams, so they must only signal and hand the work off.",
+                    slow.getClass().getName(), getClass().getName(), TimeUnit.NANOSECONDS.toMillis(nanos),
+                    Thread.currentThread().getName()
+            );
+        }
+    }
+
+    /**
+     * Returns whether the current thread is handling a progress signal of any stream, which means it is shared with
+     * other streams and must not be read from or blocked.
+     *
+     * @return {@code true} if the current thread is running the callback of a stream because of a progress signal
+     */
+    static boolean isHandlingSignal() {
+        return HANDLING_SIGNAL.get() != null;
+    }
+
+    /**
+     * Rejects a read from a thread that is handling a progress signal. The message names the read, the stream that was
+     * read, and the stream and callback that are being run.
+     *
+     * @param operation the name of the method that was called, for the message
+     * @throws IllegalStateException if the current thread is handling a progress signal of any stream
+     */
+    private void rejectReadWhileHandlingSignal(String operation) {
+        AbstractMessageStream<?> signaling = HANDLING_SIGNAL.get();
+
+        if (signaling != null) {
+            Runnable running;
+
+            synchronized (signaling) {
+                running = signaling.callback;
+            }
+
+            throw new IllegalStateException(
+                    operation + "() was called on stream [" + this + "] by thread [" + Thread.currentThread().getName()
+                            + "] while it was running callback [" + running + "] of stream [" + signaling
+                            + "] for a progress signal. That thread is shared with other streams, so a callback may "
+                            + "only signal, and must hand any reading off to another thread. The stack trace shows "
+                            + "where the call was made."
+            );
+        }
     }
 
     @Override
@@ -713,6 +840,8 @@ public abstract class AbstractMessageStream<M extends Message> implements Messag
 
     @Override
     public final boolean hasNextAvailable() {
+        rejectReadWhileHandlingSignal("hasNextAvailable");
+
         boolean available = read(true).isPresent();
 
         flushPendingCallback();
@@ -722,6 +851,8 @@ public abstract class AbstractMessageStream<M extends Message> implements Messag
 
     @Override
     public final Optional<Entry<M>> peek() {
+        rejectReadWhileHandlingSignal("peek");
+
         Optional<Entry<M>> peeked = read(true);
 
         flushPendingCallback();
@@ -731,6 +862,8 @@ public abstract class AbstractMessageStream<M extends Message> implements Messag
 
     @Override
     public final Optional<Entry<M>> next() {
+        rejectReadWhileHandlingSignal("next");
+
         Optional<Entry<M>> nextEntry = read(false);
 
         flushPendingCallback();
@@ -781,8 +914,8 @@ public abstract class AbstractMessageStream<M extends Message> implements Messag
             }
 
             /*
-             * Set awaitingData to false here, so any signalProgress triggered by fetchNext
-             * is always ignored.
+             * Set awaitingData to false here. A signalProgress triggered by fetchNext does not
+             * invoke the callback directly; it is accounted for once the fetch returns.
              */
 
             this.awaitingData = false;
@@ -814,7 +947,8 @@ public abstract class AbstractMessageStream<M extends Message> implements Messag
      * @return the fetched entry, or an empty {@link Optional} if there is none
      */
     private synchronized Optional<Entry<M>> applyFetchResult(FetchResult<Entry<M>> result, boolean peek) {
-        boolean recheck = recheckAfterFetch;
+        boolean recheck = recheckAfterFetch
+                || (signaledByFetchingThread && result instanceof FetchResult.NotReady);
         boolean completedDuringFetch = completed;
 
         endFetch();
@@ -859,6 +993,7 @@ public abstract class AbstractMessageStream<M extends Message> implements Messag
     private synchronized void endFetch() {
         this.fetchingThread = null;
         this.recheckAfterFetch = false;
+        this.signaledByFetchingThread = false;
 
         if (onCompletedPending) {
             this.onCompletedPending = false;
@@ -907,6 +1042,12 @@ public abstract class AbstractMessageStream<M extends Message> implements Messag
      * Returning {@link FetchResult.NotReady} will transition the stream into an <i>awaiting data</i>
      * state. Implementations must subsequently invoke {@link #signalProgress()} when progress may
      * be possible again (e.g., when new data arrives or the stream completes).
+     * <p>
+     * An implementation must not invoke {@link #signalProgress()} from within this method for a state it then
+     * reports as {@link FetchResult.NotReady}. A signal raised by this method while it returns
+     * {@link FetchResult.NotReady} makes the consumer owed a callback, as it may announce an entry this method did
+     * not see, such as one a delegate read by this method received meanwhile. A fetch that does so on every read
+     * would make every read owe a callback, and may keep a consumer reading without end.
      * <p>
      * Implementations must ensure that any state changes observable via this method are fully
      * applied <em>before</em> invoking {@link #signalProgress()}. A signal that arrives before

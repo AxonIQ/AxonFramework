@@ -36,7 +36,10 @@ jobs:
             version: 4.1.0
             allow-failure: true
           - module: spring-boot-4
-            version: 4.1.1
+            version: 4.1.2
+            allow-failure: false
+          - module: spring-boot-4
+            version: 4.2.0
             allow-failure: false
 
     steps:
@@ -44,7 +47,7 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Set up JDK 21
-        uses: actions/setup-java@v6.1.0
+        uses: actions/setup-java@v6.3.0
         with:
           distribution: 'zulu'
           java-version: 21

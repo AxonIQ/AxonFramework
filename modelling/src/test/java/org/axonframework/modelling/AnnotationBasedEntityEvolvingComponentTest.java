@@ -19,6 +19,7 @@ package org.axonframework.modelling;
 import org.axonframework.common.ClockUtils;
 import org.axonframework.conversion.jackson.JacksonConverter;
 import org.axonframework.messaging.core.ClassBasedMessageTypeResolver;
+import org.axonframework.messaging.core.GenericMessage;
 import org.axonframework.messaging.core.MessageType;
 import org.axonframework.messaging.core.MessageTypeResolver;
 import org.axonframework.messaging.core.Metadata;
@@ -46,11 +47,13 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.axonframework.messaging.core.annotation.AnnotatedHandlerInspector.inspectType;
 import static org.axonframework.messaging.eventhandling.EventTestUtils.asEventMessage;
@@ -263,6 +266,80 @@ class AnnotationBasedEntityEvolvingComponentTest {
             assertEquals("null-0", state.handledPayloads);
             assertFalse(state.objectHandlerInvoked);
             assertEquals(1, state.handledCount);
+        }
+    }
+
+    @Nested
+    class RepeatedEventHandlers {
+
+        private static final EntityEvolver<RenamedEventState> EVOLVER = new AnnotationBasedEntityEvolvingComponent<>(
+                RenamedEventState.class,
+                converter,
+                new AnnotationMessageTypeResolver(),
+                ClasspathParameterResolverFactory.forClass(RenamedEventState.class),
+                ClasspathHandlerDefinition.forClass(RenamedEventState.class)
+        );
+
+        @Event(namespace = "payload", name = "OrderPlaced")
+        record OrderPlaced(String orderId) {
+
+        }
+
+        static class RenamedEventState {
+
+            private final List<String> appliedOrders = new ArrayList<>();
+
+            @EventHandler(namespace = "orders", name = "OrderPlaced")
+            @EventHandler(namespace = "legacy", name = "OrderPlaced")
+            void on(OrderPlaced event) {
+                appliedOrders.add(event.orderId());
+            }
+        }
+
+        @Test
+        void evolvesTheEntityForAnEventOfEitherName() {
+            // given
+            var state = new RenamedEventState();
+            var current = orderPlaced("orders.OrderPlaced", "order-1");
+            var legacy = orderPlaced("legacy.OrderPlaced", "order-2");
+
+            // when
+            state = EVOLVER.evolve(state, current, StubProcessingContext.forMessage(current));
+            state = EVOLVER.evolve(state, legacy, StubProcessingContext.forMessage(legacy));
+
+            // then
+            assertThat(state.appliedOrders).containsExactly("order-1", "order-2");
+        }
+
+        @Test
+        void ignoresAnEventOfAnUndeclaredName() {
+            // given
+            var state = new RenamedEventState();
+            var event = orderPlaced("other.OrderPlaced", "order-1");
+
+            // when
+            state = EVOLVER.evolve(state, event, StubProcessingContext.forMessage(event));
+
+            // then
+            assertThat(state.appliedOrders).isEmpty();
+        }
+
+        @Test
+        void ignoresAnEventNamedLikeThePayloadWhenTheHandlerDeclaresOtherNames() {
+            // given
+            var state = new RenamedEventState();
+            var event = orderPlaced("payload.OrderPlaced", "order-1");
+
+            // when
+            state = EVOLVER.evolve(state, event, StubProcessingContext.forMessage(event));
+
+            // then
+            // the declared names replace the name of the payload type instead of adding to it
+            assertThat(state.appliedOrders).isEmpty();
+        }
+
+        private static EventMessage orderPlaced(String name, String orderId) {
+            return asEventMessage(new GenericMessage(new MessageType(name), new OrderPlaced(orderId)));
         }
     }
 
@@ -565,7 +642,8 @@ class AnnotationBasedEntityEvolvingComponentTest {
                                 Set.of(InitialCourse.class, CreatedCourse.class, PublishedCourse.class)
                         ),
                         converter,
-                        messageTypeResolver
+                        messageTypeResolver,
+                        Set.of(Course.class, InitialCourse.class, CreatedCourse.class, PublishedCourse.class)
                 );
 
         @Test
@@ -1019,6 +1097,31 @@ class AnnotationBasedEntityEvolvingComponentTest {
                                                    "Wallet.onDeposit",
                                                    "DoublingWallet.onDouble");
             assertThat(result.balance).isEqualTo(20);
+        }
+    }
+
+    @Nested
+    class StrictTypeResolution {
+
+        record Balance(int amount) {
+
+            @EventHandler
+            Balance on(Deposited event) {
+                return new Balance(amount + event.amount());
+            }
+        }
+
+        @Test
+        void evolvesUnregisteredEntity() {
+            var evolver = new AnnotationBasedEntityEvolvingComponent<>(
+                    Balance.class, converter,
+                    type -> type == Deposited.class ? Optional.of(new MessageType(type)) : Optional.empty(),
+                    ClasspathParameterResolverFactory.forClass(Balance.class),
+                    ClasspathHandlerDefinition.forClass(Balance.class)
+            );
+            var event = asEventMessage(new Deposited(3));
+            assertThat(evolver.evolve(new Balance(2), event, StubProcessingContext.forMessage(event)))
+                    .isEqualTo(new Balance(5));
         }
     }
 
@@ -2057,6 +2160,8 @@ class AnnotationBasedEntityEvolvingComponentTest {
     }
 
     private static <E> E evolve(Class<E> type, Set<Class<? extends E>> concreteTypes, E entity, Object payload) {
+        Set<Class<? extends E>> evolvableTypes = new HashSet<>(concreteTypes);
+        evolvableTypes.add(type);
         var evolver = new AnnotationBasedEntityEvolvingComponent<>(
                 type,
                 inspectType(type,
@@ -2065,9 +2170,86 @@ class AnnotationBasedEntityEvolvingComponentTest {
                             ClasspathHandlerDefinition.forClass(type),
                             concreteTypes),
                 converter,
-                messageTypeResolver
+                messageTypeResolver,
+                evolvableTypes
         );
         var event = payload instanceof EventMessage message ? message : asEventMessage(payload);
         return evolver.evolve(entity, event, StubProcessingContext.forMessage(event));
+    }
+
+    @Nested
+    class UnknownReturnedSubclass {
+
+        private static class Wallet {
+
+            @EventHandler
+            Wallet onOpened(String opened) {
+                return new UnknownWallet();
+            }
+
+            @EventHandler
+            void onDeposited(Integer amount) {
+                // later events must not be reached after onOpened returns an unknown subclass
+            }
+        }
+
+        private static class UnknownWallet extends Wallet {
+
+        }
+
+        @Test
+        void failsWhenHandlerReturnsSubclassNotIndexedByTheEvolver() {
+            // given
+            var evolver = new AnnotationBasedEntityEvolvingComponent<>(
+                    Wallet.class,
+                    inspectType(
+                            Wallet.class,
+                            messageTypeResolver,
+                            ClasspathParameterResolverFactory.forClass(Wallet.class),
+                            ClasspathHandlerDefinition.forClass(Wallet.class)
+                    ),
+                    converter,
+                    messageTypeResolver,
+                    Set.<Class<? extends Wallet>>of(Wallet.class)
+            );
+            var event = asEventMessage("opened");
+
+            // when / then
+            assertThatThrownBy(() -> evolver.evolve(
+                    new Wallet(),
+                    event,
+                    StubProcessingContext.forMessage(event)
+            ))
+                    .isInstanceOf(StateEvolvingException.class)
+                    .hasMessageContaining("UnknownWallet")
+                    .hasMessageContaining(Wallet.class.getName())
+                    .hasMessageContaining("onOpened")
+                    .hasMessageContaining("concreteTypes")
+                    .hasMessageContaining("sealed");
+        }
+
+        @Test
+        void evolvesIntoSubclassWhenItIsAnEvolvableType() {
+            // given
+            var evolver = new AnnotationBasedEntityEvolvingComponent<>(
+                    Wallet.class,
+                    inspectType(
+                            Wallet.class,
+                            messageTypeResolver,
+                            ClasspathParameterResolverFactory.forClass(Wallet.class),
+                            ClasspathHandlerDefinition.forClass(Wallet.class)
+                    ),
+                    converter,
+                    messageTypeResolver,
+                    Set.of(Wallet.class, UnknownWallet.class)
+            );
+            var event = asEventMessage("opened");
+
+            // when
+            Wallet evolved = evolver.evolve(new Wallet(), event, StubProcessingContext.forMessage(event));
+
+            // then
+            assertThat(evolved).isInstanceOf(UnknownWallet.class);
+        }
     }
 }

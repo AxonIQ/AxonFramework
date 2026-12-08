@@ -16,11 +16,18 @@
 
 package org.axonframework.messaging.core;
 
+import org.apache.logging.log4j.Level;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.core.LogEvent;
+import org.apache.logging.log4j.core.Logger;
+import org.apache.logging.log4j.core.test.appender.ListAppender;
 import org.assertj.core.api.InstanceOfAssertFactories;
 import org.axonframework.messaging.core.AbstractMessageStream.FetchResult;
 import org.axonframework.messaging.core.MessageStream.Entry;
 import org.jspecify.annotations.NonNull;
 import org.junit.jupiter.api.*;
+import org.junit.jupiter.params.*;
+import org.junit.jupiter.params.provider.*;
 
 import java.time.Duration;
 import java.util.ArrayDeque;
@@ -679,6 +686,337 @@ class AbstractMessageStreamTest {
             // then
             assertThat(result).isInstanceOf(FetchResult.Error.class);
             assertThat(((FetchResult.Error<?>) result).error()).isSameAs(failure);
+        }
+    }
+
+    @Nested
+    class WhenCallbackReadsFromTheStreamWhileHandlingASignal {
+
+        ControllableStream stream = new ControllableStream();
+
+        @Test
+        void hasNextAvailableIsRejected() {
+            assertThat(readFromSignalCallback(() -> stream.hasNextAvailable())).isInstanceOf(IllegalStateException.class);
+        }
+
+        @Test
+        void peekIsRejected() {
+            assertThat(readFromSignalCallback(() -> stream.peek())).isInstanceOf(IllegalStateException.class);
+        }
+
+        @Test
+        void nextIsRejected() {
+            assertThat(readFromSignalCallback(() -> stream.next())).isInstanceOf(IllegalStateException.class);
+        }
+
+        @Test
+        void completesStreamExceptionallyWhenTheCallbackDoesNotHandleTheRejection() {
+            // given
+            stream.next(); // awaitingData=true
+            stream.setCallback(stream::next);
+            stream.enqueue(FetchResult.of(entryOf("msg")));
+
+            // when
+            stream.triggerSignalProgress();
+
+            // then
+            assertThat(stream.isCompleted()).isTrue();
+            assertThat(stream.error()).get().isInstanceOf(IllegalStateException.class);
+        }
+
+        @Test
+        void readingIsAllowedAfterTheCallbackReturned() {
+            // given
+            stream.next(); // awaitingData=true
+            stream.setCallback(() -> { });
+            stream.enqueue(FetchResult.of(entryOf("msg")));
+
+            // when
+            stream.triggerSignalProgress();
+
+            // then
+            assertThat(stream.next()).isPresent();
+            assertThat(stream.error()).isEmpty();
+        }
+
+        @Test
+        void readingIsAllowedFromAnotherThreadWhileTheCallbackRuns() throws InterruptedException {
+            // given
+            CountDownLatch inCallback = new CountDownLatch(1);
+            CountDownLatch release = new CountDownLatch(1);
+
+            stream.next(); // awaitingData=true
+            stream.setCallback(() -> {
+                inCallback.countDown();
+                await().atMost(Duration.ofSeconds(5)).until(() -> release.getCount() == 0);
+            });
+            stream.enqueue(FetchResult.of(entryOf("msg")));
+
+            Thread signaler = new Thread(stream::triggerSignalProgress);
+
+            // when
+            signaler.start();
+            assertThat(inCallback.await(5, TimeUnit.SECONDS)).isTrue();
+
+            // then
+            assertThat(stream.next()).isPresent();
+
+            release.countDown();
+            signaler.join(TimeUnit.SECONDS.toMillis(5));
+            assertThat(stream.error()).isEmpty();
+        }
+
+        @Test
+        void readingIsAllowedInACallbackThatIsInvokedWhileRegistering() {
+            // given
+            stream.enqueue(FetchResult.of(entryOf("msg")));
+            AtomicReference<Optional<Entry<Message>>> read = new AtomicReference<>();
+
+            // when
+            stream.setCallback(() -> read.set(stream.next()));
+
+            // then
+            assertThat(read.get()).isPresent();
+            assertThat(stream.error()).isEmpty();
+        }
+
+        @Test
+        void readingADifferentStreamIsRejected() {
+            // given
+            ControllableStream other = new ControllableStream();
+            other.enqueue(FetchResult.of(entryOf("other")));
+            AtomicReference<Throwable> failure = new AtomicReference<>();
+
+            stream.next(); // awaitingData=true
+            stream.setCallback(() -> {
+                try {
+                    other.next();
+                }
+                catch (IllegalStateException e) {
+                    failure.set(e);
+                }
+            });
+            stream.enqueue(FetchResult.of(entryOf("msg")));
+
+            // when
+            stream.triggerSignalProgress();
+
+            // then the thread is shared with every stream, so reading any of them there is rejected
+            assertThat(failure.get()).isInstanceOf(IllegalStateException.class);
+            assertThat(other.next()).isPresent();
+        }
+
+        @Test
+        void rejectionNamesTheReadTheStreamsAndTheCallbackThatAreInvolved() {
+            // given
+            ControllableStream other = new ControllableStream();
+            AtomicReference<Throwable> failure = new AtomicReference<>();
+            Runnable callback = new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        other.peek();
+                    }
+                    catch (IllegalStateException e) {
+                        failure.set(e);
+                    }
+                }
+
+                @Override
+                public String toString() {
+                    return "the-offending-callback";
+                }
+            };
+
+            stream.next(); // awaitingData=true
+            stream.setCallback(callback);
+            stream.enqueue(FetchResult.of(entryOf("msg")));
+
+            // when
+            stream.triggerSignalProgress();
+
+            // then
+            assertThat(failure.get()).hasMessageContaining("peek()")
+                                     .hasMessageContaining(other.toString())
+                                     .hasMessageContaining("the-offending-callback")
+                                     .hasMessageContaining(Thread.currentThread().getName());
+        }
+
+        @Test
+        void readingIsRejectedAgainAfterANestedSignalReturnedToTheEnclosingCallback() {
+            // given
+            ControllableStream inner = new ControllableStream();
+            AtomicReference<Throwable> failure = new AtomicReference<>();
+
+            inner.next(); // awaitingData=true
+            inner.setCallback(() -> { });
+            inner.enqueue(FetchResult.of(entryOf("inner")));
+            stream.next(); // awaitingData=true
+            stream.setCallback(() -> {
+                inner.triggerSignalProgress();
+
+                try {
+                    stream.hasNextAvailable();
+                }
+                catch (IllegalStateException e) {
+                    failure.set(e);
+                }
+            });
+            stream.enqueue(FetchResult.of(entryOf("msg")));
+
+            // when
+            stream.triggerSignalProgress();
+
+            // then reading stays rejected for as long as the enclosing callback runs, and is allowed again after it
+            assertThat(failure.get()).isInstanceOf(IllegalStateException.class);
+            assertThat(stream.hasNextAvailable()).isTrue();
+        }
+
+        @Test
+        void readingIsAllowedAfterACallbackThatThrew() {
+            // given
+            ControllableStream other = new ControllableStream();
+            other.enqueue(FetchResult.of(entryOf("other")));
+
+            stream.next(); // awaitingData=true
+            stream.setCallback(() -> {
+                throw new RuntimeException("callback boom");
+            });
+            stream.enqueue(FetchResult.of(entryOf("msg")));
+
+            // when
+            stream.triggerSignalProgress();
+
+            // then the thread is not left marked as handling a signal
+            assertThat(other.next()).isPresent();
+        }
+
+        @Test
+        void readingIsRejectedUntilTheOutermostSignalReturned() {
+            // given a callback that signals another stream, which returns before the callback reads
+            ControllableStream other = new ControllableStream();
+            other.next(); // awaitingData=true
+            other.setCallback(() -> { });
+            other.enqueue(FetchResult.of(entryOf("other")));
+            AtomicReference<Throwable> failure = new AtomicReference<>();
+
+            stream.next(); // awaitingData=true
+            stream.setCallback(() -> {
+                other.triggerSignalProgress();
+
+                try {
+                    stream.next();
+                }
+                catch (IllegalStateException e) {
+                    failure.set(e);
+                }
+            });
+            stream.enqueue(FetchResult.of(entryOf("msg")));
+
+            // when
+            stream.triggerSignalProgress();
+
+            // then the nested signal did not end the first one's restriction, but the first one's end did
+            assertThat(failure.get()).isInstanceOf(IllegalStateException.class);
+            assertThat(stream.next()).isPresent();
+        }
+
+        /**
+         * Signals the stream, with a callback that performs the given read, and returns the failure of that read.
+         */
+        private Throwable readFromSignalCallback(Runnable read) {
+            AtomicReference<Throwable> failure = new AtomicReference<>();
+
+            stream.next(); // awaitingData=true
+            stream.setCallback(() -> {
+                try {
+                    read.run();
+                }
+                catch (IllegalStateException e) {
+                    failure.set(e);
+                }
+            });
+            stream.enqueue(FetchResult.of(entryOf("msg")));
+            stream.triggerSignalProgress();
+
+            return failure.get();
+        }
+    }
+
+    @Nested
+    class WhenACallbackTakesLongToHandleASignal {
+
+        private ListAppender appender;
+        private Logger streamLogger;
+        private boolean previousAdditive;
+        private Level previousLevel;
+
+        @BeforeEach
+        void attachAppender() {
+            appender = new ListAppender("SlowCallbackTestAppender");
+            appender.start();
+
+            streamLogger = (Logger) LogManager.getLogger(AbstractMessageStream.class);
+            previousAdditive = streamLogger.isAdditive();
+            previousLevel = streamLogger.getLevel();
+            streamLogger.setAdditive(false);
+            streamLogger.setLevel(Level.DEBUG);
+            streamLogger.addAppender(appender);
+        }
+
+        @AfterEach
+        void detachAppender() {
+            streamLogger.removeAppender(appender);
+            streamLogger.setAdditive(previousAdditive);
+            streamLogger.setLevel(previousLevel);
+            appender.stop();
+        }
+
+        @Test
+        void logsTheCallbackAndTheStreamAtDebugLevel() {
+            // given
+            ControllableStream stream = new ControllableStream();
+
+            stream.next(); // awaitingData=true
+            stream.setCallback(() -> {
+                try {
+                    Thread.sleep(150);
+                }
+                catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            });
+            stream.enqueue(FetchResult.of(entryOf("msg")));
+
+            // when
+            stream.triggerSignalProgress();
+
+            // then
+            assertThat(appender.getEvents()).hasSize(1);
+
+            LogEvent logged = appender.getEvents().getFirst();
+
+            assertThat(logged.getLevel()).isEqualTo(Level.DEBUG);
+            assertThat(logged.getMessage().getFormattedMessage())
+                    .contains("ran for")
+                    .contains(ControllableStream.class.getName())
+                    .contains(WhenACallbackTakesLongToHandleASignal.class.getName());
+        }
+
+        @Test
+        void logsNothingForACallbackThatIsFast() {
+            // given
+            ControllableStream stream = new ControllableStream();
+
+            stream.next(); // awaitingData=true
+            stream.setCallback(() -> { });
+            stream.enqueue(FetchResult.of(entryOf("msg")));
+
+            // when
+            stream.triggerSignalProgress();
+
+            // then
+            assertThat(appender.getEvents()).isEmpty();
         }
     }
 
@@ -1397,6 +1735,284 @@ class AbstractMessageStreamTest {
         private static void awaitReturnedOrBlocked(List<Thread> threads) {
             await().until(() -> threads.stream()
                                        .allMatch(t -> !t.isAlive() || t.getState() == Thread.State.BLOCKED));
+        }
+    }
+
+    /*
+     * When streams are stacked, the outer stream reads the inner one from its own fetchNext(). A signal
+     * that reaches the inner stream from another thread during that read is delivered once the inner
+     * fetch returns, on the reading thread, and so reaches the outer stream while its fetch is still in
+     * progress. The outer fetch saw no entry, so it must not drop that signal.
+     */
+    @Nested
+    class WhenStacked {
+
+        @Test
+        void twoStackedStreamsCallBackWhenAnEntryArrivedDuringTheInnerRead() {
+            // given
+            RacingSource source = new RacingSource(1);
+            MessageStream<Message> stacked = source.filter(e -> true).filter(e -> true);
+            AtomicInteger callbackCount = new AtomicInteger();
+            stacked.setCallback(callbackCount::incrementAndGet);
+            assertThat(stacked.next()).map(e -> e.message().payload()).contains("first");
+            callbackCount.set(0);
+
+            // when
+            Optional<Entry<Message>> missed = stacked.next(); // "last" arrives after the source was found empty
+
+            // then
+            assertThat(source.raced()).isTrue();
+            assertThat(missed).isEmpty();
+            assertThat(callbackCount).hasPositiveValue();
+            assertThat(stacked.next()).map(e -> e.message().payload()).contains("last");
+        }
+
+        @Test
+        void threeStackedStreamsCallBackWhenAnEntryArrivedDuringTheInnerRead() {
+            // given
+            RacingSource source = new RacingSource(1);
+            MessageStream<Message> stacked = source.filter(e -> true).filter(e -> true).filter(e -> true);
+            AtomicInteger callbackCount = new AtomicInteger();
+            stacked.setCallback(callbackCount::incrementAndGet);
+            assertThat(stacked.next()).map(e -> e.message().payload()).contains("first");
+            callbackCount.set(0);
+
+            // when
+            Optional<Entry<Message>> missed = stacked.next(); // "last" arrives after the source was found empty
+
+            // then
+            assertThat(source.raced()).isTrue();
+            assertThat(missed).isEmpty();
+            assertThat(callbackCount).hasPositiveValue();
+            assertThat(stacked.next()).map(e -> e.message().payload()).contains("last");
+        }
+
+        @Test
+        void sourcingChainCallsBackWhenAnEntryArrivedDuringTheInnerRead() {
+            // given
+            RacingSource source = new RacingSource(1);
+            MessageStream<Message> chain = sourcingChainOf(source);
+            AtomicInteger callbackCount = new AtomicInteger();
+            chain.setCallback(callbackCount::incrementAndGet);
+            assertThat(chain.next()).map(e -> e.message().payload()).contains("first");
+            callbackCount.set(0);
+
+            // when
+            Optional<Entry<Message>> missed = chain.next(); // "last" arrives after the source was found empty
+
+            // then
+            assertThat(source.raced()).isTrue();
+            assertThat(missed).isEmpty();
+            assertThat(callbackCount).hasPositiveValue();
+            assertThat(chain.next()).map(e -> e.message().payload()).contains("last");
+        }
+
+        @ParameterizedTest
+        @ValueSource(ints = {1, 2, 3})
+        void sourcingChainIsReducedCompletelyWhicheverEmptyReadTheEntryArrivesDuring(int racingRead) {
+            // given
+            RacingSource source = new RacingSource(racingRead);
+            MessageStream<Message> chain = sourcingChainOf(source);
+
+            // when
+            var reduced = chain.reduce(0, (count, entry) -> count + 1);
+
+            // then
+            assertThat(reduced).succeedsWithin(Duration.ofSeconds(5)).isEqualTo(2);
+        }
+
+        /**
+         * Composes the given {@code source} as an event store composes a sourcing stream, which an entity
+         * lifecycle handler then reduces.
+         */
+        private static MessageStream<Message> sourcingChainOf(MessageStream<Message> source) {
+            return source.onNext(e -> {
+            }).filter(e -> true).onComplete(() -> {
+            });
+        }
+
+        @Test
+        void signalRaisedByAFetchThatReturnsAValueDoesNotInvokeTheCallback() {
+            // given
+            Entry<Message> entry = entryOf("value");
+            AtomicInteger callbackCount = new AtomicInteger();
+            ControllableStream stream = new ControllableStream() {
+                @NonNull
+                @Override
+                protected FetchResult<Entry<Message>> fetchNext() {
+                    triggerSignalProgress(); // raised by the fetch itself, which then returns what it announced
+                    return FetchResult.of(entry);
+                }
+            };
+            stream.setCallback(callbackCount::incrementAndGet);
+            stream.next(); // consume the entry the probe of setCallback peeked
+            callbackCount.set(0);
+
+            // when
+            Optional<Entry<Message>> result = stream.next();
+
+            // then
+            assertThat(result).contains(entry);
+            assertThat(callbackCount).hasValue(0);
+        }
+        @Test
+        void signalRaisedByAFetchThatReturnsNotReadyInvokesTheCallbackOnce() {
+            // given
+            SignalingOnceStream stream = new SignalingOnceStream();
+            AtomicInteger callbackCount = new AtomicInteger();
+            stream.setCallback(callbackCount::incrementAndGet);
+            callbackCount.set(0);
+            stream.signalOnNextFetch();
+
+            // when
+            Optional<Entry<Message>> result = stream.next();
+
+            // then
+            assertThat(result).isEmpty();
+            assertThat(callbackCount).hasValue(1);
+        }
+
+        @Test
+        void consumerCalledBackForASignalRaisedByAFetchThatReturnsNotReadyReadsTheNextValueWithoutLooping() {
+            // given
+            Entry<Message> entry = entryOf("value");
+            SignalingOnceStream stream = new SignalingOnceStream();
+            AtomicInteger callbackCount = new AtomicInteger();
+            List<Optional<Entry<Message>>> readByCallback = new CopyOnWriteArrayList<>();
+            stream.setCallback(() -> {
+                callbackCount.incrementAndGet();
+                readByCallback.add(stream.next());
+            });
+            callbackCount.set(0);
+            readByCallback.clear();
+            int fetchesBefore = stream.fetchCount();
+            stream.enqueue(FetchResult.of(entry)); // returned by the fetch after the signaling one
+            stream.signalOnNextFetch();
+
+            // when
+            Optional<Entry<Message>> result = stream.next();
+
+            // then
+            assertThat(result).isEmpty();
+            assertThat(callbackCount).hasValue(1);
+            assertThat(readByCallback).containsExactly(Optional.of(entry));
+            assertThat(stream.fetchCount() - fetchesBefore).isEqualTo(2);
+        }
+    }
+
+    /**
+     * A {@link ControllableStream} whose next fetch, once armed, signals progress from within the fetch and then
+     * returns {@link FetchResult.NotReady} without consuming any enqueued result.
+     */
+    private static class SignalingOnceStream extends ControllableStream {
+
+        private boolean signalOnNextFetch;
+        private int fetchCount;
+
+        void signalOnNextFetch() {
+            this.signalOnNextFetch = true;
+        }
+
+        int fetchCount() {
+            return fetchCount;
+        }
+
+        @NonNull
+        @Override
+        protected FetchResult<Entry<Message>> fetchNext() {
+            fetchCount++;
+
+            if (signalOnNextFetch) {
+                signalOnNextFetch = false;
+                triggerSignalProgress();
+                return FetchResult.notReady();
+            }
+
+            return super.fetchNext();
+        }
+    }
+
+    /**
+     * A {@link MessageStream} that does not extend {@link AbstractMessageStream}, like a source fed by a
+     * connection, holding one entry initially. On the given read that finds it empty, a producer thread adds a
+     * second entry and invokes the callback while that read is still in progress, after which the source completes.
+     */
+    private static final class RacingSource implements MessageStream<Message> {
+
+        private final Queue<Entry<Message>> buffer = new ConcurrentLinkedQueue<>(List.of(entryOf("first")));
+        private final AtomicBoolean raced = new AtomicBoolean();
+        private final AtomicInteger emptyReads = new AtomicInteger();
+        private final int racingRead;
+        private volatile boolean producerDone;
+        private volatile Runnable callback = () -> {
+        };
+
+        /**
+         * @param racingRead the number of the read that finds the source empty during which the entry arrives,
+         *                   starting at 1
+         */
+        RacingSource(int racingRead) {
+            this.racingRead = racingRead;
+        }
+
+        boolean raced() {
+            return raced.get();
+        }
+
+        @Override
+        public Optional<Entry<Message>> next() {
+            Entry<Message> entry = buffer.poll();
+
+            if (entry == null && emptyReads.incrementAndGet() == racingRead && raced.compareAndSet(false, true)) {
+                Thread producer = Thread.ofPlatform().start(() -> {
+                    buffer.add(entryOf("last"));
+                    producerDone = true;
+                    callback.run();
+                });
+
+                try {
+                    assertThat(producer.join(Duration.ofSeconds(5))).as("producer finished").isTrue();
+                }
+                catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException(e);
+                }
+            }
+
+            return Optional.ofNullable(entry);
+        }
+
+        @Override
+        public Optional<Entry<Message>> peek() {
+            return Optional.ofNullable(buffer.peek());
+        }
+
+        @Override
+        public void setCallback(@NonNull Runnable callback) {
+            this.callback = callback;
+
+            if (hasNextAvailable() || isCompleted()) {
+                callback.run();
+            }
+        }
+
+        @Override
+        public Optional<Throwable> error() {
+            return Optional.empty();
+        }
+
+        @Override
+        public boolean isCompleted() {
+            return producerDone && buffer.isEmpty();
+        }
+
+        @Override
+        public boolean hasNextAvailable() {
+            return !buffer.isEmpty();
+        }
+
+        @Override
+        public void close() {
         }
     }
 
