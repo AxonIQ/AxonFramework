@@ -52,6 +52,11 @@ value class Box<T>(val content: T) {
 }
 
 @JvmInline
+value class LazyId(val raw: Lazy<String>) {
+    override fun toString() = "lazy_${raw.value}"
+}
+
+@JvmInline
 value class Unprintable(val id: UUID) {
     override fun toString(): String = throw IllegalStateException("not printable")
 }

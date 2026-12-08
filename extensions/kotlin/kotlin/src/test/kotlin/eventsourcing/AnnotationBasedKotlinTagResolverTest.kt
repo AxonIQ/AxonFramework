@@ -119,6 +119,9 @@ internal class AnnotationBasedKotlinTagResolverTest {
 
             @delegate:EventTag
             val lazyBox: Box<String> by lazy { Box("b").also { initializations++ } }
+
+            @delegate:EventTag
+            val lazyId: LazyId by lazy { LazyId(lazy { "l" }).also { initializations++ } }
         }
         val payload = Payload()
 
@@ -128,7 +131,7 @@ internal class AnnotationBasedKotlinTagResolverTest {
         // then
         assertThat(resolved.tags).isEqualTo(resolved.defaultTags)
         assertThat(resolved.tags.map { it.key() })
-            .containsExactlyInAnyOrder("name", $$"lazyCourse$delegate", $$"lazyBox$delegate")
+            .containsExactlyInAnyOrder("name", $$"lazyCourse$delegate", $$"lazyBox$delegate", $$"lazyId$delegate")
         assertThat(payload.getterCalls).isZero()
         assertThat(payload.initializations).isZero()
     }

@@ -167,9 +167,11 @@ class AnnotationBasedKotlinTagResolver : TagResolver {
                     return TaggedMember(member, read, defaultName, keys, null, false)
                 }
                 val boxMethod = valueClass.declaredMethods.single { it.name == BOX_METHOD }
-                // The member holds the underlying value, unless it holds the value class itself (a nullable value
-                // class over a primitive) or the delegate of a delegated property.
-                val holdsUnderlyingValue = jvmType == boxMethod.parameterTypes.single()
+                // The member holds the underlying value, unless it is the field of the delegate of a delegated
+                // property, which is tagged as it is, or it holds the value class itself (a nullable value class over
+                // a primitive).
+                val isDelegateField = member is Field && member.name == property.name + DELEGATE_FIELD_SUFFIX
+                val holdsUnderlyingValue = !isDelegateField && jvmType == boxMethod.parameterTypes.single()
                 // The getter of a value class property has a mangled JVM name, such as getCourseId-<hash>.
                 val name = if (member is Method && member.name.contains('-')) property.name else defaultName
                 return TaggedMember(
@@ -225,6 +227,7 @@ class AnnotationBasedKotlinTagResolver : TagResolver {
 
         const val KEY_ATTRIBUTE = "key"
         const val BOX_METHOD = "box-impl"
+        const val DELEGATE_FIELD_SUFFIX = $$"$delegate"
 
         /**
          * Builds the tags of a member value the way the [AnnotationBasedTagResolver] builds them: one tag per non-null
