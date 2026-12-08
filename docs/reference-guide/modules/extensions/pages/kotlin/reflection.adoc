@@ -20,6 +20,12 @@ Identifier types can therefore be declared as value classes:
 include::example$extensions/kotlin/reflection/ValueClassIdExamples.kt[tag=value-class-id,indent=0]
 ----
 
+[NOTE]
+====
+Event tags are not resolved through this strategy.
+To tag events with the `toString()` of a value class, register the xref:extensions:kotlin/eventsourcing.adoc#tag-resolver[`AnnotationBasedKotlinTagResolver`].
+====
+
 [[nullability]]
 == Nullability
 

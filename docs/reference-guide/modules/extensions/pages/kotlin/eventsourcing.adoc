@@ -1,7 +1,7 @@
 :navtitle: Event Sourcing
 = Event Sourcing
 
-This section describes the helpers for declaring and evolving event-sourced entities.
+This section describes the helpers for declaring and evolving event-sourced entities, and a tag resolver for Kotlin value classes.
 They live in the `org.axonframework.extension.kotlin.eventsourcing` package.
 
 [[entity-module]]
@@ -48,3 +48,52 @@ In the example below, a player joining always adds the player to the game, and s
 ----
 include::example$extensions/kotlin/eventsourcing/EvolveIfExamples.kt[tag=evolve-if,indent=0]
 ----
+
+[[tag-resolver]]
+== `AnnotationBasedKotlinTagResolver`
+
+A Kotlin `value class` property is usually stored on the JVM as the underlying value of the value class.
+The default `AnnotationBasedTagResolver` reads that JVM value, so it tags the property with the `toString()` of the underlying value, not with the `toString()` of the value class.
+A getter annotated through `@get:EventTag` without a key also gets a key derived from its mangled JVM name, such as `courseId-<hash>`.
+
+`AnnotationBasedKotlinTagResolver` tags such a property with the `toString()` of the value class, and uses the property name as the default key.
+A value class that is an `Iterable` or a `Map` is expanded into its items, as `AnnotationBasedTagResolver` expands any such value.
+All other supported members, and supported payloads without value class properties, get the same tags as with `AnnotationBasedTagResolver`.
+A value class property whose JVM member holds `null` gives no tag, also when the `null` stands for a value of a value class over a nullable type.
+Value classes of the Kotlin standard library, such as `UInt` and `kotlin.time.Duration`, are handled the same way.
+This applies to properties only: a tagged function that returns a value class, and a tag on the delegate of a delegated property, are tagged as with `AnnotationBasedTagResolver`.
+Supported are tags on the properties and functions that a Kotlin class or one of its superclasses or interfaces declares, and on any member of a Java class.
+Any other tagged member of a Kotlin class, such as a property of a companion object, makes the resolver throw a `KotlinTagResolutionException` that names the member, whatever the type of the member.
+A failure in reading a member or in building its tags is thrown as a `KotlinTagResolutionException` as well, except for a payload that the resolver hands to `AnnotationBasedTagResolver` as a whole, such as one without value class properties or with an invalid tagged function: its failures surface as `AnnotationBasedTagResolver.TagResolutionException`.
+
+With the event below, the default resolver tags `course=<uuid>`, while `AnnotationBasedKotlinTagResolver` tags `course=course-<uuid>`, which the criteria in the example match:
+
+[source,kotlin]
+----
+include::example$extensions/kotlin/eventsourcing/TagResolverExamples.kt[tag=value-class-tag,indent=0]
+----
+
+Register the resolver through the configuration API:
+
+[source,kotlin]
+----
+include::example$extensions/kotlin/eventsourcing/TagResolverExamples.kt[tag=register-kotlin-tag-resolver,indent=0]
+----
+
+When using Spring Boot, declare a bean of type `TagResolver` that returns an `AnnotationBasedKotlinTagResolver`, as described in xref:events:event-publishing.adoc#event_tagging[Event tagging].
+
+[IMPORTANT]
+====
+The Kotlin extension never registers this resolver automatically, because tags are stored with the events.
+Stored events keep the tags they were appended with.
+After switching, new events with value class tags, including tags of `UInt` or `Duration` properties, get the `toString()` of the value class, so criteria built from the value class do not match the events stored before the switch.
+A value class property tagged through `@get:EventTag` without a key also changes its key, from the JVM name of its getter, such as `courseId-<hash>`, to the property name, so criteria that select the events stored before the switch need the old key with the old value.
+
+* Register the resolver before the first event is stored, or
+* build criteria that match both tag values while stored events with the old values remain relevant:
++
+[source,kotlin]
+----
+include::example$extensions/kotlin/eventsourcing/TagResolverExamples.kt[tag=migration-criteria,indent=0]
+----
+====
