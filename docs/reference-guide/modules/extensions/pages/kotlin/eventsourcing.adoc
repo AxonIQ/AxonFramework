@@ -97,7 +97,6 @@ A value class property tagged through `@get:EventTag` without a key also changes
 include::example$extensions/kotlin/eventsourcing/TagResolverExamples.kt[tag=migration-criteria,indent=0]
 ----
 +
-Such criteria also guard the conflict check of a command that sources with them.
 A creation command that an entity handles without loading first, however, is checked for conflicts only with the tags of the first tagged event it appends, which have the values of the active resolver, so it misses a conflicting event stored with the old values.
 If the application has such commands, register the resolver before the first event is stored.
 ====
