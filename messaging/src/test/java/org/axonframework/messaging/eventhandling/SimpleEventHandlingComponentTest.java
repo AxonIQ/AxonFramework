@@ -195,38 +195,6 @@ class SimpleEventHandlingComponentTest {
         }
 
         @Test
-        void resetHandlerThrowIsReturnedAsFailedStream() {
-            // given
-            var component = SimpleEventHandlingComponent.create("test");
-            component.subscribe((ResetHandler) (resetContext, context) -> {
-                throw new IllegalStateException("boom");
-            });
-
-            // when
-            var result = component.handle(new GenericResetContext(new MessageType(String.class), "reset-payload"),
-                                          STUB_PROCESSING_CONTEXT);
-
-            // then
-            assertThat(result.error()).get(THROWABLE).isInstanceOf(IllegalStateException.class).hasMessage("boom");
-        }
-
-        @Test
-        void replayStatusChangedHandlerThrowIsReturnedAsFailedStream() {
-            // given
-            var component = SimpleEventHandlingComponent.create("test");
-            component.subscribe((ReplayStatusChangedHandler) (statusChange, context) -> {
-                throw new IllegalStateException("boom");
-            });
-
-            // when
-            var result = component.handle(new GenericReplayStatusChanged(ReplayStatus.REPLAY, (Object) null),
-                                          STUB_PROCESSING_CONTEXT);
-
-            // then
-            assertThat(result.error()).get(THROWABLE).isInstanceOf(IllegalStateException.class).hasMessage("boom");
-        }
-
-        @Test
         void eventHandlerReturningFailedStreamBehavesTheSame() {
             // given
             var component = SimpleEventHandlingComponent.create("test")
