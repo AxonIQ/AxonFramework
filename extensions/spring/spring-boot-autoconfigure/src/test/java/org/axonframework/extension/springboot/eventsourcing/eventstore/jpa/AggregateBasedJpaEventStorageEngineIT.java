@@ -25,6 +25,8 @@ import org.axonframework.common.jpa.EntityManagerExecutor;
 import org.axonframework.common.jpa.EntityManagerProvider;
 import org.axonframework.common.jpa.FactoryBasedEntityManagerProvider;
 import org.axonframework.common.jpa.SimpleEntityManagerProvider;
+import org.axonframework.common.function.ThrowingFunction;
+import org.axonframework.common.tx.TransactionalExecutor;
 import org.axonframework.eventsourcing.eventstore.AggregateBasedConsistencyMarker;
 import org.axonframework.eventsourcing.eventstore.AggregateBasedStorageEngineTestSuite;
 import org.axonframework.eventsourcing.eventstore.AppendCondition;
@@ -78,8 +80,11 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.LongStream;
 import javax.sql.DataSource;
 
@@ -487,6 +492,64 @@ class AggregateBasedJpaEventStorageEngineIT
             // then — the stream must eventually surface the matching test event despite the
             // non-matching batch preceding it
             await().untilAsserted(() -> assertThat(stream.peek()).isNotEmpty());
+        }
+
+        @Test
+        void streamShouldStopNonMatchingBatchScanWhenClosed() throws InterruptedException {
+            // given
+            appendCommitAndWait(localEngine, AppendCondition.none(),
+                                taggedEventMessage("other-1", OTHER_AGGREGATE_TAGS),
+                                taggedEventMessage("other-2", OTHER_AGGREGATE_TAGS));
+            appendCommitAndWait(localEngine, AppendCondition.none(),
+                                taggedEventMessage("test-1", TEST_AGGREGATE_TAGS));
+
+            AtomicInteger batchQueries = new AtomicInteger();
+            CountDownLatch firstBatchStarted = new CountDownLatch(1);
+            CountDownLatch releaseFirstBatch = new CountDownLatch(1);
+            JpaTransactionalExecutorProvider delegateProvider =
+                    new JpaTransactionalExecutorProvider(entityManagerFactory);
+
+            AggregateBasedJpaEventStorageEngine countingEngine = new AggregateBasedJpaEventStorageEngine(
+                    pc -> {
+                        var delegate = delegateProvider.findTransactionalExecutor(pc);
+                        return new TransactionalExecutor<>() {
+                            @Override
+                            public <R> CompletableFuture<R> apply(ThrowingFunction<EntityManager, R, Exception> function) {
+                                if (batchQueries.incrementAndGet() == 1) {
+                                    firstBatchStarted.countDown();
+                                    try {
+                                        releaseFirstBatch.await(5, TimeUnit.SECONDS);
+                                    } catch (InterruptedException e) {
+                                        Thread.currentThread().interrupt();
+                                    }
+                                }
+                                return delegate.apply(function);
+                            }
+                        };
+                    },
+                    converter,
+                    config -> config.batchSize(2)
+            );
+
+            try {
+                MessageStream<EventMessage> stream = countingEngine.stream(
+                        StreamingCondition.conditionFor(trackingTokenAt(0), TEST_AGGREGATE_CRITERIA)
+                );
+
+                // when
+                stream.peek();
+                assertThat(firstBatchStarted.await(5, TimeUnit.SECONDS)).isTrue();
+                stream.close();
+                releaseFirstBatch.countDown();
+
+                // then
+                await().during(Duration.ofMillis(300))
+                       .atMost(Duration.ofSeconds(1))
+                       .untilAsserted(() -> assertThat(batchQueries).hasValue(1));
+            } finally {
+                releaseFirstBatch.countDown();
+                countingEngine.close();
+            }
         }
     }
 

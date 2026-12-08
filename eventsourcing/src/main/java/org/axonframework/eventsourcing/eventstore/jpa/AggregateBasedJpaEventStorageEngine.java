@@ -76,6 +76,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import java.util.function.Predicate;
@@ -359,24 +360,32 @@ public class AggregateBasedJpaEventStorageEngine implements EventStorageEngine {
     @Override
     public MessageStream<EventMessage> stream(StreamingCondition condition) {
         AtomicReference<GapAwareTrackingToken> cursorRef = new AtomicReference<>(tokenOperations.assertGapAwareTrackingToken(condition.position()));
+        AtomicBoolean closed = new AtomicBoolean();
 
         return new ContinuousMessageStream<>(
-                () -> queryTokensAndEventsBy(cursorRef, condition),
+                () -> queryTokensAndEventsBy(cursorRef, condition, closed),
                 tae -> new SimpleEntry<>(convertToEventMessage(tae.event), buildTrackedContext(tae)),
                 (ms, r) -> {
                     streamCallbacks.put(ms, r);
-                    return () -> streamCallbacks.remove(ms) != null;
+                    return () -> {
+                        closed.set(true);
+                        return streamCallbacks.remove(ms) != null;
+                    };
                 }
         );
     }
 
     private CompletableFuture<List<TokenAndEvent>> queryTokensAndEventsBy(
             AtomicReference<GapAwareTrackingToken> cursorRef,
-            StreamingCondition condition
+            StreamingCondition condition,
+            AtomicBoolean closed
     ) {
+        if (closed.get()) {
+            return CompletableFuture.completedFuture(List.of());
+        }
         return queryBatch(cursorRef, condition).thenCompose(
-                result -> result.events.isEmpty() && !result.exhausted
-                        ? queryTokensAndEventsBy(cursorRef, condition)
+                result -> !closed.get() && result.events.isEmpty() && !result.exhausted
+                        ? queryTokensAndEventsBy(cursorRef, condition, closed)
                         : CompletableFuture.completedFuture(result.events)
         );
     }
