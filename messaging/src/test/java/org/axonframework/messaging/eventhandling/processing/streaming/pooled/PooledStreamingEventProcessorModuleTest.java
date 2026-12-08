@@ -939,16 +939,17 @@ class PooledStreamingEventProcessorModuleTest {
             var eventSource = new AsyncInMemoryStreamableEventSource(false, false);
             var configuration = startedConfiguration(eventSource, component, null);
 
-            // when
-            eventSource.publishMessage(EventTestUtils.asEventMessage("A1"));
+            try {
+                // when
+                eventSource.publishMessage(EventTestUtils.asEventMessage("A1"));
 
-            // then
-            await().atMost(Duration.ofSeconds(10)).untilAsserted(
-                    () -> assertThat(siblingHandled).containsExactly("A1", "A1")
-            );
-
-            // cleanup
-            configuration.shutdown();
+                // then
+                await().atMost(Duration.ofSeconds(10)).untilAsserted(
+                        () -> assertThat(siblingHandled).containsExactly("A1", "A1")
+                );
+            } finally {
+                configuration.shutdown();
+            }
         }
 
         private void sequenceOrderStaysIntactWhenFirstAttemptOfA1Fails(
@@ -978,18 +979,19 @@ class PooledStreamingEventProcessorModuleTest {
                     (event, context) -> Optional.of(event.payloadAs(String.class).substring(0, 1));
             var configuration = startedConfiguration(eventSource, component, bySequenceLetter);
 
-            // when
-            eventSource.publishMessage(EventTestUtils.asEventMessage("A1"));
-            eventSource.publishMessage(EventTestUtils.asEventMessage("A2"));
-            eventSource.publishMessage(EventTestUtils.asEventMessage("B1"));
+            try {
+                // when
+                eventSource.publishMessage(EventTestUtils.asEventMessage("A1"));
+                eventSource.publishMessage(EventTestUtils.asEventMessage("A2"));
+                eventSource.publishMessage(EventTestUtils.asEventMessage("B1"));
 
-            // then
-            await().atMost(Duration.ofSeconds(10)).untilAsserted(
-                    () -> assertThat(handled).containsExactly("B1", "A1", "A2")
-            );
-
-            // cleanup
-            configuration.shutdown();
+                // then
+                await().atMost(Duration.ofSeconds(10)).untilAsserted(
+                        () -> assertThat(handled).containsExactly("B1", "A1", "A2")
+                );
+            } finally {
+                configuration.shutdown();
+            }
         }
 
         private static void awaitLatch(CountDownLatch latch) {
