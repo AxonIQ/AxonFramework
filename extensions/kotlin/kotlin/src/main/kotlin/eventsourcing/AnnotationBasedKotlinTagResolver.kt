@@ -1,0 +1,259 @@
+/*
+ * Copyright (c) 2010-2026. Axon Framework
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *    http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package org.axonframework.extension.kotlin.eventsourcing
+
+import org.axonframework.common.ReflectionUtils
+import org.axonframework.common.annotation.AnnotationUtils
+import org.axonframework.eventsourcing.annotation.EventTag
+import org.axonframework.eventsourcing.eventstore.AnnotationBasedTagResolver
+import org.axonframework.eventsourcing.eventstore.TagResolver
+import org.axonframework.extension.kotlin.common.isKotlinClass
+import org.axonframework.messaging.eventhandling.EventMessage
+import org.axonframework.messaging.eventstreaming.Tag
+import java.lang.reflect.AnnotatedElement
+import java.lang.reflect.Field
+import java.lang.reflect.InvocationTargetException
+import java.lang.reflect.Member
+import java.lang.reflect.Method
+import java.util.Locale
+import kotlin.reflect.KClass
+import kotlin.reflect.KProperty
+import kotlin.reflect.full.declaredMemberFunctions
+import kotlin.reflect.full.declaredMemberProperties
+import kotlin.reflect.jvm.javaField
+import kotlin.reflect.jvm.javaGetter
+import kotlin.reflect.jvm.javaMethod
+
+/**
+ * A [TagResolver] for Kotlin event payloads that resolves [EventTag] annotations like the [AnnotationBasedTagResolver],
+ * but tags a property of a Kotlin `value class` type with the `toString()` of the value class.
+ *
+ * On the JVM, such a property is usually stored as the underlying value of the value class, and its getter gets a
+ * mangled name such as `getCourseId-<hash>`. The [AnnotationBasedTagResolver] reads that JVM member, so it tags the
+ * property with the `toString()` of the underlying value, and keys a getter tagged without a key as `courseId-<hash>`.
+ * Criteria built from the value class, such as `EventCriteria.havingTags(Tag.of("course", courseId.toString()))`, then
+ * select none of these events. This resolver boxes the value into its value class first, and keys such a getter by the
+ * property name. This applies to properties only, including those of standard library value classes such as `UInt`;
+ * tagged functions and tags on the delegate of a delegated property (`@delegate:EventTag`) are tagged as the
+ * [AnnotationBasedTagResolver] tags them. Everything else about the supported members is the same as well: the members
+ * inspected, the keys, the `null` values that give no tag (also when such a `null` stands for a value of a value class
+ * over a nullable type), and the expansion of `Iterable` and `Map` values.
+ *
+ * Tag values are stored with the events, so this resolver is never registered automatically: switching to it changes
+ * the tags of new events only. Register it explicitly, preferably before the first event is stored:
+ * ```kotlin
+ * EventSourcingConfigurer.create()
+ *     .registerTagResolver { AnnotationBasedKotlinTagResolver() }
+ * ```
+ * When using Spring Boot, declare it as a bean of type [TagResolver] instead.
+ *
+ * The tagged members of a payload type are inspected once through `kotlin-reflect`; events are resolved through Java
+ * reflection only. Supported are tags on the properties and functions that a Kotlin class or one of its superclasses or
+ * interfaces declares, and on any member of a Java class. Any other tagged member of a Kotlin class, such as a property
+ * of a companion object, is not supported, whatever its type: resolving an event of such a payload type throws a
+ * [KotlinTagResolutionException] that names the member. A failure in reading a member or in building its tags is thrown
+ * as a [KotlinTagResolutionException] as well, except for a supported payload type without a value class property, or
+ * with an invalid tagged method, which is resolved as a whole by an [AnnotationBasedTagResolver] and fails with its
+ * [AnnotationBasedTagResolver.TagResolutionException].
+ *
+ * @author Alexey Afanasyev
+ * @since 5.5.0
+ */
+class AnnotationBasedKotlinTagResolver : TagResolver {
+
+    private val delegate = AnnotationBasedTagResolver()
+
+    private val taggedMembersCache = object : ClassValue<List<TaggedMember>?>() {
+        override fun computeValue(payloadType: Class<*>): List<TaggedMember>? = taggedMembersOf(payloadType)
+    }
+
+    override fun resolve(event: EventMessage): Set<Tag> {
+        val payload = event.payload() ?: return emptySet()
+        val taggedMembers = taggedMembersCache.get(payload.javaClass) ?: return delegate.resolve(event)
+        return taggedMembers.flatMapTo(HashSet()) { it.tagsFrom(payload) }
+    }
+
+    /**
+     * Returns the tagged members of the given [payloadType], found as the [AnnotationBasedTagResolver] finds them
+     * except for bridge methods, or `null` when every tagged member is read and named as the
+     * [AnnotationBasedTagResolver] does, or a tagged method is invalid, so that the whole payload is resolved by the
+     * [AnnotationBasedTagResolver].
+     */
+    private fun taggedMembersOf(payloadType: Class<*>): List<TaggedMember>? {
+        val taggedMembers = mutableListOf<TaggedMember>()
+        for (field in ReflectionUtils.fieldsOf(payloadType)) {
+            val keys = tagKeysOf(field)
+            if (keys.isNotEmpty()) {
+                taggedMembers += TaggedMember.of(field, keys)
+            }
+        }
+        for (method in ReflectionUtils.methodsOf(payloadType)) {
+            // A bridge forwards to a method that is found as well, with the same annotations: the override in the
+            // class, or the default implementation in an interface.
+            if (method.isBridge) {
+                continue
+            }
+            val keys = tagKeysOf(method)
+            if (keys.isNotEmpty()) {
+                if (method.parameterCount > 0 || method.returnType == Void.TYPE) {
+                    return null
+                }
+                taggedMembers += TaggedMember.of(method, keys)
+            }
+        }
+        return if (taggedMembers.any { it.differsFromDefault }) taggedMembers.toList() else null
+    }
+
+    private fun <M> tagKeysOf(member: M): List<String> where M : AnnotatedElement, M : Member =
+        AnnotationUtils.findAllAnnotationAttributes(member, EventTag::class.java)
+            .map { it[KEY_ATTRIBUTE] as String }
+            .distinct()
+
+    /**
+     * A field or method of an event payload type that provides tags, with the name used as the tag key when no key is
+     * defined, the keys of its [EventTag] annotations, the `box-impl` method of its value class if it holds the
+     * underlying value of a value class property, and whether it is read or named differently than by the
+     * [AnnotationBasedTagResolver].
+     */
+    private class TaggedMember(
+        private val member: Member,
+        private val read: (Any) -> Any?,
+        private val name: String,
+        private val keys: List<String>,
+        private val boxMethod: Method?,
+        val differsFromDefault: Boolean,
+    ) {
+
+        /**
+         * Returns the tags of this member in the given [payload], boxing the underlying value of a value class property
+         * into its value class first. A failure is thrown as a [KotlinTagResolutionException] that names the member.
+         */
+        fun tagsFrom(payload: Any): Set<Tag> = try {
+            val value = read(payload)?.let { if (boxMethod != null) boxMethod.invoke(null, it) else it }
+            if (value == null) emptySet() else keys.flatMapTo(HashSet()) { key -> tagsForValue(value, name, key) }
+        } catch (e: Exception) {
+            val cause = (e as? InvocationTargetException)?.targetException ?: e
+            val kind = if (member is Field) "field" else "method"
+            throw KotlinTagResolutionException("Failed to resolve tag from $kind: ${member.name}", cause)
+        }
+
+        companion object {
+
+            fun of(field: Field, keys: List<String>): TaggedMember =
+                of(field, field.type, keys) { ReflectionUtils.ensureAccessible(field).get(it) }
+
+            fun of(method: Method, keys: List<String>): TaggedMember =
+                of(method, method.returnType, keys) { ReflectionUtils.ensureAccessible(method).invoke(it) }
+
+            private fun of(member: Member, jvmType: Class<*>, keys: List<String>, read: (Any) -> Any?): TaggedMember {
+                val defaultName = if (member is Method) memberIdentifierName(member) else member.name
+                val property = kotlinPropertyOf(member)
+                val valueClass = (property?.returnType?.classifier as? KClass<*>)?.takeIf { it.isValue }?.java
+                if (property == null || valueClass == null) {
+                    return TaggedMember(member, read, defaultName, keys, null, false)
+                }
+                val boxMethod = valueClass.declaredMethods.single { it.name == BOX_METHOD }
+                // The member holds the underlying value, unless it holds the value class itself (a nullable value
+                // class over a primitive) or the delegate of a delegated property.
+                val holdsUnderlyingValue = jvmType == boxMethod.parameterTypes.single()
+                // The getter of a value class property has a mangled JVM name, such as getCourseId-<hash>.
+                val name = if (member is Method && member.name.contains('-')) property.name else defaultName
+                return TaggedMember(
+                    member,
+                    read,
+                    name,
+                    keys,
+                    if (holdsUnderlyingValue) ReflectionUtils.ensureAccessible(boxMethod) else null,
+                    holdsUnderlyingValue || name != defaultName,
+                )
+            }
+
+            /**
+             * Returns the Kotlin property whose backing field or getter the given [member] is, or `null` for a member
+             * of a Java class or a function, which are read as the [AnnotationBasedTagResolver] reads them.
+             *
+             * @throws KotlinTagResolutionException when the member belongs to a Kotlin class but is neither a property
+             * nor a function declared in it, such as the backing field of a companion object property.
+             */
+            private fun kotlinPropertyOf(member: Member): KProperty<*>? {
+                val declaringClass = member.declaringClass
+                if (!declaringClass.isKotlinClass()) {
+                    return null
+                }
+                val kotlinClass = declaringClass.kotlin
+                val property = kotlinClass.declaredMemberProperties.firstOrNull {
+                    (member is Field && it.javaField == member) || (member is Method && it.javaGetter == member)
+                }
+                if (property == null &&
+                    !(member is Method && kotlinClass.declaredMemberFunctions.any { it.javaMethod == member })
+                ) {
+                    throw KotlinTagResolutionException(
+                        "${AnnotationBasedKotlinTagResolver::class.simpleName} supports tags on the properties and " +
+                            "functions of a payload class and its supertypes only, but the tagged member " +
+                            "${member.name} of ${declaringClass.name} is not one of them",
+                    )
+                }
+                return property
+            }
+
+            private fun memberIdentifierName(method: Method): String {
+                val name = method.name
+                return if (name.startsWith("get") && name.length >= 4 && Character.isUpperCase(name[3])) {
+                    name.substring(3, 4).lowercase(Locale.getDefault()) + name.substring(4)
+                } else {
+                    name
+                }
+            }
+        }
+    }
+
+    private companion object {
+
+        const val KEY_ATTRIBUTE = "key"
+        const val BOX_METHOD = "box-impl"
+
+        /**
+         * Builds the tags of a member value the way the [AnnotationBasedTagResolver] builds them: one tag per non-null
+         * item of an `Iterable`, one tag per non-null value of a `Map` (keyed by the map key when no key is defined),
+         * and otherwise one tag holding the `toString()` of the value. Like the streams of the
+         * [AnnotationBasedTagResolver], the sequences turn each item into a tag while iterating.
+         */
+        fun tagsForValue(value: Any, memberName: String, annotationKey: String): Set<Tag> = when (value) {
+            is Iterable<*> -> {
+                val key = annotationKeyOrMemberName(annotationKey, memberName)
+                value.asSequence().filterNotNull().mapTo(HashSet()) { Tag(key, it.toString()) }
+            }
+
+            is Map<*, *> ->
+                if (!annotationKey.isJavaBlank()) {
+                    value.values.asSequence().filterNotNull().mapTo(HashSet()) { Tag(annotationKey, it.toString()) }
+                } else {
+                    value.entries.asSequence()
+                        .filter { it.key != null && it.value != null }
+                        .mapTo(HashSet()) { Tag(it.key.toString(), it.value.toString()) }
+                }
+
+            else -> setOf(Tag(annotationKeyOrMemberName(annotationKey, memberName), value.toString()))
+        }
+
+        fun annotationKeyOrMemberName(annotationKey: String, memberName: String): String =
+            if (annotationKey.isJavaBlank()) memberName else annotationKey
+
+        /** The blank check of Java's `String.isBlank`, which counts fewer characters as white space than Kotlin's. */
+        fun String.isJavaBlank(): Boolean = all(Character::isWhitespace)
+    }
+}
