@@ -33,7 +33,7 @@ Any patch release made for an Axon project is tailored towards resolving bugs. T
 
 Thank you to all the contributors who worked on this release:
 
-link:https://github.com/abuijze[@abuijze], link:https://github.com/hjohn[@hjohn], link:https://github.com/MateuszNaKodach[@MateuszNaKodach], https://github.com/stefanmirkovic[@stefanmirkovic], and link:https://github.com/smcvb[@smcvb]
+link:https://github.com/abuijze[@abuijze], link:https://github.com/hjohn[@hjohn], link:https://github.com/MateuszNaKodach[@MateuszNaKodach], https://github.com/stefanmirkovic[@stefanmirkovic], link:https://github.com/mvanhorn[@mvanhorn], link:https://github.com/wadhwaroh-lang[@wadhwaroh-lang], and link:https://github.com/smcvb[@smcvb]
 
 === Release 5.4.2
 
