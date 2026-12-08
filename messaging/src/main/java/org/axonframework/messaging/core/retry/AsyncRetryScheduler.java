@@ -121,34 +121,37 @@ public class AsyncRetryScheduler implements RetryScheduler, DescribableComponent
             MessageStream<T> dispatchResult;
             try {
                 dispatchResult = dispatcher.get();
-            } catch (Throwable e) {
-                // A throw never reaches complete(...) otherwise, so the DelayedMessageStream stays incomplete.
+            } catch (Exception e) {
+                // An exception never reaches complete(...) otherwise, so the DelayedMessageStream stays incomplete.
                 dispatchResult = MessageStream.failed(e);
             }
             finalResult.complete(
                     dispatchResult.onNext(entry -> entrySeen.set(true))
                                   .onErrorContinue(failure -> {
-                                  Throwable unwrapped = unwrap(failure);
-                                  // When we've read items successfully before, we will simply propagate the failure
-                                  if (entrySeen.get()) {
-                                      return MessageStream.failed(unwrapped);
-                                  }
-                                  // we only want to schedule once, and repeat the previous result on next invocations
-                                  return retryResult.updateAndGet(current -> {
-                                      if (current != null) {
-                                          return current;
+                                      Throwable unwrapped = unwrap(failure);
+                                      // When we've read items successfully before, we will simply propagate the failure
+                                      if (entrySeen.get()) {
+                                          return MessageStream.failed(unwrapped);
                                       }
-                                      RetryPolicy.Outcome decision = retryPolicy.defineFor(message, unwrapped, history);
-                                      if (decision.shouldReschedule()) {
-                                          RetryTask<T> newTask = new RetryTask<>(this, unwrapped);
-                                          executor.schedule(newTask,
-                                                            decision.rescheduleInterval(),
-                                                            decision.rescheduleIntervalTimeUnit());
-                                          return DelayedMessageStream.create(newTask.finalResult);
-                                      }
-                                      return MessageStream.failed(unwrapped);
-                                  });
-                              }));
+                                      // we only want to schedule once, and repeat the previous result
+                                      // on next invocations
+                                      return retryResult.updateAndGet(current -> {
+                                          if (current != null) {
+                                              return current;
+                                          }
+                                          RetryPolicy.Outcome decision = retryPolicy.defineFor(message,
+                                                                                               unwrapped,
+                                                                                               history);
+                                          if (decision.shouldReschedule()) {
+                                              RetryTask<T> newTask = new RetryTask<>(this, unwrapped);
+                                              executor.schedule(newTask,
+                                                                decision.rescheduleInterval(),
+                                                                decision.rescheduleIntervalTimeUnit());
+                                              return DelayedMessageStream.create(newTask.finalResult);
+                                          }
+                                          return MessageStream.failed(unwrapped);
+                                      });
+                                  }));
         }
     }
 }

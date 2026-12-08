@@ -64,10 +64,10 @@ public interface RetryScheduler {
     interface Dispatcher<M extends Message, R extends Message> {
 
         /**
-         * Dispatch the given {@code message} under the given {@code processingContext}.
+         * Dispatches the given {@code message} under the given {@code processingContext}.
          * <p>
-         * A throw is treated as a failed {@link MessageStream}, so the retry policy can judge it like any other failed
-         * attempt.
+         * An exception is treated as a failed {@link MessageStream}, so the retry policy can judge it like any other
+         * failed attempt.
          *
          * @param message           the message to dispatch
          * @param processingContext the processing context to dispatch the message under
