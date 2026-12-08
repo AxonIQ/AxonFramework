@@ -6,6 +6,35 @@ Any patch release made for an Axon project is tailored towards resolving bugs. T
 [#release_5_4]
 == Release 5.4
 
+=== Release 5.4.3
+
+==== Enhancements
+
+- [Backport axon-5.4.x] Specify the equality contract of VersionedType link:https://github.com/AxonIQ/AxonFramework/pull/5375[#5375]
+- [Backport axon-5.4.x] Reject reads on a thread that is handling a progress signal link:https://github.com/AxonIQ/AxonFramework/pull/5321[#5321]
+- [Backport axon-5.4.x] Shut down the configuration after each snapshotter suite test link:https://github.com/AxonIQ/AxonFramework/pull/5303[#5303]
+
+==== Bug fixes
+
+- [Port | #5313] AnnotatedHandlerInspector must not require a registered MessageType for event handler results the framework consumes internally link:https://github.com/AxonIQ/AxonFramework/pull/5376[#5376]
+- [Backport axon-5.4.x] Drop build() from the snapshot transformation migration example link:https://github.com/AxonIQ/AxonFramework/pull/5370[#5370]
+- [Backport axon-5.4.x] Use the renamed snapshot transformation API in the migration docs link:https://github.com/AxonIQ/AxonFramework/pull/5367[#5367]
+- [Backport axon-5.4.x] [#5363] Do not fail sourcing when the snapshot store throws link:https://github.com/AxonIQ/AxonFramework/pull/5366[#5366]
+- [Backport axon-5.4.x] Look snapshots up by name and acceptable versions link:https://github.com/AxonIQ/AxonFramework/pull/5358[#5358]
+- [Backport axon-5.4.x] Align `MessageStream#setCallback` usage with recent changes in `AbstractSubscriptionQueryTestSuite` link:https://github.com/AxonIQ/AxonFramework/pull/5354[#5354]
+- [Backport axon-5.4.x] Maintain `routingKey` and `priority` when `CommandMessage#withMetadata` and `...#andMetadata` are invoked link:https://github.com/AxonIQ/AxonFramework/pull/5351[#5351]
+- [Backport axon-5.4.x] [#5277] Honor `@Order` and `@Priority` use on Message Handling Components link:https://github.com/AxonIQ/AxonFramework/pull/5331[#5331]
+- [Backport axon-5.4.x] Call back consumers of stacked message streams for entries that arrive during a nested read link:https://github.com/AxonIQ/AxonFramework/pull/5330[#5330]
+- [Backport axon-5.4.x] [#5309] Unbind the UoW timeout from a thread once its phase action returns link:https://github.com/AxonIQ/AxonFramework/pull/5329[#5329]
+- [Backport axon-5.4.x] Route entity events by the `eventName` of their `@EventHandler` link:https://github.com/AxonIQ/AxonFramework/pull/5320[#5320]
+- [Backport axon-5.4.x] [#5200] Unknown subclass evolve link:https://github.com/AxonIQ/AxonFramework/pull/5306[#5306]
+
+==== Contributors
+
+Thank you to all the contributors who worked on this release:
+
+link:https://github.com/abuijze[@abuijze], link:https://github.com/hjohn[@hjohn], link:https://github.com/MateuszNaKodach[@MateuszNaKodach], https://github.com/stefanmirkovic[@stefanmirkovic], and link:https://github.com/smcvb[@smcvb]
+
 === Release 5.4.2
 
 ==== Enhancements
