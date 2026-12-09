@@ -27,15 +27,17 @@ import java.lang.reflect.AnnotatedElement;
 import java.lang.reflect.Field;
 import java.lang.reflect.Member;
 import java.lang.reflect.Method;
-import java.util.ArrayList;
+import java.lang.reflect.RecordComponent;
+import java.util.Arrays;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
-import java.util.stream.StreamSupport;
 
 import static java.lang.String.format;
 import static org.axonframework.common.ReflectionUtils.getMemberValue;
@@ -81,6 +83,10 @@ import static org.axonframework.common.ReflectionUtils.getMemberValue;
  * results in tags for that member. An annotation meta-annotated with {@link EventTag} may declare a {@code key}
  * attribute itself, which then overrides the {@link EventTag#key()} of every {@link EventTag} meta-annotation on it.
  * <p>
+ * A tagged member is read once per resolution, with the tags of all its declarations: a tagged method declared more
+ * than once, such as by an interface and by the class that implements it, is invoked once, and the field of a record
+ * component whose accessor itself carries the {@link EventTag} is read through that accessor.
+ * <p>
  * The tagged fields and methods are inspected once per payload type and cached for subsequent resolutions.
  *
  * @author Mateusz Nowak
@@ -114,28 +120,74 @@ public class AnnotationBasedTagResolver implements TagResolver {
     }
 
     private List<TaggedMember> taggedMembersOf(Class<?> payloadType) {
-        var taggedMembers = new ArrayList<TaggedMember>();
+        var tagKeysByTarget = new LinkedHashMap<Member, Set<TagKey>>();
+        var readMemberByTarget = new HashMap<Member, Member>();
         for (Field field : ReflectionUtils.fieldsOf(payloadType)) {
-            taggedMemberOf(field, field.getName()).ifPresent(taggedMembers::add);
-        }
-        for (Method method : ReflectionUtils.methodsOf(payloadType)) {
-            var taggedMethod = taggedMemberOf(method, getMemberIdentifierName(method));
-            if (taggedMethod.isPresent()) {
-                assertValidTagMethod(method);
-                taggedMembers.add(taggedMethod.get());
+            var keys = eventTagKeysOf(field);
+            if (!keys.isEmpty()) {
+                var target = targetOf(field);
+                var tagKeys = withMemberName(field.getName(), keys);
+                tagKeysByTarget.computeIfAbsent(target, member -> new LinkedHashSet<>()).addAll(tagKeys);
+                readMemberByTarget.merge(target, target, AnnotationBasedTagResolver::preferredReadMember);
             }
         }
-        return List.copyOf(taggedMembers);
+        for (Method method : ReflectionUtils.methodsOf(payloadType)) {
+            var keys = eventTagKeysOf(method);
+            if (!keys.isEmpty()) {
+                assertValidTagMethod(method);
+                var target = ReflectionUtils.dispatchTarget(payloadType, method);
+                var tagKeys = withMemberName(getMemberIdentifierName(method), keys);
+                tagKeysByTarget.computeIfAbsent(target, member -> new LinkedHashSet<>()).addAll(tagKeys);
+                readMemberByTarget.merge(target, method, AnnotationBasedTagResolver::preferredReadMember);
+            }
+        }
+        return tagKeysByTarget.entrySet()
+                              .stream()
+                              .map(entry -> new TaggedMember(readMemberByTarget.get(entry.getKey()),
+                                                             List.copyOf(entry.getValue())))
+                              .toList();
     }
 
-    private static <M extends AnnotatedElement & Member> Optional<TaggedMember> taggedMemberOf(M member,
-                                                                                               String memberName) {
-        var keys = AnnotationUtils.findAllAnnotationAttributes(member, EVENT_TAG_ANNOTATION)
-                                  .stream()
-                                  .map(attributes -> (String) attributes.get(KEY_ATTRIBUTE))
-                                  .distinct()
-                                  .toList();
-        return keys.isEmpty() ? Optional.empty() : Optional.of(new TaggedMember(member, memberName, keys));
+    private static List<String> eventTagKeysOf(AnnotatedElement member) {
+        return AnnotationUtils.findAllAnnotationAttributes(member, EVENT_TAG_ANNOTATION)
+                              .stream()
+                              .map(attributes -> (String) attributes.get(KEY_ATTRIBUTE))
+                              .distinct()
+                              .toList();
+    }
+
+    private static List<TagKey> withMemberName(String memberName, List<String> keys) {
+        return keys.stream().map(key -> new TagKey(memberName, key)).toList();
+    }
+
+    /**
+     * Returns the member that reading the given tagged field comes down to: the accessor of the record component the
+     * field belongs to when that accessor carries the {@link EventTag} itself, so the component is read once, and the
+     * field otherwise.
+     */
+    private static Member targetOf(Field field) {
+        var declaringClass = field.getDeclaringClass();
+        if (!declaringClass.isRecord()) {
+            return field;
+        }
+        return Arrays.stream(declaringClass.getRecordComponents())
+                     .filter(component -> component.getName().equals(field.getName()))
+                     .map(RecordComponent::getAccessor)
+                     .filter(accessor -> !eventTagKeysOf(accessor).isEmpty())
+                     .findFirst()
+                     .map(Member.class::cast)
+                     .orElse(field);
+    }
+
+    /**
+     * Returns the declaration to read a group of declarations with the same target through. Invoking any of them runs
+     * the same method, so one that can be read without making it accessible is preferred, such as the public interface
+     * method that a class of a package that is not opened implements.
+     */
+    private static Member preferredReadMember(Member current, Member candidate) {
+        return !ReflectionUtils.isNonFinalPublicMember(current) && ReflectionUtils.isNonFinalPublicMember(candidate)
+                ? candidate
+                : current;
     }
 
     private Set<Tag> tagsFrom(TaggedMember taggedMember, Object payload) {
@@ -145,10 +197,13 @@ public class AnnotationBasedTagResolver implements TagResolver {
             if (value == null) {
                 return Set.of();
             }
+            if (value instanceof Iterable<?> iterable) {
+                return tagsFromIterable(iterable, taggedMember.tagKeys());
+            }
 
             var tags = new HashSet<Tag>();
-            for (var key : taggedMember.keys()) {
-                tags.addAll(createTagsForValue(value, taggedMember.name(), key));
+            for (var tagKey : taggedMember.tagKeys()) {
+                tags.addAll(createTagsForValue(value, tagKey.memberName(), tagKey.key()));
             }
             return tags;
         } catch (Exception e) {
@@ -160,14 +215,24 @@ public class AnnotationBasedTagResolver implements TagResolver {
         }
     }
 
+    /**
+     * Creates the tags of all given keys in one traversal of the given {@link Iterable}, as an {@code Iterable} may
+     * allow only one traversal.
+     */
+    private static Set<Tag> tagsFromIterable(Iterable<?> iterable, List<TagKey> tagKeys) {
+        var tags = new HashSet<Tag>();
+        iterable.spliterator().forEachRemaining(item -> {
+            if (item != null) {
+                var text = item.toString();
+                for (var tagKey : tagKeys) {
+                    tags.add(new Tag(annotationKeyOrMemberName(tagKey.key(), tagKey.memberName()), text));
+                }
+            }
+        });
+        return tags;
+    }
+
     private Set<Tag> createTagsForValue(Object value, String memberName, String annotationKey) {
-        if (value instanceof Iterable<?> iterable) {
-            var key = annotationKeyOrMemberName(annotationKey, memberName);
-            return StreamSupport.stream(iterable.spliterator(), false)
-                                .filter(Objects::nonNull)
-                                .map(item -> new Tag(key, item.toString()))
-                                .collect(Collectors.toSet());
-        }
         if (value instanceof Map<?, ?> map) {
             var annotationKeyProvided = !annotationKey.isBlank();
             if (annotationKeyProvided) {
@@ -234,13 +299,22 @@ public class AnnotationBasedTagResolver implements TagResolver {
 
     /**
      * A field or method of an event payload type that provides tags, together with the tag keys defined through
-     * (meta-annotated) {@link EventTag} annotations on that member.
+     * (meta-annotated) {@link EventTag} annotations on the declarations read through that member.
      *
-     * @param member the field or method providing the tag value
-     * @param name   the identifier name of the member, used as the tag key when no key is defined
-     * @param keys   the keys defined on the {@link EventTag} occurrences on the member, which may be empty strings
+     * @param member  the field or method providing the tag value
+     * @param tagKeys the keys defined on the {@link EventTag} occurrences on those declarations
      */
-    private record TaggedMember(Member member, String name, List<String> keys) {
+    private record TaggedMember(Member member, List<TagKey> tagKeys) {
+
+    }
+
+    /**
+     * The key of one {@link EventTag} occurrence on a declaration read through a tagged member.
+     *
+     * @param memberName the identifier name of the declaration, used as the tag key when no key is defined
+     * @param key        the key defined on the {@link EventTag} occurrence, which may be an empty string
+     */
+    private record TagKey(String memberName, String key) {
 
     }
 
