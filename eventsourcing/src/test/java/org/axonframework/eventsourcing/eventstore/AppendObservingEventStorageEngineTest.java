@@ -702,12 +702,6 @@ class AppendObservingEventStorageEngineTest {
         private static final Runnable NO_OP = () -> {
         };
 
-        private static StubAppendTransaction succeedingWith(Object commitResult, ConsistencyMarker marker) {
-            return new StubAppendTransaction(() -> CompletableFuture.completedFuture(commitResult),
-                                             result -> CompletableFuture.completedFuture(marker),
-                                             NO_OP);
-        }
-
         private static StubAppendTransaction committingWith(Supplier<CompletableFuture<Object>> onCommit) {
             return new StubAppendTransaction(onCommit,
                                              result -> CompletableFuture.completedFuture(ConsistencyMarker.ORIGIN),

@@ -227,17 +227,12 @@ public final class AppendObservingEventStorageEngine implements EventStorageEngi
      * An {@link AppendTransaction} reporting the outcome of its commit, its
      * {@link AppendTransaction#afterCommit(Object) after commit} step, or its rollback.
      *
-     * @param <R> the type of the commit result of the wrapped transaction
+     * @param delegate the {@link AppendTransaction} to delegate to
+     * @param reporter the {@link AppendReporter} to report the outcome of the append to
+     * @param <R>      the type of the commit result of the wrapped transaction
      */
-    private static final class ObservingAppendTransaction<R> implements AppendTransaction<R> {
-
-        private final AppendTransaction<R> delegate;
-        private final AppendReporter reporter;
-
-        private ObservingAppendTransaction(AppendTransaction<R> delegate, AppendReporter reporter) {
-            this.delegate = delegate;
-            this.reporter = reporter;
-        }
+    private record ObservingAppendTransaction<R>(AppendTransaction<R> delegate, AppendReporter reporter)
+            implements AppendTransaction<R> {
 
         @Override
         public CompletableFuture<R> commit() {
