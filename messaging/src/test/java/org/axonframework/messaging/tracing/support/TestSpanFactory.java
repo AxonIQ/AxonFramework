@@ -350,6 +350,28 @@ public class TestSpanFactory implements SpanFactory {
     }
 
     /**
+     * Returns every recorded span that recorded an exception, as {@code "<span name> -> <exception type>"}, in the order
+     * the spans were created.
+     *
+     * @return the spans that recorded an exception, empty when none did
+     */
+    public List<String> spansWithException() {
+        return createdSpans.stream()
+                           .filter(span -> span.exception != null)
+                           .map(span -> span.name + " -> " + span.exception.getClass().getSimpleName())
+                           .toList();
+    }
+
+    /**
+     * Returns every recorded span as one line per span, in the order the spans were created.
+     *
+     * @return a description of all recorded spans
+     */
+    public String describeSpans() {
+        return createdSpans.stream().map(TestSpan::toString).collect(Collectors.joining(System.lineSeparator()));
+    }
+
+    /**
      * Verifies the given message had the active context of the named span propagated onto it.
      *
      * @param name    the span name
