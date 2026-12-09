@@ -27,10 +27,10 @@ package org.axonframework.eventsourcing.eventstore;
  * react to append outcomes, including the optimistic-concurrency rejections that are otherwise only visible as an
  * exception at whichever layer happens to catch it.
  * <p>
- * The observer is invoked on the thread that completes the append stage it reports on, before the caller of that stage
- * continues. Implementations should therefore be fast and non-blocking, and must be thread-safe, as concurrent appends
- * are reported concurrently. An exception thrown by an observer is logged and otherwise ignored: it never changes the
- * outcome of the append.
+ * The observer is invoked before the caller of the append stage it reports on continues, on whichever thread completes
+ * or observes that stage, so do not rely on thread-local state. Implementations should therefore be fast and
+ * non-blocking, and must be thread-safe, as concurrent appends are reported concurrently. An exception thrown by an
+ * observer is logged and otherwise ignored: it never changes the outcome of the append.
  * <p>
  * Register an observer as a component, so that {@link AppendObservingEventStorageEngine#decoratorDefinition()} picks it
  * up:

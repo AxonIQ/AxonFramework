@@ -31,10 +31,10 @@ import java.util.stream.Collectors;
  * Each log line starts with the kind of outcome ({@code "Append committed"}, {@code "Append rejected"},
  * {@code "Append failed"} or {@code "Append rolled back"}), followed by the {@link AppendCondition} and the appended
  * events. Events are rendered by their {@link EventMessage#type() type}, {@link EventMessage#identifier() identifier}
- * and {@link TaggedEventMessage#tags() tags} only. Payloads and metadata are never logged, as they may contain personal
- * or otherwise sensitive data. Tag values and the {@link AppendCondition} are logged as is, so avoid tag values that
- * are sensitive themselves when enabling this log. A failed append is logged together with the stack trace of its
- * cause.
+ * and {@link TaggedEventMessage#tags() tags} only: their payloads and metadata are never rendered, as they may contain
+ * personal or otherwise sensitive data. Tag values and the {@link AppendCondition} are logged as is, so avoid tag
+ * values that are sensitive themselves when enabling this log. A rejection is logged with its message, and a failed
+ * append with the stack trace of its cause, both as the {@link EventStorageEngine} produced them.
  * <p>
  * Nothing is rendered unless {@code DEBUG} is enabled for the {@code LoggingAppendObserver} logger, so the observer
  * itself does no work when that level is off. It is the observer

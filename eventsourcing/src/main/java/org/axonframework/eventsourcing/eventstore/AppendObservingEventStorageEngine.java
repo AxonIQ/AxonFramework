@@ -36,6 +36,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 /**
@@ -53,15 +54,8 @@ import java.util.function.Supplier;
  * the {@link AppendObserver} is logged at {@code WARN} level without affecting the append. The observer is invoked
  * before the stage the caller depends on completes. Read and token operations are delegated as is.
  * <p>
- * Install it through {@link #decoratorDefinition()}, which reports to the {@link AppendObserver} component, if one is
- * registered, and otherwise to a {@link LoggingAppendObserver}:
- * <pre>{@code
- * EventSourcingConfigurer.create()
- *                        .componentRegistry(registry -> registry
- *                                .registerComponent(AppendObserver.class, config -> new MyAppendObserver())
- *                                .registerDecorator(AppendObservingEventStorageEngine.decoratorDefinition()));
- * }</pre>
- * In a Spring Boot application, declare the returned {@link DecoratorDefinition} as a bean, optionally next to an
+ * Install it through {@link #decoratorDefinition()}, as shown in the {@link AppendObserver} documentation. In a Spring
+ * Boot application, declare the returned {@link DecoratorDefinition} as a bean, optionally next to an
  * {@link AppendObserver} bean.
  *
  * @author Alexey Afanasyev
@@ -119,27 +113,8 @@ public final class AppendObservingEventStorageEngine implements EventStorageEngi
                                                                 @Nullable ProcessingContext context,
                                                                 List<TaggedEventMessage<?>> events) {
         AppendReporter reporter = new AppendReporter(condition, events, context);
-        return invoke(() -> delegate.appendEvents(condition, context, events), reporter)
-                .whenComplete((transaction, failure) -> {
-                    if (failure != null) {
-                        reporter.failed(failure);
-                    }
-                })
-                .thenApply(transaction -> observing(transaction, reporter));
-    }
-
-    private static <R> AppendTransaction<R> observing(AppendTransaction<R> transaction, AppendReporter reporter) {
-        return new ObservingAppendTransaction<>(transaction, reporter);
-    }
-
-    private static <T> CompletableFuture<T> invoke(Supplier<CompletableFuture<T>> operation,
-                                                   AppendReporter reporter) {
-        try {
-            return Objects.requireNonNull(operation.get(), "The EventStorageEngine returned a null CompletableFuture.");
-        } catch (RuntimeException failure) {
-            reporter.failed(failure);
-            throw failure;
-        }
+        return reporter.observe(() -> delegate.appendEvents(condition, context, events))
+                       .thenApply(transaction -> new ObservingAppendTransaction<>(transaction, reporter));
     }
 
     @Override
@@ -196,18 +171,37 @@ public final class AppendObservingEventStorageEngine implements EventStorageEngi
             this.context = context;
         }
 
+        private <T> CompletableFuture<T> observe(Supplier<CompletableFuture<T>> operation) {
+            return observe(operation, result -> {
+            });
+        }
+
+        /**
+         * Invokes the given {@code operation} and reports its failure, or hands its result to {@code onSuccess}. The
+         * returned future is a {@link CompletableFuture#copy() copy}, so a caller completing it early, for example
+         * through a timeout, does not skip the report.
+         */
+        private <T> CompletableFuture<T> observe(Supplier<CompletableFuture<T>> operation, Consumer<T> onSuccess) {
+            CompletableFuture<T> result;
+            try {
+                result = Objects.requireNonNull(operation.get(), "The EventStorageEngine returned a null future.");
+            } catch (RuntimeException failure) {
+                failed(failure);
+                throw failure;
+            }
+            return result.whenComplete((value, failure) -> {
+                if (failure != null) {
+                    failed(failure);
+                } else {
+                    onSuccess.accept(value);
+                }
+            }).copy();
+        }
+
         private void failed(Throwable failure) {
             report(ExceptionUtils.findException(failure, AppendEventsTransactionRejectedException.class)
                                  .<Outcome>map(Outcome.Rejected::new)
                                  .orElseGet(() -> new Outcome.Failed(FutureUtils.unwrap(failure))));
-        }
-
-        private void committed(ConsistencyMarker marker) {
-            report(new Outcome.Committed(marker));
-        }
-
-        private void rolledBack() {
-            report(new Outcome.RolledBack());
         }
 
         private void report(Outcome outcome) {
@@ -236,22 +230,13 @@ public final class AppendObservingEventStorageEngine implements EventStorageEngi
 
         @Override
         public CompletableFuture<R> commit() {
-            return invoke(delegate::commit, reporter).whenComplete((commitResult, failure) -> {
-                if (failure != null) {
-                    reporter.failed(failure);
-                }
-            });
+            return reporter.observe(delegate::commit);
         }
 
         @Override
         public CompletableFuture<ConsistencyMarker> afterCommit(R commitResult) {
-            return invoke(() -> delegate.afterCommit(commitResult), reporter).whenComplete((marker, failure) -> {
-                if (failure != null) {
-                    reporter.failed(failure);
-                } else {
-                    reporter.committed(marker);
-                }
-            });
+            return reporter.observe(() -> delegate.afterCommit(commitResult),
+                                    marker -> reporter.report(new Outcome.Committed(marker)));
         }
 
         @Override
@@ -262,7 +247,7 @@ public final class AppendObservingEventStorageEngine implements EventStorageEngi
                 reporter.failed(failure);
                 throw failure;
             }
-            reporter.rolledBack();
+            reporter.report(new Outcome.RolledBack());
         }
     }
 }
