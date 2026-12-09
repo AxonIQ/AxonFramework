@@ -89,8 +89,9 @@ class DelayedMessageStreamTest extends MessageStreamTest<Message> {
             AtomicBoolean invoked = new AtomicBoolean(false);
             CompletableFuture<MessageStream<Message>> testFuture = new CompletableFuture<>();
 
+            // first() stops after the entry, so the stream is closed rather than read to its end
             MessageStream<?> testSubject = DelayedMessageStream.create(testFuture)
-                                                               .onComplete(() -> invoked.set(true));
+                                                               .onClose(() -> invoked.set(true));
 
             CompletableFuture<?> result = testSubject.first().asCompletableFuture();
             assertFalse(result.isDone());
@@ -223,11 +224,9 @@ class DelayedMessageStreamTest extends MessageStreamTest<Message> {
             future.complete(MessageStream.just(createRandomMessage()));
 
             assertTrue(testSubject.next().isPresent());
-
-            // the resolved stream handed out its single value, so it is completed
-            assertTrue(testSubject.isCompleted());
-            assertFalse(testSubject.hasNextAvailable());
-            assertTrue(testSubject.isCompleted());
+            assertFalse(testSubject.isCompleted());  // streams never complete on non-empty next() as more data could be available
+            assertFalse(testSubject.hasNextAvailable());  // perform action that must determine presence of next element
+            assertTrue(testSubject.isCompleted());  // completes as it was proven there is no next element
         }
     }
 
@@ -385,11 +384,9 @@ class DelayedMessageStreamTest extends MessageStreamTest<Message> {
             future.complete(MessageStream.just(createRandomMessage()));
 
             assertTrue(testSubject.next().isPresent());
-
-            // the resolved stream handed out its single value, so it is completed
-            assertTrue(testSubject.isCompleted());
-            assertFalse(testSubject.hasNextAvailable());
-            assertTrue(testSubject.isCompleted());
+            assertFalse(testSubject.isCompleted());  // streams never complete on non-empty next() as more data could be available
+            assertFalse(testSubject.hasNextAvailable());  // perform action that must determine presence of next element
+            assertTrue(testSubject.isCompleted());  // completes as it was proven there is no next element
         }
     }
 }
