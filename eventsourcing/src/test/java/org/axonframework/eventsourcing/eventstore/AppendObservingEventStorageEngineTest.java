@@ -33,6 +33,9 @@ import org.axonframework.messaging.core.unitofwork.UnitOfWork;
 import org.axonframework.messaging.eventhandling.EventTestUtils;
 import org.axonframework.messaging.eventhandling.SimpleEventBus;
 import org.axonframework.messaging.eventhandling.processing.streaming.token.GlobalSequenceTrackingToken;
+import org.axonframework.messaging.eventhandling.processing.streaming.token.TrackingToken;
+import org.axonframework.messaging.eventhandling.EventMessage;
+import org.axonframework.messaging.core.MessageStream;
 import org.axonframework.messaging.eventstreaming.EventCriteria;
 import org.axonframework.messaging.eventstreaming.StreamingCondition;
 import org.axonframework.messaging.eventstreaming.Tag;
@@ -62,7 +65,7 @@ import static org.axonframework.common.FutureUtils.joinAndUnwrap;
 import static org.axonframework.common.util.AssertUtils.awaitSuccessfulCompletion;
 import static org.axonframework.messaging.core.unitofwork.UnitOfWorkTestUtils.aUnitOfWork;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 /**
  * Test class validating the {@link AppendObservingEventStorageEngine}.
@@ -469,20 +472,25 @@ class AppendObservingEventStorageEngineTest {
                     StreamingCondition.startingFrom(new GlobalSequenceTrackingToken(0));
             ProcessingContext context = new StubProcessingContext();
             Instant at = Instant.now();
+            MessageStream<EventMessage> sourced = MessageStream.empty().cast();
+            MessageStream<EventMessage> streamed = MessageStream.empty().cast();
+            CompletableFuture<TrackingToken> first = CompletableFuture.completedFuture(new GlobalSequenceTrackingToken(1));
+            CompletableFuture<TrackingToken> latest = CompletableFuture.completedFuture(new GlobalSequenceTrackingToken(
+                    2));
+            CompletableFuture<TrackingToken> atToken = CompletableFuture.completedFuture(new GlobalSequenceTrackingToken(
+                    3));
+            when(delegate.source(sourcingCondition, context)).thenReturn(sourced);
+            when(delegate.stream(streamingCondition)).thenReturn(streamed);
+            when(delegate.firstToken()).thenReturn(first);
+            when(delegate.latestToken()).thenReturn(latest);
+            when(delegate.tokenAt(at)).thenReturn(atToken);
 
-            // when
-            subject.source(sourcingCondition, context);
-            subject.stream(streamingCondition);
-            subject.firstToken();
-            subject.latestToken();
-            subject.tokenAt(at);
-
-            // then
-            verify(delegate).source(sourcingCondition, context);
-            verify(delegate).stream(streamingCondition);
-            verify(delegate).firstToken();
-            verify(delegate).latestToken();
-            verify(delegate).tokenAt(at);
+            // when / then
+            assertThat(subject.source(sourcingCondition, context)).isSameAs(sourced);
+            assertThat(subject.stream(streamingCondition)).isSameAs(streamed);
+            assertThat(subject.firstToken()).isSameAs(first);
+            assertThat(subject.latestToken()).isSameAs(latest);
+            assertThat(subject.tokenAt(at)).isSameAs(atToken);
         }
 
         @Test
