@@ -246,7 +246,7 @@ It reports each append at most once to an `AppendObserver`, with the `AppendCond
 * `Failed`, with the cause of any other failure. The events may still be stored, for example when the storage did not confirm the commit.
 * `RolledBack`, when the transaction is rolled back before any other outcome was reported.
 
-The decorator only observes: it never changes the result or failure of an append, and an exception thrown by the observer is logged at `WARN` level.
+The decorator only observes: an exception thrown by the observer is logged at `WARN` level and never changes the result or failure of an append, while an `Error` is not caught.
 The observer runs before the caller of the append continues, so keep it fast and non-blocking.
 Without an `AppendObserver` component the decorator reports to a `LoggingAppendObserver`, which logs every outcome at `DEBUG` level by event type, identifier and tags, never by payload or metadata.
 The message of a rejection and the stack trace of a failure are logged as the storage engine produced them, without sanitizing, so check what your engine puts in them before enabling this log.

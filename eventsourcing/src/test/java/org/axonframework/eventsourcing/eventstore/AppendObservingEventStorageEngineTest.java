@@ -105,14 +105,49 @@ class AppendObservingEventStorageEngineTest {
         }
 
         @Test
-        void reportsBeforeTheCallerOfTheAfterCommitStepContinues() {
+        void reportsTheEventsAsOfTheStartOfTheAppend() {
             // given
-            AppendTransaction<?> transaction = append(testSubject, AppendCondition.none(), taggedEvent(0));
-            Object commitResult = awaitResult(uncheckedCommit(transaction));
+            List<TaggedEventMessage<?>> events = new CopyOnWriteArrayList<>(List.of(taggedEvent(0)));
+            AppendTransaction<?> transaction = awaitResult(testSubject.appendEvents(AppendCondition.none(), null,
+                                                                                    events));
+            events.add(taggedEvent(1));
 
             // when
-            CompletableFuture<Integer> observationsSeenByCaller = uncheckedAfterCommit(transaction, commitResult)
+            commitAndAfterCommit(transaction);
+
+            // then
+            assertThat(observer.observations()).singleElement()
+                                               .satisfies(observation -> assertThat(observation.events())
+                                                       .hasSize(1));
+        }
+
+        @Test
+        void doesNotReportTheRollbackOfACommittedAppend() {
+            // given
+            AppendTransaction<?> transaction = append(testSubject, AppendCondition.none(), taggedEvent(0));
+            ConsistencyMarker marker = commitAndAfterCommit(transaction);
+
+            // when
+            transaction.rollback();
+
+            // then
+            assertThat(observer.outcomes()).containsExactly(new Outcome.Committed(marker));
+        }
+
+        @Test
+        void reportsBeforeTheCallerOfTheAfterCommitStepContinues() {
+            // given
+            CompletableFuture<ConsistencyMarker> delegateMarker = new CompletableFuture<>();
+            AppendTransaction<?> transaction = appendThroughStub(new StubAppendTransaction(
+                    () -> CompletableFuture.completedFuture("committed"),
+                    result -> delegateMarker,
+                    StubAppendTransaction.NO_OP
+            ));
+            CompletableFuture<Integer> observationsSeenByCaller = uncheckedAfterCommit(transaction, "committed")
                     .thenApply(marker -> observer.observations().size());
+
+            // when
+            delegateMarker.complete(ConsistencyMarker.ORIGIN);
 
             // then
             assertThat(joinAndUnwrap(observationsSeenByCaller)).isEqualTo(1);
@@ -175,6 +210,23 @@ class AppendObservingEventStorageEngineTest {
         }
 
         @Test
+        void recognizesARejectionWrappedInACompletionException() {
+            // given
+            AppendEventsTransactionRejectedException rejection =
+                    AppendEventsTransactionRejectedException.conflictingEventsDetected(ConsistencyMarker.ORIGIN);
+            CompletionException wrapped = new CompletionException(rejection);
+            AppendObservingEventStorageEngine subject = observing(() -> CompletableFuture.failedFuture(wrapped));
+
+            // when
+            CompletableFuture<AppendTransaction<?>> result =
+                    subject.appendEvents(CONFLICT_CHECKING_CONDITION, null, List.of(taggedEvent(0)));
+
+            // then
+            assertThat(failureOf(result)).isSameAs(rejection);
+            assertThat(observer.outcomes()).containsExactly(new Outcome.Rejected(rejection));
+        }
+
+        @Test
         void doesNotReportTheRollbackFollowingARejectedCommit() {
             // given
             AppendTransaction<?> transaction = append(testSubject, CONFLICT_CHECKING_CONDITION, taggedEvent(1));
@@ -197,6 +249,22 @@ class AppendObservingEventStorageEngineTest {
             // given
             IllegalStateException failure = new IllegalStateException("storage unavailable");
             AppendObservingEventStorageEngine subject = observing(() -> CompletableFuture.failedFuture(failure));
+
+            // when
+            CompletableFuture<AppendTransaction<?>> result =
+                    subject.appendEvents(AppendCondition.none(), null, List.of(taggedEvent(0)));
+
+            // then
+            assertThat(failureOf(result)).isSameAs(failure);
+            assertThat(observer.outcomes()).containsExactly(new Outcome.Failed(failure));
+        }
+
+        @Test
+        void reportsTheUnwrappedCauseWhenTheAppendFutureFailsWithACompletionException() {
+            // given
+            IllegalStateException failure = new IllegalStateException("storage unavailable");
+            CompletionException wrapped = new CompletionException(failure);
+            AppendObservingEventStorageEngine subject = observing(() -> CompletableFuture.failedFuture(wrapped));
 
             // when
             CompletableFuture<AppendTransaction<?>> result =
@@ -332,6 +400,7 @@ class AppendObservingEventStorageEngineTest {
 
             // then
             assertThat(failureOf(result)).isSameAs(rejection);
+            assertThat(engineLog.getEvents()).hasSize(1);
         }
 
         @Test
@@ -357,6 +426,24 @@ class AppendObservingEventStorageEngineTest {
                     .extracting(LogEvent::getThrown)
                     .singleElement()
                     .isInstanceOf(IllegalStateException.class);
+        }
+
+        @Test
+        void doesNotCatchAnErrorThrownByTheObserver() {
+            // given
+            AssertionError observerError = new AssertionError("observer error");
+            AppendObservingEventStorageEngine subject = new AppendObservingEventStorageEngine(inMemoryEngine,
+                                                                                              observation -> {
+                                                                                                  throw observerError;
+                                                                                              });
+            AppendTransaction<?> transaction = append(subject, AppendCondition.none(), taggedEvent(0));
+            Object commitResult = awaitResult(uncheckedCommit(transaction));
+
+            // when
+            CompletableFuture<ConsistencyMarker> afterCommit = uncheckedAfterCommit(transaction, commitResult);
+
+            // then
+            assertThat(failureOf(afterCommit)).isSameAs(observerError);
         }
 
         private static AppendObserver failingObserver() {

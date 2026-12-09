@@ -30,7 +30,8 @@ package org.axonframework.eventsourcing.eventstore;
  * The observer is invoked before the caller of the append stage it reports on continues, on whichever thread completes
  * or observes that stage, so do not rely on thread-local state. Implementations should therefore be fast and
  * non-blocking, and must be thread-safe, as concurrent appends are reported concurrently. An exception thrown by an
- * observer is logged and otherwise ignored: it never changes the outcome of the append.
+ * observer is logged and otherwise ignored: it never changes the outcome of the append. An {@link Error} is not
+ * caught.
  * <p>
  * Register an observer as a component, so that {@link AppendObservingEventStorageEngine#decoratorDefinition()} picks it
  * up:

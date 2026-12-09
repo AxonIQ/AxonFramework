@@ -160,7 +160,8 @@ public record AppendObservation(AppendCondition condition,
          * This includes a rollback after a successful {@link EventStorageEngine.AppendTransaction#commit() commit},
          * when another commit action of the {@link ProcessingContext} failed. Whether the events are stored then
          * depends on the {@link EventStorageEngine}: an engine that commits on its own, such as the in-memory one, has
-         * stored them, while an engine whose transaction is managed by the surrounding transaction manager has not.
+         * stored them, while an engine that writes within the surrounding transaction, such as the aggregate-based JPA
+         * engine, has not.
          */
         record RolledBack() implements Outcome {
 

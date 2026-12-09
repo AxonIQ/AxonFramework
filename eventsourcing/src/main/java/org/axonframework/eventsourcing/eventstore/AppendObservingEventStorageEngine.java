@@ -51,8 +51,9 @@ import java.util.function.Supplier;
  * outcome was reported.
  * <p>
  * The decorator only observes: it returns the results and failures of the wrapped engine, and an exception thrown by
- * the {@link AppendObserver} is logged at {@code WARN} level without affecting the append. The observer is invoked
- * before the stage the caller depends on completes. Read and token operations are delegated as is.
+ * the {@link AppendObserver} is logged at {@code WARN} level without affecting the append. An {@link Error} thrown by
+ * the observer is not caught. The observer is invoked before the stage the caller depends on completes. Read and token
+ * operations are delegated as is.
  * <p>
  * Install it through {@link #decoratorDefinition()}, as shown in the {@link AppendObserver} documentation. In a Spring
  * Boot application, declare the returned {@link DecoratorDefinition} as a bean, optionally next to an
@@ -185,7 +186,7 @@ public final class AppendObservingEventStorageEngine implements EventStorageEngi
             CompletableFuture<T> result;
             try {
                 result = Objects.requireNonNull(operation.get(), "The EventStorageEngine returned a null future.");
-            } catch (RuntimeException failure) {
+            } catch (Throwable failure) {
                 failed(failure);
                 throw failure;
             }
@@ -245,7 +246,7 @@ public final class AppendObservingEventStorageEngine implements EventStorageEngi
         public void rollback() {
             try {
                 delegate.rollback();
-            } catch (RuntimeException failure) {
+            } catch (Throwable failure) {
                 reporter.failed(failure);
                 throw failure;
             }
