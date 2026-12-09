@@ -63,10 +63,11 @@ class FluxMessageStream<M extends Message> extends AbstractMessageStream<M> {
             subscribeToSource();
         }
 
+        boolean isSealed = sealed.get();  // read before the buffer, as entries may be added until the stream is sealed
         FetchResult<Entry<M>> next = peeked.poll();
 
         if (next == null) {
-            return sealed.get() ? FetchResult.completed() : FetchResult.notReady();
+            return isSealed ? FetchResult.completed() : FetchResult.notReady();
         }
 
         if (next instanceof FetchResult.Value) {

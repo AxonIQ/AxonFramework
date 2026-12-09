@@ -19,6 +19,7 @@ package org.axonframework.messaging.core;
 import org.junit.jupiter.api.*;
 
 import java.util.List;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -219,6 +220,25 @@ class SingleValueMessageStreamTest extends MessageStreamTest<Message> {
         void ensureStreamCompletesAfterPeekCall() {
             assertThat(ms.peek()).isEmpty();
             assertThat(ms.isCompleted()).isTrue();
+        }
+    }
+
+    @Nested
+    class WhenSourceCancelled {
+
+        @Test
+        void shouldReportTheCancellationAsTheError() {
+            // given
+            CompletableFuture<MessageStream.Entry<Message>> source = new CompletableFuture<>();
+            MessageStream<Message> testSubject = new SingleValueMessageStream<>(source);
+
+            // when
+            source.cancel(false);
+
+            // then
+            assertThat(testSubject.hasNextAvailable()).isFalse();
+            assertThat(testSubject.isCompleted()).isTrue();
+            assertThat(testSubject.error()).containsInstanceOf(CancellationException.class);
         }
     }
 }

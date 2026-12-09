@@ -108,13 +108,14 @@ public class QueueMessageStream<M extends Message> extends AbstractMessageStream
 
     @Override
     protected FetchResult<Entry<M>> fetchNext() {
+        State current = state.get();  // read before the queue, as entries may be added until the stream is sealed
         Entry<M> next = queue.poll();
 
         if (next != null) {
             return FetchResult.of(next);
         }
 
-        return switch (state.get()) {
+        return switch (current) {
             case State(boolean sealed, Throwable error) when sealed && error == null -> FetchResult.completed();
             case State(boolean sealed, Throwable error) when sealed -> FetchResult.error(error);
             default -> FetchResult.notReady();

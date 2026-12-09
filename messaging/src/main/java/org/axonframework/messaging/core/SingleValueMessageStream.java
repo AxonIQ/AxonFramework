@@ -17,7 +17,9 @@
 package org.axonframework.messaging.core;
 
 import java.util.Objects;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -82,12 +84,31 @@ class SingleValueMessageStream<M extends Message> extends AbstractMessageStream<
         }
 
         if (source.isCompletedExceptionally()) {
-            return FetchResult.error(source.exceptionNow());
+            return FetchResult.error(failureOfSource());
         }
 
         Entry<M> current = source.resultNow();
 
         return read.compareAndSet(false, true) ? FetchResult.of(current) : FetchResult.completed();
+    }
+
+    /*
+     * Returns the failure of the exceptionally completed source: its exception when it failed, or the
+     * CancellationException it holds when it was cancelled, which exceptionNow() refuses to return.
+     */
+    private Throwable failureOfSource() {
+        if (source.state() != Future.State.CANCELLED) {
+            return source.exceptionNow();
+        }
+
+        try {
+            source.join();
+        }
+        catch (CancellationException e) {
+            return e;
+        }
+
+        return new CancellationException("The source of this stream was cancelled.");  // join() always throws here
     }
 
     @Override

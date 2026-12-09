@@ -23,9 +23,13 @@ import org.junit.jupiter.api.*;
 
 import java.util.List;
 import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.*;
@@ -223,6 +227,46 @@ class QueueMessageStreamTest extends MessageStreamTest<EventMessage> {
             assertFalse(testSubject.hasNextAvailable());
             assertTrue(testSubject.isCompleted());
             assertThat(testSubject.error()).contains(failure);
+        }
+    }
+
+    @Nested
+    class WhenAnEntryIsAddedAndTheStreamSealedWhileItIsRead {
+
+        @Test
+        void shouldDeliverTheEntryBeforeCompleting() {
+            // given - a queue that receives an entry and the seal right after a poll found it empty
+            AtomicReference<QueueMessageStream<EventMessage>> stream = new AtomicReference<>();
+            AtomicBoolean producerActed = new AtomicBoolean();
+            BlockingQueue<Entry<EventMessage>> queue = new LinkedBlockingQueue<>() {
+                @Override
+                public Entry<EventMessage> poll() {
+                    Entry<EventMessage> polled = super.poll();
+
+                    if (polled == null && producerActed.compareAndSet(false, true)) {
+                        stream.get().offer(createRandomMessage(), Context.empty());
+                        stream.get().seal();
+                    }
+
+                    return polled;
+                }
+            };
+            QueueMessageStream<EventMessage> testSubject = new QueueMessageStream<>(queue);
+            stream.set(testSubject);
+
+            // when
+            int received = 0;
+            for (int attempt = 0; attempt < 3; attempt++) {
+                while (testSubject.hasNextAvailable()) {
+                    testSubject.next();
+                    received++;
+                }
+            }
+
+            // then
+            assertThat(received).isEqualTo(1);
+            assertThat(testSubject.isCompleted()).isTrue();
+            assertThat(testSubject.error()).isEmpty();
         }
     }
 }
