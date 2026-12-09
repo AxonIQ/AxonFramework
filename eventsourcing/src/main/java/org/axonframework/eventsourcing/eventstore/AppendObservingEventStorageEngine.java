@@ -201,7 +201,9 @@ public final class AppendObservingEventStorageEngine implements EventStorageEngi
         private void failed(Throwable failure) {
             report(ExceptionUtils.findException(failure, AppendEventsTransactionRejectedException.class)
                                  .<Outcome>map(Outcome.Rejected::new)
-                                 .orElseGet(() -> new Outcome.Failed(FutureUtils.unwrap(failure))));
+                                 .orElseGet(() -> new Outcome.Failed(
+                                         Objects.requireNonNullElse(FutureUtils.unwrap(failure), failure)
+                                 )));
         }
 
         private void report(Outcome outcome) {

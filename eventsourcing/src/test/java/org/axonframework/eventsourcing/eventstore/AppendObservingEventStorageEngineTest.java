@@ -209,6 +209,21 @@ class AppendObservingEventStorageEngineTest {
         }
 
         @Test
+        void reportsACompletionExceptionWithoutCauseAsIs() {
+            // given
+            CompletionException failure = new CompletionException("storage unavailable", null);
+            AppendObservingEventStorageEngine subject = observing(() -> CompletableFuture.failedFuture(failure));
+
+            // when
+            CompletableFuture<AppendTransaction<?>> result =
+                    subject.appendEvents(AppendCondition.none(), null, List.of(taggedEvent(0)));
+
+            // then
+            assertThat(result).failsWithin(TIMEOUT);
+            assertThat(observer.outcomes()).containsExactly(new Outcome.Failed(failure));
+        }
+
+        @Test
         void reportsAndRethrowsWhenTheDelegateThrowsSynchronously() {
             // given
             IllegalStateException failure = new IllegalStateException("storage unavailable");
