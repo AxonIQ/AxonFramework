@@ -34,7 +34,8 @@ import java.util.stream.Collectors;
  * and {@link TaggedEventMessage#tags() tags} only: their payloads and metadata are never rendered, as they may contain
  * personal or otherwise sensitive data. Tag values and the {@link AppendCondition} are logged as is, so avoid tag
  * values that are sensitive themselves when enabling this log. A rejection is logged with its message, and a failed
- * append with the stack trace of its cause, both as the {@link EventStorageEngine} produced them.
+ * append with the stack trace of its cause, both as the {@link EventStorageEngine} produced them and without
+ * sanitizing.
  * <p>
  * Nothing is rendered unless {@code DEBUG} is enabled for the {@code LoggingAppendObserver} logger, so the observer
  * itself does no work when that level is off. It is the observer
