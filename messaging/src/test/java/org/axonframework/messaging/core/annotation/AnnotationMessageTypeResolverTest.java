@@ -441,6 +441,32 @@ class AnnotationMessageTypeResolverTest {
         }
 
         @Test
+        void namespaceNoneOnNamespaceAnnotationResolvesWithoutNamespace() {
+            Optional<MessageType> result = testSubject.resolve(MessageWithNamespaceNone.class);
+
+            assertThat(result).isPresent();
+            assertThat(result.get().qualifiedName().namespace()).isNull();
+            assertThat(result.get().qualifiedName().localName()).isEqualTo("event");
+        }
+
+        @Test
+        void namespaceNoneOnEventAnnotationResolvesWithoutNamespace() {
+            Optional<MessageType> result = testSubject.resolve(EventWithNamespaceNone.class);
+
+            assertThat(result).isPresent();
+            assertThat(result.get().qualifiedName().namespace()).isNull();
+            assertThat(result.get().qualifiedName().localName()).isEqualTo("event");
+        }
+
+        @Test
+        void directNamespaceAnnotationWinsOverNamespaceNoneOnEventAnnotation() {
+            Optional<MessageType> result = testSubject.resolve(MessageWithNamespaceAndEventNamespaceNone.class);
+
+            assertThat(result).isPresent();
+            assertThat(result.get().qualifiedName().namespace()).isEqualTo("billing");
+        }
+
+        @Test
         void nullNamespaceDefaultResolvesMessageTypeWithoutNamespaceForEmptyAnnotationValue() {
             AnnotationMessageTypeResolver noNamespaceDefault = resolverWithDefaults(type -> null, type -> "fallback");
 
@@ -491,6 +517,23 @@ class AnnotationMessageTypeResolverTest {
         @Namespace("")
         @Event(name = "event", namespace = "")
         private record MessageWithEmptyNamespace(String id) {
+
+        }
+
+        @Namespace(Namespace.NONE)
+        @Event(name = "event")
+        private record MessageWithNamespaceNone(String id) {
+
+        }
+
+        @Event(name = "event", namespace = Namespace.NONE)
+        private record EventWithNamespaceNone(String id) {
+
+        }
+
+        @Namespace("billing")
+        @Event(name = "event", namespace = Namespace.NONE)
+        private record MessageWithNamespaceAndEventNamespaceNone(String id) {
 
         }
 

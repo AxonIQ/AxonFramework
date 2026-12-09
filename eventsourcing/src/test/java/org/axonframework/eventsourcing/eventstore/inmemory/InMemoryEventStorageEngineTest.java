@@ -39,6 +39,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -139,6 +140,44 @@ class InMemoryEventStorageEngineTest extends StorageEngineTestSuite<InMemoryEven
 
             // and after the commit the head token covers the whole batch
             assertThat(joinAndUnwrap(testSubject.latestToken())).isEqualTo(new GlobalSequenceTrackingToken(BATCH_SIZE));
+        }
+    }
+
+    @Nested
+    class ClosedStreams {
+
+        @Test
+        void doNotReceiveNotificationsAfterClose() {
+            // given a sourcing stream and two streaming streams with separate counting callbacks on one engine
+            InMemoryEventStorageEngine testSubject = new InMemoryEventStorageEngine();
+            AtomicInteger sourcingNotifications = new AtomicInteger();
+            AtomicInteger closedStreamingNotifications = new AtomicInteger();
+            AtomicInteger openStreamingNotifications = new AtomicInteger();
+
+            MessageStream<EventMessage> sourcingStream =
+                    testSubject.source(SourcingCondition.conditionFor(CRITERIA), null);
+            MessageStream<EventMessage> closedStreamingStream = testSubject.stream(WHOLE_STORE);
+            MessageStream<EventMessage> openStreamingStream = testSubject.stream(WHOLE_STORE);
+
+            sourcingStream.setCallback(sourcingNotifications::incrementAndGet);
+            closedStreamingStream.setCallback(closedStreamingNotifications::incrementAndGet);
+            openStreamingStream.setCallback(openStreamingNotifications::incrementAndGet);
+
+            sourcingStream.close();
+            closedStreamingStream.close();
+
+            int sourcingBaseline = sourcingNotifications.get();
+            int closedStreamingBaseline = closedStreamingNotifications.get();
+            int openStreamingBaseline = openStreamingNotifications.get();
+
+            // when a matching event is committed
+            TaggedEventMessage<?> event = new GenericTaggedEventMessage<>(EventTestUtils.createEvent(0), TAGS);
+            commit(testSubject, List.of(event));
+
+            // then closed streams are not notified while the open stream is
+            assertThat(sourcingNotifications.get()).isEqualTo(sourcingBaseline);
+            assertThat(closedStreamingNotifications.get()).isEqualTo(closedStreamingBaseline);
+            assertThat(openStreamingNotifications.get()).isEqualTo(openStreamingBaseline + 1);
         }
     }
 

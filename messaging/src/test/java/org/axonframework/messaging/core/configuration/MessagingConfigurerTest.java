@@ -21,7 +21,9 @@ import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 import org.axonframework.common.FutureUtils;
 import org.axonframework.common.configuration.ApplicationConfigurerTestSuite;
+import org.axonframework.common.configuration.ComponentRegistry;
 import org.axonframework.common.configuration.Configuration;
+import org.axonframework.common.configuration.ConfigurationEnhancer;
 import org.axonframework.common.configuration.ModuleBuilder;
 import org.axonframework.common.infra.ComponentDescriptor;
 import org.axonframework.messaging.commandhandling.CommandBus;
@@ -53,6 +55,8 @@ import org.axonframework.messaging.eventhandling.EventSink;
 import org.axonframework.messaging.eventhandling.InterceptingEventBus;
 import org.axonframework.messaging.eventhandling.gateway.DefaultEventGateway;
 import org.axonframework.messaging.eventhandling.gateway.EventGateway;
+import org.axonframework.messaging.eventhandling.processing.streaming.token.store.TokenStore;
+import org.axonframework.messaging.eventhandling.processing.streaming.token.store.inmemory.InMemoryTokenStore;
 import org.axonframework.messaging.queryhandling.QueryBus;
 import org.axonframework.messaging.queryhandling.QueryBusTestUtils;
 import org.axonframework.messaging.queryhandling.QueryMessage;
@@ -440,6 +444,73 @@ class MessagingConfigurerTest extends ApplicationConfigurerTestSuite<MessagingCo
                            .getComponent(TestComponent.class);
 
         assertEquals(tc, result);
+    }
+
+    @Nested
+    class DefaultTokenStore {
+
+        @Test
+        void registersAnInMemoryTokenStoreWhenNoTokenStoreIsPresent() {
+            // given
+            MessagingConfigurer configurer = MessagingConfigurer.create();
+
+            // when
+            Configuration resultConfig = configurer.build();
+
+            // then
+            assertThat(resultConfig.getComponent(TokenStore.class)).isInstanceOf(InMemoryTokenStore.class);
+        }
+
+        @Test
+        void keepsATokenStoreRegisteredIfNotPresentByAnEnhancer() {
+            // given
+            TokenStore enhancerTokenStore = new InMemoryTokenStore() {
+            };
+            MessagingConfigurer configurer = MessagingConfigurer.create().componentRegistry(
+                    cr -> cr.registerEnhancer(new TokenStoreEnhancer(enhancerTokenStore))
+            );
+
+            // when
+            Configuration resultConfig = configurer.build();
+
+            // then
+            // the default must not be registered before the enhancers run, else the enhancer finds a TokenStore present
+            assertThat(resultConfig.getComponent(TokenStore.class)).isSameAs(enhancerTokenStore);
+        }
+
+        @Test
+        void keepsAnInMemoryTokenStoreTheUserRegisteredOverAnEnhancerDefault() {
+            // given
+            TokenStore userTokenStore = new InMemoryTokenStore();
+            MessagingConfigurer configurer = MessagingConfigurer.create().componentRegistry(
+                    cr -> cr.registerComponent(TokenStore.class, c -> userTokenStore)
+                            .registerEnhancer(new TokenStoreEnhancer(new InMemoryTokenStore() {
+                            }))
+            );
+
+            // when
+            Configuration resultConfig = configurer.build();
+
+            // then
+            assertThat(resultConfig.getComponent(TokenStore.class)).isSameAs(userTokenStore);
+        }
+
+        /**
+         * Registers the given {@link TokenStore} if none is present, at the order a persistent token store module
+         * such as the MongoDB one uses.
+         */
+        private record TokenStoreEnhancer(TokenStore tokenStore) implements ConfigurationEnhancer {
+
+            @Override
+            public void enhance(ComponentRegistry registry) {
+                registry.registerIfNotPresent(TokenStore.class, c -> tokenStore);
+            }
+
+            @Override
+            public int order() {
+                return Integer.MIN_VALUE + 30;
+            }
+        }
     }
 
     @Nested
