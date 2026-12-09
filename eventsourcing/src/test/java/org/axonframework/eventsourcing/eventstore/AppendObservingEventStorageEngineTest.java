@@ -30,7 +30,6 @@ import org.axonframework.messaging.core.unitofwork.ProcessingContext;
 import org.axonframework.messaging.core.unitofwork.ProcessingLifecycle;
 import org.axonframework.messaging.core.unitofwork.StubProcessingContext;
 import org.axonframework.messaging.core.unitofwork.UnitOfWork;
-import org.axonframework.messaging.eventhandling.EventMessage;
 import org.axonframework.messaging.eventhandling.EventTestUtils;
 import org.axonframework.messaging.eventhandling.SimpleEventBus;
 import org.axonframework.messaging.eventhandling.processing.streaming.token.GlobalSequenceTrackingToken;
@@ -536,11 +535,10 @@ class AppendObservingEventStorageEngineTest {
         return awaitResult(engine.appendEvents(condition, null, List.of(event)));
     }
 
-    private EventMessage appendConflictingEvent() {
-        EventMessage event = EventTestUtils.createEvent(0);
+    private void appendConflictingEvent() {
         commitAndAfterCommit(append(inMemoryEngine, AppendCondition.none(),
-                                    new GenericTaggedEventMessage<>(event, Set.of(CONFLICTING_TAG))));
-        return event;
+                                    new GenericTaggedEventMessage<>(EventTestUtils.createEvent(0),
+                                                                    Set.of(CONFLICTING_TAG))));
     }
 
     private static TaggedEventMessage<?> taggedEvent(int sequence) {

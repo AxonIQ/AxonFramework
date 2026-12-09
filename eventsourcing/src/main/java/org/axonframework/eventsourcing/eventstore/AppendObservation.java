@@ -135,16 +135,18 @@ public record AppendObservation(AppendCondition condition,
          * A failed append may still have stored its events, for example when the failure happened after the commit, or
          * when the storage did not confirm the commit.
          *
-         * @param cause the failure, with any {@link java.util.concurrent.CompletionException} or
-         *              {@link java.util.concurrent.ExecutionException} wrapper removed
+         * @param cause the failure, with an outer {@link java.util.concurrent.CompletionException} or
+         *              {@link java.util.concurrent.ExecutionException} wrapper removed as
+         *              {@link org.axonframework.common.FutureUtils#unwrap(Throwable)} does
          */
         record Failed(Throwable cause) implements Outcome {
 
             /**
              * Compact constructor validating that the {@code cause} is not {@code null}.
              *
-             * @param cause the failure, with any {@link java.util.concurrent.CompletionException} or
-             *              {@link java.util.concurrent.ExecutionException} wrapper removed
+             * @param cause the failure, with an outer {@link java.util.concurrent.CompletionException} or
+             *              {@link java.util.concurrent.ExecutionException} wrapper removed as
+             *              {@link org.axonframework.common.FutureUtils#unwrap(Throwable)} does
              */
             public Failed {
                 Objects.requireNonNull(cause, "The cause parameter cannot be null.");
