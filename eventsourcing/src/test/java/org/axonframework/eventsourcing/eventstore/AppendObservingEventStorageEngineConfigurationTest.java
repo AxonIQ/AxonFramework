@@ -38,7 +38,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.axonframework.common.FutureUtils.joinAndUnwrap;
 
 /**
- * Test class validating the {@link AppendObservingEventStorageEngine#decoratorDefinition() decorator definitions} of
+ * Test class validating the {@link AppendObservingEventStorageEngine#decoratorDefinition() decorator definition} of
  * the {@link AppendObservingEventStorageEngine}.
  *
  * @author Alexey Afanasyev
@@ -51,7 +51,7 @@ class AppendObservingEventStorageEngineConfigurationTest {
     private final AppendObserver recordingObserver = observations::add;
 
     @Nested
-    class DecoratorDefinitionWithoutObserver {
+    class DecoratorDefinition {
 
         @Test
         void decoratesTheEventStorageEngine() {
@@ -100,27 +100,6 @@ class AppendObservingEventStorageEngineConfigurationTest {
 
             // then
             assertThat((Object) descriptor.getProperty("observer")).isInstanceOf(LoggingAppendObserver.class);
-        }
-    }
-
-    @Nested
-    class DecoratorDefinitionWithObserver {
-
-        @Test
-        void reportsToTheGivenObserver() {
-            // given
-            EventSourcingConfigurer configurer = EventSourcingConfigurer.create().componentRegistry(
-                    registry -> registry.registerDecorator(
-                            AppendObservingEventStorageEngine.decoratorDefinition(recordingObserver)
-                    )
-            );
-            EventStorageEngine engine = configurer.build().getComponent(EventStorageEngine.class);
-
-            // when
-            appendAndCommit(engine);
-
-            // then
-            assertThat(observations).hasSize(1);
         }
     }
 

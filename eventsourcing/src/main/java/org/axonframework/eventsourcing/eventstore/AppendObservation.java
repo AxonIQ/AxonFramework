@@ -155,8 +155,10 @@ public record AppendObservation(AppendCondition condition,
          * The append was rolled back before any other outcome was reported, typically because the surrounding
          * {@link ProcessingContext} failed after the events were handed to the {@link EventStorageEngine}.
          * <p>
-         * A rollback that follows a successful commit is not reported as rolled back, since the events are stored by
-         * then.
+         * This includes a rollback after a successful {@link AppendTransaction#commit() commit}, when another commit
+         * action of the {@link ProcessingContext} failed. Whether the events are stored then depends on the
+         * {@link EventStorageEngine}: an engine that commits on its own, such as the in-memory one, has stored them,
+         * while an engine whose transaction is managed by the surrounding transaction manager has not.
          */
         record RolledBack() implements Outcome {
 

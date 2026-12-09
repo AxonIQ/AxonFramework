@@ -26,15 +26,12 @@ package org.axonframework.eventsourcing.eventstore;
  * {@link AppendObservation.Outcome.Failed failed} for any other reason, or
  * {@link AppendObservation.Outcome.RolledBack rolled back}. This makes it a single place to log, count, or otherwise
  * react to append outcomes, including the optimistic-concurrency rejections that are otherwise only visible as an
- * exception at whichever layer happens to catch it. An append that is rolled back after a successful commit, because
- * another commit action of its {@link org.axonframework.messaging.core.unitofwork.ProcessingContext} failed, is not
- * reported.
+ * exception at whichever layer happens to catch it.
  * <p>
  * The observer is invoked on the thread that completes the append stage it reports on, before the caller of that stage
  * continues. Implementations should therefore be fast and non-blocking, and must be thread-safe, as concurrent appends
  * are reported concurrently. An exception thrown by an observer is logged and otherwise ignored: it never changes the
- * outcome of the append. An {@link Error} does not change the outcome either; see
- * {@link AppendObservingEventStorageEngine} for how it reaches the caller.
+ * outcome of the append.
  * <p>
  * Register an observer as a component, so that {@link AppendObservingEventStorageEngine#decoratorDefinition()} picks
  * it up:

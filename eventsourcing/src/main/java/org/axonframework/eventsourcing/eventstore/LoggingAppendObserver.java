@@ -52,16 +52,9 @@ import java.util.stream.Collectors;
  * @see AppendObservingEventStorageEngine
  * @since 5.5.0
  */
-public class LoggingAppendObserver implements AppendObserver {
+public final class LoggingAppendObserver implements AppendObserver {
 
     private static final Logger logger = LoggerFactory.getLogger(LoggingAppendObserver.class);
-
-    /**
-     * Constructs a {@code LoggingAppendObserver} logging to the {@code LoggingAppendObserver} logger.
-     */
-    public LoggingAppendObserver() {
-        // No configuration needed; the logger is shared by all instances.
-    }
 
     /**
      * Logs the given {@code observation} at {@code DEBUG} level, if that level is enabled.

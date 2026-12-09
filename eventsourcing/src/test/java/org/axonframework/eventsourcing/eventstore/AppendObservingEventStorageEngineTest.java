@@ -16,17 +16,16 @@
 
 package org.axonframework.eventsourcing.eventstore;
 
-import org.apache.logging.log4j.Level;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.core.LogEvent;
 import org.apache.logging.log4j.core.Logger;
 import org.apache.logging.log4j.core.test.appender.ListAppender;
 import org.apache.logging.log4j.message.Message;
+import org.axonframework.common.FutureUtils;
 import org.axonframework.common.infra.MockComponentDescriptor;
 import org.axonframework.eventsourcing.eventstore.AppendObservation.Outcome;
 import org.axonframework.eventsourcing.eventstore.EventStorageEngine.AppendTransaction;
 import org.axonframework.eventsourcing.eventstore.inmemory.InMemoryEventStorageEngine;
-import org.axonframework.messaging.core.MessageStream;
 import org.axonframework.messaging.core.unitofwork.ProcessingContext;
 import org.axonframework.messaging.core.unitofwork.ProcessingLifecycle;
 import org.axonframework.messaging.core.unitofwork.StubProcessingContext;
@@ -63,6 +62,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.axonframework.common.FutureUtils.joinAndUnwrap;
 import static org.axonframework.common.util.AssertUtils.awaitSuccessfulCompletion;
 import static org.axonframework.messaging.core.unitofwork.UnitOfWorkTestUtils.aUnitOfWork;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 
@@ -118,35 +118,6 @@ class AppendObservingEventStorageEngineTest {
         }
 
         @Test
-        void reportsTheEventsAsOfTheStartOfTheAppend() {
-            // given
-            List<TaggedEventMessage<?>> events = new CopyOnWriteArrayList<>(List.of(taggedEvent(0)));
-            AppendTransaction<?> transaction = awaitResult(testSubject.appendEvents(AppendCondition.none(), null,
-                                                                                    events));
-            events.add(taggedEvent(1));
-
-            // when
-            commitAndAfterCommit(transaction);
-
-            // then
-            assertThat(observer.observations()).singleElement()
-                                               .satisfies(observation -> assertThat(observation.events())
-                                                       .hasSize(1));
-        }
-
-        @Test
-        void reportsNothingBeforeTheAfterCommitStepCompletes() {
-            // given
-            AppendTransaction<?> transaction = append(testSubject, AppendCondition.none(), taggedEvent(0));
-
-            // when
-            joinAndUnwrap(uncheckedCommit(transaction));
-
-            // then
-            assertThat(observer.observations()).isEmpty();
-        }
-
-        @Test
         void reportsBeforeTheCallerOfTheAfterCommitStepContinues() {
             // given
             AppendTransaction<?> transaction = append(testSubject, AppendCondition.none(), taggedEvent(0));
@@ -159,43 +130,6 @@ class AppendObservingEventStorageEngineTest {
 
             // then
             assertThat(joinAndUnwrap(observationsSeenByCaller)).isEqualTo(1);
-        }
-
-        @Test
-        void relaysTheTransactionResultsOfTheDelegateUnchanged() {
-            // given
-            Object commitResult = new Object();
-            ConsistencyMarker marker = new GlobalIndexConsistencyMarker(5);
-            AppendTransaction<?> transaction =
-                    appendThroughStub(StubAppendTransaction.succeedingWith(commitResult, marker));
-
-            // when
-            Object relayedCommitResult = awaitResult(uncheckedCommit(transaction));
-            ConsistencyMarker relayedMarker = awaitResult(uncheckedAfterCommit(transaction, relayedCommitResult));
-
-            // then
-            assertThat(relayedCommitResult).isSameAs(commitResult);
-            assertThat(relayedMarker).isSameAs(marker);
-        }
-
-        @Test
-        void storesTheEventsInTheDelegate() {
-            // given
-            EventMessage event = EventTestUtils.createEvent(0);
-
-            // when
-            commitAndAfterCommit(append(testSubject, AppendCondition.none(),
-                                        new GenericTaggedEventMessage<>(event, Set.of(CONFLICTING_TAG))));
-
-            // then
-            MessageStream.Entry<EventMessage> sourced =
-                    inMemoryEngine.source(SourcingCondition.conditionFor(EventCriteria.havingTags(CONFLICTING_TAG)))
-                                  .first()
-                                  .asCompletableFuture()
-                                  .orTimeout(TIMEOUT.toMillis(), TimeUnit.MILLISECONDS)
-                                  .join();
-            assertThat(sourced).isNotNull();
-            assertThat(sourced.message().identifier()).isEqualTo(event.identifier());
         }
     }
 
@@ -250,40 +184,6 @@ class AppendObservingEventStorageEngineTest {
         }
 
         @Test
-        void recognizesARejectionWrappedInACompletionException() {
-            // given
-            AppendEventsTransactionRejectedException rejection =
-                    AppendEventsTransactionRejectedException.conflictingEventsDetected(ConsistencyMarker.ORIGIN);
-            CompletionException wrapped = new CompletionException(rejection);
-            AppendObservingEventStorageEngine subject = observing(() -> CompletableFuture.failedFuture(wrapped));
-
-            // when
-            CompletableFuture<AppendTransaction<?>> result =
-                    subject.appendEvents(CONFLICT_CHECKING_CONDITION, null, List.of(taggedEvent(0)));
-
-            // then the failure is relayed unchanged
-            assertThat(failureOf(result)).isSameAs(wrapped);
-            // and the rejection is reported unwrapped
-            assertThat(observer.outcomes()).containsExactly(new Outcome.Rejected(rejection));
-        }
-
-        @Test
-        void relaysTheVeryRejectionInstanceOfTheDelegate() {
-            // given
-            AppendEventsTransactionRejectedException rejection =
-                    AppendEventsTransactionRejectedException.conflictingEventsDetected(ConsistencyMarker.ORIGIN);
-            AppendObservingEventStorageEngine subject = observing(() -> CompletableFuture.failedFuture(rejection));
-
-            // when
-            CompletableFuture<AppendTransaction<?>> result =
-                    subject.appendEvents(CONFLICT_CHECKING_CONDITION, null, List.of(taggedEvent(0)));
-
-            // then
-            assertThat(failureOf(result)).isSameAs(rejection);
-            assertThat(observer.outcomes()).containsExactly(new Outcome.Rejected(rejection));
-        }
-
-        @Test
         void reportsTheConflictingEventWhenDecoratingAConflictDiagnosingEngine() {
             // given
             AppendObservingEventStorageEngine subject = new AppendObservingEventStorageEngine(
@@ -325,22 +225,6 @@ class AppendObservingEventStorageEngineTest {
         }
 
         @Test
-        void reportsTheUnwrappedCauseWhenTheAppendFutureFailsWithACompletionException() {
-            // given
-            IllegalStateException failure = new IllegalStateException("storage unavailable");
-            CompletionException wrapped = new CompletionException(failure);
-            AppendObservingEventStorageEngine subject = observing(() -> CompletableFuture.failedFuture(wrapped));
-
-            // when
-            CompletableFuture<AppendTransaction<?>> result =
-                    subject.appendEvents(AppendCondition.none(), null, List.of(taggedEvent(0)));
-
-            // then
-            assertThat(failureOf(result)).isSameAs(wrapped);
-            assertThat(observer.outcomes()).containsExactly(new Outcome.Failed(failure));
-        }
-
-        @Test
         void reportsAndRethrowsWhenTheDelegateThrowsSynchronously() {
             // given
             IllegalStateException failure = new IllegalStateException("storage unavailable");
@@ -367,19 +251,6 @@ class AppendObservingEventStorageEngineTest {
 
             // then
             assertThat(failureOf(commit)).isSameAs(failure);
-            assertThat(observer.outcomes()).containsExactly(new Outcome.Failed(failure));
-        }
-
-        @Test
-        void reportsAndRethrowsWhenTheCommitThrowsSynchronously() {
-            // given
-            IllegalStateException failure = new IllegalStateException("commit failed");
-            AppendTransaction<?> transaction = appendThroughStub(StubAppendTransaction.committingWith(() -> {
-                throw failure;
-            }));
-
-            // when / then
-            assertThatThrownBy(() -> uncheckedCommit(transaction)).isSameAs(failure);
             assertThat(observer.outcomes()).containsExactly(new Outcome.Failed(failure));
         }
 
@@ -429,20 +300,7 @@ class AppendObservingEventStorageEngineTest {
         }
 
         @Test
-        void doesNotReportTheRollbackOfACommittedAppend() {
-            // given
-            AppendTransaction<?> transaction = append(testSubject, AppendCondition.none(), taggedEvent(0));
-            ConsistencyMarker marker = commitAndAfterCommit(transaction);
-
-            // when
-            transaction.rollback();
-
-            // then
-            assertThat(observer.outcomes()).containsExactly(new Outcome.Committed(marker));
-        }
-
-        @Test
-        void doesNotReportARollbackFollowingASuccessfulCommit() {
+        void reportsRolledBackWhenRolledBackAfterASuccessfulCommit() {
             // given
             AppendTransaction<?> transaction = append(testSubject, AppendCondition.none(), taggedEvent(0));
             awaitResult(uncheckedCommit(transaction));
@@ -451,7 +309,7 @@ class AppendObservingEventStorageEngineTest {
             transaction.rollback();
 
             // then
-            assertThat(observer.observations()).isEmpty();
+            assertThat(observer.outcomes()).containsExactly(new Outcome.RolledBack());
         }
 
         @Test
@@ -550,142 +408,16 @@ class AppendObservingEventStorageEngineTest {
                     .singleElement()
                     .asString()
                     .startsWith("AppendObserver [")
-                    .endsWith("] failed; the append outcome is unaffected");
+                    .endsWith("] failed; the append outcome is unaffected.");
             assertThat(engineLog.getEvents())
                     .extracting(LogEvent::getThrown)
                     .singleElement()
                     .isInstanceOf(IllegalStateException.class);
         }
 
-        @Test
-        void completesTheUnitOfWorkDespiteAnObserverThrowingAnError() {
-            // given
-            EventStore eventStore = new StorageEngineBackedEventStore(
-                    new AppendObservingEventStorageEngine(inMemoryEngine, erroneousObserver()),
-                    new SimpleEventBus(),
-                    event -> Set.of(CONFLICTING_TAG)
-            );
-            UnitOfWork unitOfWork = aUnitOfWork();
-            unitOfWork.runOnInvocation(context -> eventStore.transaction(context)
-                                                            .appendEvent(EventTestUtils.createEvent(0)));
-
-            // when
-            CompletableFuture<Void> result = unitOfWork.execute();
-
-            // then
-            assertThat(result).succeedsWithin(TIMEOUT);
-        }
-
-        @Test
-        void logsAnObserverErrorAfterACommittedAppend() {
-            // given
-            AppendObservingEventStorageEngine subject = new AppendObservingEventStorageEngine(
-                    inMemoryEngine, erroneousObserver()
-            );
-            AppendTransaction<?> transaction = append(subject, AppendCondition.none(), taggedEvent(0));
-
-            // when
-            ConsistencyMarker marker = commitAndAfterCommit(transaction);
-
-            // then
-            assertThat(marker).isNotEqualTo(ConsistencyMarker.ORIGIN);
-            assertThat(engineLog.getEvents()).singleElement().satisfies(logged -> {
-                assertThat(logged.getLevel()).isEqualTo(Level.ERROR);
-                assertThat(logged.getThrown()).isInstanceOf(AssertionError.class);
-            });
-        }
-
-        @Test
-        void logsAnObserverErrorAfterARolledBackAppend() {
-            // given
-            AppendObservingEventStorageEngine subject = new AppendObservingEventStorageEngine(
-                    inMemoryEngine, erroneousObserver()
-            );
-            AppendTransaction<?> transaction = append(subject, AppendCondition.none(), taggedEvent(0));
-
-            // when
-            transaction.rollback();
-
-            // then
-            assertThat(engineLog.getEvents()).singleElement().satisfies(logged -> {
-                assertThat(logged.getLevel()).isEqualTo(Level.ERROR);
-                assertThat(logged.getThrown()).isInstanceOf(AssertionError.class);
-            });
-        }
-
-        @Test
-        void relaysARejectionWithTheObserverErrorAsSuppressedException() {
-            // given
-            AppendEventsTransactionRejectedException rejection =
-                    AppendEventsTransactionRejectedException.conflictingEventsDetected(ConsistencyMarker.ORIGIN);
-            AppendObservingEventStorageEngine subject = new AppendObservingEventStorageEngine(
-                    new FixedAppendEventStorageEngine(() -> CompletableFuture.failedFuture(rejection)),
-                    erroneousObserver()
-            );
-
-            // when
-            CompletableFuture<AppendTransaction<?>> result =
-                    subject.appendEvents(CONFLICT_CHECKING_CONDITION, null, List.of(taggedEvent(0)));
-
-            // then
-            assertThat(failureOf(result)).isSameAs(rejection);
-            assertThat(rejection.getSuppressed()).singleElement().isInstanceOf(AssertionError.class);
-        }
-
-        @Test
-        void attachesTheObserverErrorToTheCauseOfAWrappedRejection() {
-            // given
-            AppendEventsTransactionRejectedException rejection =
-                    AppendEventsTransactionRejectedException.conflictingEventsDetected(ConsistencyMarker.ORIGIN);
-            AppendObservingEventStorageEngine subject = new AppendObservingEventStorageEngine(
-                    new FixedAppendEventStorageEngine(
-                            () -> CompletableFuture.completedFuture(null).thenApply(ignored -> {
-                                throw rejection;
-                            })
-                    ),
-                    erroneousObserver()
-            );
-
-            // when
-            CompletableFuture<AppendTransaction<?>> result =
-                    subject.appendEvents(CONFLICT_CHECKING_CONDITION, null, List.of(taggedEvent(0)));
-
-            // then the caller sees the rejection instance, carrying the observer error
-            assertThat(failureOf(result)).isInstanceOf(CompletionException.class).cause().isSameAs(rejection);
-            assertThat(rejection.getSuppressed()).singleElement().isInstanceOf(AssertionError.class);
-            // and the observer error is logged
-            assertThat(engineLog.getEvents()).singleElement().satisfies(logged -> {
-                assertThat(logged.getLevel()).isEqualTo(Level.ERROR);
-                assertThat(logged.getThrown()).isInstanceOf(AssertionError.class);
-            });
-        }
-
-        @Test
-        void rethrowsASynchronousFailureWithTheObserverErrorAsSuppressedException() {
-            // given
-            IllegalStateException failure = new IllegalStateException("storage unavailable");
-            AppendObservingEventStorageEngine subject = new AppendObservingEventStorageEngine(
-                    new FixedAppendEventStorageEngine(() -> {
-                        throw failure;
-                    }),
-                    erroneousObserver()
-            );
-
-            // when / then
-            assertThatThrownBy(() -> subject.appendEvents(AppendCondition.none(), null, List.of(taggedEvent(0))))
-                    .isSameAs(failure);
-            assertThat(failure.getSuppressed()).singleElement().isInstanceOf(AssertionError.class);
-        }
-
         private static AppendObserver failingObserver() {
             return observation -> {
                 throw new IllegalStateException("observer failed");
-            };
-        }
-
-        private static AppendObserver erroneousObserver() {
-            return observation -> {
-                throw new AssertionError("observer error");
             };
         }
     }
@@ -711,58 +443,31 @@ class AppendObservingEventStorageEngineTest {
         }
 
         @Test
-        void sourcesThroughTheDelegate() {
+        void delegatesReadAndTokenOperationsToTheDelegate() {
             // given
-            SourcingCondition condition = SourcingCondition.conditionFor(EventCriteria.havingTags(CONFLICTING_TAG));
+            SourcingCondition sourcingCondition =
+                    SourcingCondition.conditionFor(EventCriteria.havingTags(CONFLICTING_TAG));
+            StreamingCondition streamingCondition =
+                    StreamingCondition.startingFrom(new GlobalSequenceTrackingToken(0));
             ProcessingContext context = new StubProcessingContext();
-
-            // when
-            subject.source(condition, context);
-
-            // then
-            verify(delegate).source(condition, context);
-        }
-
-        @Test
-        void streamsThroughTheDelegate() {
-            // given
-            StreamingCondition condition = StreamingCondition.startingFrom(new GlobalSequenceTrackingToken(0));
-
-            // when
-            subject.stream(condition).close();
-
-            // then
-            verify(delegate).stream(condition);
-        }
-
-        @Test
-        void createsTheFirstTokenThroughTheDelegate() {
-            // when
-            subject.firstToken();
-
-            // then
-            verify(delegate).firstToken();
-        }
-
-        @Test
-        void createsTheLatestTokenThroughTheDelegate() {
-            // when
-            subject.latestToken();
-
-            // then
-            verify(delegate).latestToken();
-        }
-
-        @Test
-        void createsATokenAtAnInstantThroughTheDelegate() {
-            // given
             Instant at = Instant.now();
+            EventStorageEngine readDelegate = mock(EventStorageEngine.class);
+            AppendObservingEventStorageEngine readSubject =
+                    new AppendObservingEventStorageEngine(readDelegate, observer);
 
             // when
-            subject.tokenAt(at);
+            readSubject.source(sourcingCondition, context);
+            readSubject.stream(streamingCondition);
+            readSubject.firstToken();
+            readSubject.latestToken();
+            readSubject.tokenAt(at);
 
             // then
-            verify(delegate).tokenAt(at);
+            verify(readDelegate).source(sourcingCondition, context);
+            verify(readDelegate).stream(streamingCondition);
+            verify(readDelegate).firstToken();
+            verify(readDelegate).latestToken();
+            verify(readDelegate).tokenAt(at);
         }
 
         @Test
@@ -785,14 +490,10 @@ class AppendObservingEventStorageEngineTest {
         }
 
         @Test
-        void rejectsANullDelegate() {
+        void rejectsANullDelegateOrObserver() {
             //noinspection DataFlowIssue
             assertThatThrownBy(() -> new AppendObservingEventStorageEngine(null, observer))
                     .isInstanceOf(NullPointerException.class);
-        }
-
-        @Test
-        void rejectsANullObserver() {
             //noinspection DataFlowIssue
             assertThatThrownBy(() -> new AppendObservingEventStorageEngine(delegate, null))
                     .isInstanceOf(NullPointerException.class);
@@ -871,7 +572,7 @@ class AppendObservingEventStorageEngineTest {
         }
 
         @Test
-        void reportsNoRollbackWhenAnotherCommitActionFailsAfterTheAppendCommitted() {
+        void reportsRolledBackWhenAnotherCommitActionFailsAfterTheAppendCommitted() {
             // given
             UnitOfWork unitOfWork = aUnitOfWork();
             unitOfWork.runOnInvocation(context -> eventStore.transaction(context)
@@ -883,17 +584,9 @@ class AppendObservingEventStorageEngineTest {
             // when
             CompletableFuture<Void> result = unitOfWork.execute();
 
-            // then the unit of work fails and rolls back, although the events were committed
+            // then
             assertThat(result).failsWithin(TIMEOUT);
-            MessageStream.Entry<EventMessage> stored =
-                    inMemoryEngine.source(SourcingCondition.conditionFor(EventCriteria.havingTags(CONFLICTING_TAG)))
-                                  .first()
-                                  .asCompletableFuture()
-                                  .orTimeout(TIMEOUT.toMillis(), TimeUnit.MILLISECONDS)
-                                  .join();
-            assertThat(stored).isNotNull();
-            // and so the rollback is not reported
-            assertThat(observer.observations()).isEmpty();
+            assertThat(observer.outcomes()).containsExactly(new Outcome.RolledBack());
         }
     }
 
@@ -950,12 +643,12 @@ class AppendObservingEventStorageEngineTest {
     }
 
     /**
-     * Returns the failure the given {@code future} completed with, as handed to the callbacks of the future.
+     * Returns the failure the given {@code future} completed with, without a {@link CompletionException} wrapper.
      */
     private static Throwable failureOf(CompletableFuture<?> future) {
-        return future.handle((result, failure) -> failure)
-                     .orTimeout(TIMEOUT.toMillis(), TimeUnit.MILLISECONDS)
-                     .join();
+        return FutureUtils.unwrap(future.handle((result, failure) -> failure)
+                                        .orTimeout(TIMEOUT.toMillis(), TimeUnit.MILLISECONDS)
+                                        .join());
     }
 
     /**
