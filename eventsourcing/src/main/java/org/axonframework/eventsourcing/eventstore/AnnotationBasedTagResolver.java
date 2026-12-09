@@ -182,12 +182,23 @@ public class AnnotationBasedTagResolver implements TagResolver {
     /**
      * Returns the declaration to read a group of declarations with the same target through. Invoking any of them runs
      * the same method, so one that can be read without making it accessible is preferred, such as the public interface
-     * method that a class of a package that is not opened implements.
+     * method that a class of a package that is neither exported nor opened implements.
      */
     private static Member preferredReadMember(Member current, Member candidate) {
-        return !ReflectionUtils.isNonFinalPublicMember(current) && ReflectionUtils.isNonFinalPublicMember(candidate)
+        return !isReadableWithoutSetAccessible(current) && isReadableWithoutSetAccessible(candidate)
                 ? candidate
                 : current;
+    }
+
+    /**
+     * Returns whether the given member is a public, non-final member of a public class in a package exported to the
+     * module of {@link ReflectionUtils}, which performs the read.
+     */
+    private static boolean isReadableWithoutSetAccessible(Member member) {
+        var declaringClass = member.getDeclaringClass();
+        var readingModule = ReflectionUtils.class.getModule();
+        return ReflectionUtils.isNonFinalPublicMember(member)
+                && declaringClass.getModule().isExported(declaringClass.getPackageName(), readingModule);
     }
 
     private Set<Tag> tagsFrom(TaggedMember taggedMember, Object payload) {
