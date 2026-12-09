@@ -38,8 +38,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.axonframework.common.FutureUtils.joinAndUnwrap;
 
 /**
- * Test class validating the {@link AppendObservingEventStorageEngine#decoratorDefinition() decorator definition} of
- * the {@link AppendObservingEventStorageEngine}.
+ * Test class validating the {@link AppendObservingEventStorageEngine#decoratorDefinition() decorator definition} of the
+ * {@link AppendObservingEventStorageEngine}.
  *
  * @author Alexey Afanasyev
  */
@@ -153,7 +153,7 @@ class AppendObservingEventStorageEngineConfigurationTest {
 
     @SuppressWarnings("unchecked")
     private static CompletableFuture<ConsistencyMarker> uncheckedAfterCommit(AppendTransaction<?> transaction,
-                                                                              Object commitResult) {
+                                                                             Object commitResult) {
         return ((AppendTransaction<Object>) transaction).afterCommit(commitResult);
     }
 }

@@ -73,8 +73,8 @@ public final class AppendObservingEventStorageEngine implements EventStorageEngi
 
     /**
      * The order in which the {@link #decoratorDefinition() decorator definition} decorates an
-     * {@link EventStorageEngine}: outside the decorator adding snapshot support and inside the tracing decorators, so
-     * a traced append also covers the time spent in the {@link AppendObserver}.
+     * {@link EventStorageEngine}: outside the decorator adding snapshot support and inside the tracing decorators, so a
+     * traced append also covers the time spent in the {@link AppendObserver}.
      */
     public static final int DECORATION_ORDER = 100;
 
@@ -99,8 +99,8 @@ public final class AppendObservingEventStorageEngine implements EventStorageEngi
      * Returns a {@link DecoratorDefinition} decorating every {@link EventStorageEngine} component with an
      * {@code AppendObservingEventStorageEngine} at {@link #DECORATION_ORDER}.
      * <p>
-     * Append outcomes are reported to the {@link AppendObserver} component of the configuration, if one is
-     * registered, and to a {@link LoggingAppendObserver} otherwise.
+     * Append outcomes are reported to the {@link AppendObserver} component of the configuration, if one is registered,
+     * and to a {@link LoggingAppendObserver} otherwise.
      *
      * @return a {@link DecoratorDefinition} observing the appends of every {@link EventStorageEngine} component
      */
@@ -116,8 +116,8 @@ public final class AppendObservingEventStorageEngine implements EventStorageEngi
 
     @Override
     public CompletableFuture<AppendTransaction<?>> appendEvents(AppendCondition condition,
-                                                                 @Nullable ProcessingContext context,
-                                                                 List<TaggedEventMessage<?>> events) {
+                                                                @Nullable ProcessingContext context,
+                                                                List<TaggedEventMessage<?>> events) {
         AppendReporter reporter = new AppendReporter(condition, events, context);
         return invoke(() -> delegate.appendEvents(condition, context, events), reporter)
                 .whenComplete((transaction, failure) -> {

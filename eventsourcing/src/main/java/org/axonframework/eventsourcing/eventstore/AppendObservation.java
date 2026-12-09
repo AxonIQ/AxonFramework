@@ -26,14 +26,14 @@ import java.util.Objects;
  * The terminal outcome of a single append, as reported to an {@link AppendObserver} by the
  * {@link AppendObservingEventStorageEngine}.
  * <p>
- * Next to the {@link Outcome outcome}, an observation carries what was appended: the {@link AppendCondition} the
- * append was validated against, the {@link TaggedEventMessage events} offered to the
- * {@link EventStorageEngine}, and the {@link ProcessingContext} of the append, if any. The {@link #events()} are a
- * snapshot taken when the append started, so later changes to the list given to the engine do not show here.
+ * Next to the {@link Outcome outcome}, an observation carries what was appended: the {@link AppendCondition} the append
+ * was validated against, the {@link TaggedEventMessage events} offered to the {@link EventStorageEngine}, and the
+ * {@link ProcessingContext} of the append, if any. The {@link #events()} are a snapshot taken when the append started,
+ * so later changes to the list given to the engine do not show here.
  * <p>
- * The {@link #context()} may already be committing or completed when the observation is made. Use it to read
- * resources only, and do not retain the observation beyond the {@link AppendObserver#observe(AppendObservation) call}
- * that received it.
+ * The {@link #context()} may already be committing or completed when the observation is made. Use it to read resources
+ * only, and do not retain the observation beyond the {@link AppendObserver#observe(AppendObservation) call} that
+ * received it.
  * <p>
  * Use pattern matching on the {@link Outcome} to react to a specific kind of outcome:
  * <pre>{@code
@@ -49,8 +49,8 @@ import java.util.Objects;
  *
  * @param condition the {@link AppendCondition} the append was validated against
  * @param events    the {@link TaggedEventMessage events} offered for the append, as an unmodifiable list
- * @param context   the {@link ProcessingContext} the append took place in, or {@code null} if it was appended
- *                  outside of one; it may already be committing or completed when the observation is made
+ * @param context   the {@link ProcessingContext} the append took place in, or {@code null} if it was appended outside
+ *                  of one; it may already be committing or completed when the observation is made
  * @param outcome   the terminal {@link Outcome} of the append
  * @author Alexey Afanasyev
  * @see AppendObserver
@@ -105,14 +105,14 @@ public record AppendObservation(AppendCondition condition,
 
         /**
          * The append was rejected because events matching the {@link AppendCondition#criteria() criteria} of its
-         * {@link AppendCondition} were appended beyond its {@link AppendCondition#consistencyMarker() consistency
-         * marker}.
+         * {@link AppendCondition} were appended beyond its
+         * {@link AppendCondition#consistencyMarker() consistency marker}.
          * <p>
          * The rejection may be detected when the append starts or when it is committed, depending on the
          * {@link EventStorageEngine}. The {@link AppendEventsTransactionRejectedException} carries the
          * {@link AppendEventsTransactionRejectedException#tags() tags} that were checked and, when the wrapped engine
-         * diagnosed the conflict, the {@link AppendEventsTransactionRejectedException#conflictingEvent() conflicting
-         * event}.
+         * diagnosed the conflict, the
+         * {@link AppendEventsTransactionRejectedException#conflictingEvent() conflicting event}.
          *
          * @param exception the {@link AppendEventsTransactionRejectedException} describing the rejection
          */
@@ -132,8 +132,8 @@ public record AppendObservation(AppendCondition condition,
          * The append failed for a reason other than a violated {@link AppendCondition}, for example because the
          * underlying storage was unavailable.
          * <p>
-         * A failed append may still have stored its events, for example when the failure happened after the commit,
-         * or when the storage did not confirm the commit.
+         * A failed append may still have stored its events, for example when the failure happened after the commit, or
+         * when the storage did not confirm the commit.
          *
          * @param cause the failure, with any {@link java.util.concurrent.CompletionException} or
          *              {@link java.util.concurrent.ExecutionException} wrapper removed

@@ -124,9 +124,8 @@ class AppendObservingEventStorageEngineTest {
             Object commitResult = awaitResult(uncheckedCommit(transaction));
 
             // when
-            CompletableFuture<Integer> observationsSeenByCaller =
-                    uncheckedAfterCommit(transaction, commitResult).thenApply(marker -> observer.observations()
-                                                                                              .size());
+            CompletableFuture<Integer> observationsSeenByCaller = uncheckedAfterCommit(transaction, commitResult)
+                    .thenApply(marker -> observer.observations().size());
 
             // then
             assertThat(joinAndUnwrap(observationsSeenByCaller)).isEqualTo(1);
@@ -638,7 +637,7 @@ class AppendObservingEventStorageEngineTest {
 
     @SuppressWarnings("unchecked")
     private static CompletableFuture<ConsistencyMarker> uncheckedAfterCommit(AppendTransaction<?> transaction,
-                                                                              Object commitResult) {
+                                                                             Object commitResult) {
         return ((AppendTransaction<Object>) transaction).afterCommit(commitResult);
     }
 

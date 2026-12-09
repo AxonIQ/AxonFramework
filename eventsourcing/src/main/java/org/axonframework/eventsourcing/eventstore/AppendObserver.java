@@ -21,9 +21,8 @@ package org.axonframework.eventsourcing.eventstore;
  * {@link AppendObservingEventStorageEngine}.
  * <p>
  * An observer is told, at most once per append, whether the append was
- * {@link AppendObservation.Outcome.Committed committed},
- * {@link AppendObservation.Outcome.Rejected rejected} because its {@link AppendCondition} was violated,
- * {@link AppendObservation.Outcome.Failed failed} for any other reason, or
+ * {@link AppendObservation.Outcome.Committed committed}, {@link AppendObservation.Outcome.Rejected rejected} because
+ * its {@link AppendCondition} was violated, {@link AppendObservation.Outcome.Failed failed} for any other reason, or
  * {@link AppendObservation.Outcome.RolledBack rolled back}. This makes it a single place to log, count, or otherwise
  * react to append outcomes, including the optimistic-concurrency rejections that are otherwise only visible as an
  * exception at whichever layer happens to catch it.
@@ -33,8 +32,8 @@ package org.axonframework.eventsourcing.eventstore;
  * are reported concurrently. An exception thrown by an observer is logged and otherwise ignored: it never changes the
  * outcome of the append.
  * <p>
- * Register an observer as a component, so that {@link AppendObservingEventStorageEngine#decoratorDefinition()} picks
- * it up:
+ * Register an observer as a component, so that {@link AppendObservingEventStorageEngine#decoratorDefinition()} picks it
+ * up:
  * <pre>{@code
  * EventSourcingConfigurer.create()
  *                        .componentRegistry(registry -> registry
