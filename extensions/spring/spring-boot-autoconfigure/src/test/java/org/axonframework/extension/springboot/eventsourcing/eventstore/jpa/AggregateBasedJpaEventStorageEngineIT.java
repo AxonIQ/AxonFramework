@@ -496,6 +496,18 @@ class AggregateBasedJpaEventStorageEngineIT
 
         @Test
         void streamShouldStopNonMatchingBatchScanWhenClosed() throws InterruptedException {
+            assertNonMatchingBatchScanStopsWhenClosedAtBatch(1);
+        }
+
+        @Test
+        void streamShouldStopNonMatchingBatchScanWhenClosedDuringSecondBatch() throws InterruptedException {
+            appendCommitAndWait(localEngine, AppendCondition.none(),
+                                taggedEventMessage("other-0a", OTHER_AGGREGATE_TAGS),
+                                taggedEventMessage("other-0b", OTHER_AGGREGATE_TAGS));
+            assertNonMatchingBatchScanStopsWhenClosedAtBatch(2);
+        }
+
+        private void assertNonMatchingBatchScanStopsWhenClosedAtBatch(int batchToBlock) throws InterruptedException {
             // given
             appendCommitAndWait(localEngine, AppendCondition.none(),
                                 taggedEventMessage("other-1", OTHER_AGGREGATE_TAGS),
@@ -504,8 +516,8 @@ class AggregateBasedJpaEventStorageEngineIT
                                 taggedEventMessage("test-1", TEST_AGGREGATE_TAGS));
 
             AtomicInteger batchQueries = new AtomicInteger();
-            CountDownLatch firstBatchStarted = new CountDownLatch(1);
-            CountDownLatch releaseFirstBatch = new CountDownLatch(1);
+            CountDownLatch targetBatchStarted = new CountDownLatch(1);
+            CountDownLatch releaseTargetBatch = new CountDownLatch(1);
             JpaTransactionalExecutorProvider delegateProvider =
                     new JpaTransactionalExecutorProvider(entityManagerFactory);
 
@@ -515,10 +527,10 @@ class AggregateBasedJpaEventStorageEngineIT
                         return new TransactionalExecutor<>() {
                             @Override
                             public <R> CompletableFuture<R> apply(ThrowingFunction<EntityManager, R, Exception> function) {
-                                if (batchQueries.incrementAndGet() == 1) {
-                                    firstBatchStarted.countDown();
+                                if (batchQueries.incrementAndGet() == batchToBlock) {
+                                    targetBatchStarted.countDown();
                                     try {
-                                        releaseFirstBatch.await(5, TimeUnit.SECONDS);
+                                        releaseTargetBatch.await(5, TimeUnit.SECONDS);
                                     } catch (InterruptedException e) {
                                         Thread.currentThread().interrupt();
                                     }
@@ -538,16 +550,16 @@ class AggregateBasedJpaEventStorageEngineIT
 
                 // when
                 stream.peek();
-                assertThat(firstBatchStarted.await(5, TimeUnit.SECONDS)).isTrue();
+                assertThat(targetBatchStarted.await(5, TimeUnit.SECONDS)).isTrue();
                 stream.close();
-                releaseFirstBatch.countDown();
+                releaseTargetBatch.countDown();
 
                 // then
                 await().during(Duration.ofMillis(300))
                        .atMost(Duration.ofSeconds(1))
-                       .untilAsserted(() -> assertThat(batchQueries).hasValue(1));
+                       .untilAsserted(() -> assertThat(batchQueries).hasValue(batchToBlock));
             } finally {
-                releaseFirstBatch.countDown();
+                releaseTargetBatch.countDown();
                 countingEngine.close();
             }
         }

@@ -100,28 +100,31 @@ public final class ContinuousMessageStream<E> extends AbstractMessageStream<Even
     }
 
     @Override
-    protected synchronized FetchResult<Entry<EventMessage>> fetchNext() {
-        if (callbackRegistration == null) {
-            this.callbackRegistration = callbackTracker.apply(this, this::onExternalSignal);
+    protected FetchResult<Entry<EventMessage>> fetchNext() {
+        E element;
+        synchronized (this) {
+            if (callbackRegistration == null) {
+                this.callbackRegistration = callbackTracker.apply(this, this::onExternalSignal);
+            }
+
+            if (position >= data.size()) {
+                fetchMore();
+
+                if (inFlightFetch != null) {
+                    return FetchResult.notReady();
+                }
+
+                if (sealed) {  // can happen if closed explicitely or because there was an error
+                    return error == null ? FetchResult.completed() : FetchResult.error(error);
+                }
+
+                if (data.isEmpty()) {
+                    return FetchResult.notReady();
+                }
+            }
+
+            element = data.get(position++);
         }
-
-        if (position >= data.size()) {
-            fetchMore();
-
-            if (inFlightFetch != null) {
-                return FetchResult.notReady();
-            }
-
-            if (sealed) {  // can happen if closed explicitely or because there was an error
-                return error == null ? FetchResult.completed() : FetchResult.error(error);
-            }
-
-            if (data.isEmpty()) {
-                return FetchResult.notReady();
-            }
-        }
-
-        E element = data.get(position++);
 
         Entry<EventMessage> nextEntry = converter.apply(element);
 
