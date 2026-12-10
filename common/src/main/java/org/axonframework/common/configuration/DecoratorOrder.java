@@ -33,6 +33,13 @@ package org.axonframework.common.configuration;
  *         (config, name, delegate) -> new CustomCommandBus(delegate)
  * ));
  * }</pre>
+ * <p>
+ * Extensions and applications that need their own position define a constant relative to these values, for example
+ * {@code DecoratorOrder.DEFAULT + 100}, and leave room on both sides so other decorators can still be placed in
+ * between.
+ * <p>
+ * The values of these constants are stable API. As the Java compiler inlines them into the classes using them, changing
+ * a value in a later release only takes effect once user and extension jars are recompiled.
  *
  * @author Steven van Beelen
  * @see ComponentRegistry#registerDecorator(Class, int, ComponentDecorator)
