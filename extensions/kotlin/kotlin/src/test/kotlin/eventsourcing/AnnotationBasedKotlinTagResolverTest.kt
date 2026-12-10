@@ -41,6 +41,7 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.Arguments.argumentSet
 import org.junit.jupiter.params.provider.MethodSource
+import java.util.Spliterator
 import java.util.UUID
 import java.util.stream.Stream
 import kotlin.time.Duration
@@ -218,6 +219,11 @@ internal class AnnotationBasedKotlinTagResolverTest {
                 fun getaway(): String = "a"
             }
 
+            class Traversal : ResolvedByTestSubject() {
+                @field:EventTag(key = "item")
+                val items = DisagreeingIterable()
+            }
+
             data class NullWrappers(
                 @field:EventTag val comment: Comment = Comment(null),
                 @field:EventTag val box: Box<String?> = Box(null),
@@ -280,6 +286,11 @@ internal class AnnotationBasedKotlinTagResolverTest {
                     Tag.of("kind", "k"),
                     Tag.of("VERSION", "v1"),
                     Tag.of("region", "eu"),
+                ),
+                case(
+                    "an Iterable traversed through its spliterator",
+                    Traversal(),
+                    Tag.of("item", "via-spliterator"),
                 ),
                 case(
                     "a tagged function that shares its JVM name and parameters with a value class getter",
@@ -617,6 +628,13 @@ internal class AnnotationBasedKotlinTagResolverTest {
             @get:EventTag
             val staticCourse = sharedCourse
         }
+    }
+
+    /** An `Iterable` whose `spliterator()` yields other items than its `iterator()`. */
+    class DisagreeingIterable : Iterable<String> {
+        override fun iterator(): Iterator<String> = listOf("via-iterator").iterator()
+
+        override fun spliterator(): Spliterator<String> = listOf("via-spliterator").spliterator()
     }
 
     /** Its tagged function shares its JVM name and parameters with the getter of a value class property. */

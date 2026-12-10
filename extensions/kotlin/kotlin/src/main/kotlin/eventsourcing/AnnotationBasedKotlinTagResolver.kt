@@ -29,6 +29,7 @@ import java.lang.reflect.Field
 import java.lang.reflect.Member
 import java.lang.reflect.Method
 import java.util.Locale
+import java.util.stream.StreamSupport
 import kotlin.reflect.KCallable
 import kotlin.reflect.KClass
 import kotlin.reflect.KProperty
@@ -38,6 +39,7 @@ import kotlin.reflect.full.declaredMemberProperties
 import kotlin.reflect.jvm.javaField
 import kotlin.reflect.jvm.javaGetter
 import kotlin.reflect.jvm.javaMethod
+import kotlin.streams.asSequence
 
 /**
  * A [TagResolver] for Kotlin event payloads that resolves [EventTag] annotations like the [AnnotationBasedTagResolver],
@@ -249,20 +251,24 @@ class AnnotationBasedKotlinTagResolver : TagResolver {
         /**
          * Builds the tags of a member value the way the [AnnotationBasedTagResolver] builds them: one tag per non-null
          * item of an `Iterable`, one tag per non-null value of a `Map` (keyed by the map key when no key is defined),
-         * and otherwise one tag holding the `toString()` of the value. Like the streams of the
-         * [AnnotationBasedTagResolver], the sequences turn each item into a tag while iterating.
+         * and otherwise one tag holding the `toString()` of the value. The items are traversed through the same
+         * streams as in the [AnnotationBasedTagResolver].
          */
         fun tagsForValue(value: Any, memberName: String, annotationKey: String): Set<Tag> = when (value) {
             is Iterable<*> -> {
                 val key = annotationKeyOrMemberName(annotationKey, memberName)
-                value.asSequence().filterNotNull().mapTo(HashSet()) { Tag(key, it.toString()) }
+                StreamSupport.stream(value.spliterator(), false).asSequence()
+                    .filterNotNull()
+                    .mapTo(HashSet()) { Tag(key, it.toString()) }
             }
 
             is Map<*, *> ->
                 if (!annotationKey.isJavaBlank()) {
-                    value.values.asSequence().filterNotNull().mapTo(HashSet()) { Tag(annotationKey, it.toString()) }
+                    value.values.stream().asSequence()
+                        .filterNotNull()
+                        .mapTo(HashSet()) { Tag(annotationKey, it.toString()) }
                 } else {
-                    value.entries.asSequence()
+                    value.entries.stream().asSequence()
                         .filter { it.key != null && it.value != null }
                         .mapTo(HashSet()) { Tag(it.key.toString(), it.value.toString()) }
                 }
