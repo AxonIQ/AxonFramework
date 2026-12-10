@@ -197,7 +197,7 @@ class AnnotationBasedKotlinTagResolver : TagResolver {
              * of a companion object counts as a member of the class that holds it as a static field or method.
              *
              * @throws KotlinTagResolutionException when the member belongs to a Kotlin class but is neither a property
-             * nor a function declared in it or in its companion object, such as an enum entry.
+             * nor a function declared in it or in its companion object, such as an enum entry
              */
             private fun kotlinCallableOf(member: Member): KCallable<*>? {
                 val declaringClass = member.declaringClass

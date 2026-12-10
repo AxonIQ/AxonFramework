@@ -23,8 +23,8 @@ import org.axonframework.eventsourcing.eventstore.AnnotationBasedTagResolver
  * it does not support, or a failure in reading a tagged member or in building its tags. It plays the role that the
  * [AnnotationBasedTagResolver.TagResolutionException] plays for the [AnnotationBasedTagResolver].
  *
- * @param message The message describing the failure.
- * @param cause The cause of the failure, if any.
+ * @param message the message describing the failure
+ * @param cause the cause of the failure, if any
  * @author Alexey Afanasyev
  * @since 5.5.0
  */
