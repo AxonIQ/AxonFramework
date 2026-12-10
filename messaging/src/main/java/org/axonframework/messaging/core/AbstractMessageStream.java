@@ -59,8 +59,9 @@ import static org.axonframework.messaging.core.MessageStreamUtils.NO_OP_CALLBACK
  *     <li>the stream completes (normally or exceptionally)</li>
  * </ul>
  * Invocation of the callback does not guarantee that entries are available; consumers must
- * always re-check the stream using {@link #next()}, {@link #peek()}, {@link #isCompleted()},
- * and {@link #error()}.
+ * always re-check the stream by reading from it, using {@link #next()}, {@link #peek()} or
+ * {@link #hasNextAvailable()}, and only then check {@link #isCompleted()} and {@link #error()}, as these
+ * report only what a read observed. See {@link MessageStream} for the pattern.
  * <p>
  * When the callback is invoked because of a progress signal, it runs on the thread that signaled, which is usually a
  * thread shared with other streams, such as the one notifying all streams of a data source at once. The callback must

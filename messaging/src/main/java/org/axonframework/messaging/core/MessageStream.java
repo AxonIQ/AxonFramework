@@ -44,20 +44,54 @@ import static java.util.Objects.requireNonNull;
  * To get notified of anything potentially available for consumption, one must register a {@link #setCallback(Runnable)}
  * callback. This callback is invoked each time information is *potentially* available for consumption. There is no
  * guarantee that entries are available for consumption when this callback is invoked. When consuming the stream, one
- * must also ensure to check the {@link #isCompleted()} status and potentially the presence of errors using
- * {@link #error()}.
+ * must also ensure to check, after reading, the {@link #isCompleted()} status and potentially the presence of errors
+ * using {@link #error()}.
  * <p>
- * When clients choose not to consume a stream until completion (when {@link #isCompleted()} returns {@code true}), it
- * must be closed by calling {@link #close()}. This ensures that the producing side is notified of the closure and can
- * clean up resources.
+ * A stream completes, from the point of view of its consumer, when a read observes that no further entries will
+ * arrive, or that it failed. Reading is done with {@link #next()}, {@link #peek()} or {@link #hasNextAvailable()}.
+ * {@link #isCompleted()} and {@link #error()} only report what such a read observed. They do not read, so a stream
+ * whose source has already finished keeps reporting that it has not completed until the next read. Therefore always
+ * read first, and check second:
+ * <pre>{@code
+ * boolean available = stream.hasNextAvailable();
+ * while (available) {
+ *     stream.next().ifPresent(this::handle);
+ *     available = stream.hasNextAvailable();
+ * }
+ * if (stream.isCompleted()) {
+ *     stream.error().ifPresentOrElse(this::failed, this::finished);
+ * }
+ * }</pre>
+ * Checking {@code isCompleted()} on its own, or before the read as in {@code isCompleted() && !hasNextAvailable()},
+ * does not learn that the stream ended: the callback announcing it is invoked only once, and the check that comes
+ * first skips the read. Ask {@code hasNextAvailable()} once per decision and reuse the answer, as asking again may take
+ * an entry that arrived in between, after which the signal that announced it is not given again. As the callback must
+ * not read, it hands off to a thread of the consumer that reads and checks as above.
  * <p>
- * A stream is terminal once completed (either normally or exceptionally).
- * After completion:
+ * A stream is terminal once a read observed its end, it failed, or its consumer closed it. {@link #isCompleted()}
+ * reports exactly that, as {@link java.util.concurrent.Future#isDone()} does for a future. After that:
  * <ul>
  *     <li>{@link #next()} will never return entries</li>
  *     <li>{@link #hasNextAvailable()} will always return {@code false}</li>
- *     <li>{@link #error()} will report the failure if completed exceptionally</li>
+ *     <li>{@link #error()} will report the failure if the stream failed</li>
  * </ul>
+ * Apart from {@link #error()}, nothing says how the stream got there. The handlers react to different parts of that:
+ * <ul>
+ *     <li>{@link #onComplete(Runnable)} runs when a read observed a normal end. It does not run when the stream
+ *     failed, or when it was closed before a read observed its end;</li>
+ *     <li>{@link #onClose(Runnable)} runs in every one of these cases, and is the one to use for releasing
+ *     resources.</li>
+ * </ul>
+ * A consumer that stops reading, even directly after the last entry, closes the stream without observing its end.
+ * Operators that read only part of a stream, such as {@link #first()}, do so to the stream they are applied to. A
+ * handler registered before such an operator is therefore about the stream it truncated, and one registered after it
+ * is about the truncated stream:
+ * <pre>{@code
+ * stream.onComplete(a).first().onComplete(b)  // reading the result to its end runs b, never a
+ * }</pre>
+ * <p>
+ * When clients choose not to read a stream until a read observed its end, it must be closed by calling
+ * {@link #close()}. This ensures that the producing side is notified of the closure and can clean up resources.
  *
  * @param <M> The type of {@link Message} contained in the {@link Entry entries} of this stream.
  * @author Allard Buijze
@@ -291,7 +325,9 @@ public interface MessageStream<M extends Message> {
      * without delivering any messages, in which case it completes the same way.
      * <p>
      * When the first message is delivered, the returned stream completes normally, independently of how this stream
-     * completes. Upon consuming the first message, this stream is {@link #close()} immediately.
+     * completes. Upon consuming the first message, this stream is {@link #close()} immediately, without being read to
+     * its end: an {@link #onComplete(Runnable)} handler registered on this stream does not run, an
+     * {@link #onClose(Runnable)} handler does. Handlers registered on the returned stream behave as on any stream.
      *
      * @return A {@link Single stream} that includes only the first message of {@code this} stream.
      */
@@ -318,6 +354,11 @@ public interface MessageStream<M extends Message> {
      * entry was available for reading, this method returns an empty Optional.
      * <p>
      * This method will never block for elements becoming available.
+     * <p>
+     * This is a read: when it returns an empty Optional because no further entries will arrive, the stream is
+     * completed, which {@link #isCompleted()} reports afterwards. An entry that is returned never completes the
+     * stream, as there is no telling whether another one follows. An empty Optional does not say why no entry was
+     * available, check {@link #isCompleted()} and {@link #error()} after it.
      *
      * @return An optional carrying the next {@link Entry entry}, if available.
      */
@@ -328,6 +369,9 @@ public interface MessageStream<M extends Message> {
      * such entry was available. If no entry was available for reading, this method returns an empty Optional.
      * <p>
      * This method will never block for elements becoming available.
+     * <p>
+     * Like {@link #next()}, this is a read: when it returns an empty Optional because no further entries will arrive,
+     * the stream is completed. An entry that is returned never completes the stream.
      *
      * @return An optional carrying the next {@link Entry entry}, if available.
      */
@@ -340,7 +384,8 @@ public interface MessageStream<M extends Message> {
      * <p>
      * This has the following implications:
      * <ul>
-     *     <li>When you register the callback on an already completed stream, the callback is invoked directly.</li>
+     *     <li>When you register the callback on a stream that has already ended, the callback is invoked directly,
+     *     also when no read observed the end yet.</li>
      *     <li>When you register the callback on a stream having entries available, the callback is invoked, and
      *     you must consume the existing entries.</li>
      *     <li>A registered callback is invoked again when all entries were consumed and new entries arrive.</li>
@@ -364,7 +409,9 @@ public interface MessageStream<M extends Message> {
      * <p>
      * Streams based on {@link AbstractMessageStream} enforce this: calling {@link #next()}, {@link #peek()} or
      * {@link #hasNextAvailable()} on any such stream, on a thread that is running a callback, throws an
-     * {@link IllegalStateException}.
+     * {@link IllegalStateException}. As the callback cannot read, it cannot learn that the stream completed either:
+     * {@link #isCompleted()} only reports completion that a read observed. The consumer reads and then checks, as
+     * described in the documentation of this interface.
      * <p>
      * After a callback was made, no further callback is made until the stream has been read, so the consumer must read
      * what is available after each signal. Any exception thrown by the callback results in the stream completing with
@@ -377,9 +424,9 @@ public interface MessageStream<M extends Message> {
     void setCallback(Runnable callback);
 
     /**
-     * Indicates whether any error has been reported in this stream. Implementations may choose to not return any error
-     * here until all {@link Entry entries} that were available for reading before any error occurred have been
-     * consumed.
+     * Indicates whether any error has been reported in this stream. Like {@link #isCompleted()}, this only reports
+     * what an earlier read observed. Implementations may choose to not return any error here until all
+     * {@link Entry entries} that were available for reading before any error occurred have been consumed.
      *
      * @return An optional containing the possible error this stream completed with.
      */
@@ -389,6 +436,15 @@ public interface MessageStream<M extends Message> {
      * Indicates whether this stream has been completed. A completed stream will never return {@link Entry entries} from
      * {@link #next()}, and {@link #hasNextAvailable()} will always return {@code false}. If the stream completed with
      * an error, {@link #error()} will report so.
+     * <p>
+     * This method does not read from the stream, it reports what an earlier read observed. A stream whose source has
+     * finished keeps returning {@code false} until {@link #next()}, {@link #peek()} or {@link #hasNextAvailable()}
+     * observes that no further entries will arrive. A read that returned an entry never completes the stream, as
+     * there is no telling whether another entry follows: only a read that finds none observes the end. Only call this
+     * method after a read, as described in the documentation of this interface.
+     * <p>
+     * A completed stream is not necessarily one that ended normally: this method also returns {@code true} when the
+     * stream failed or was closed, so it does not imply that an {@link #onComplete(Runnable)} handler ran.
      *
      * @return {@code true} if the stream completed, otherwise {@code false}.
      */
@@ -399,6 +455,11 @@ public interface MessageStream<M extends Message> {
      * there is no guarantee that {@link #next()} will indeed return an entry. However, besides any concurrent activity
      * on this stream, it is guaranteed that no entries are available for reading when this method returns
      * {@code false}.
+     * <p>
+     * This is a read: when it returns {@code false} because no further entries will arrive, the stream is completed
+     * and {@link #isCompleted()} returns {@code true} from then on. When it returns {@code false} because nothing
+     * arrived yet, the stream is not completed, and the callback is invoked when entries arrive or the stream ends.
+     * When it returns {@code true} the stream is not completed.
      *
      * @return {@code true} when there are {@link Entry entries} available for reading, {@code false} otherwise.
      */
@@ -414,7 +475,11 @@ public interface MessageStream<M extends Message> {
      *     <li>{@link #next()} will not return further entries</li>
      *     <li>{@link #peek()} will return {@link Optional#empty()}</li>
      *     <li>{@link #hasNextAvailable()} will return {@code false}</li>
+     *     <li>{@link #isCompleted()} will return {@code true}</li>
      * </ul>
+     * <p>
+     * Closing a stream whose end no read observed yet completes it as closed: its {@link #onClose(Runnable)} handlers
+     * run, its {@link #onComplete(Runnable)} handlers do not. A stream whose end was already observed stays as it was.
      * <p>
      * This method is intended exclusively for consumer-side cancellation. It signals that no further processing
      * is required and allows implementations to release all resources immediately.
@@ -429,7 +494,8 @@ public interface MessageStream<M extends Message> {
      *         (e.g. completion or error through {@code next()}/{@code fetchNext()}).</li>
      * </ul>
      * <p>
-     * Calling this method is only required when the consumer chooses not to fully consume the stream.
+     * Calling this method is only required when the consumer chooses to stop before a read observed the end of the
+     * stream.
      * Streams must always release resources when they complete, regardless of whether {@code close()} is invoked.
      */
     void close();
@@ -682,7 +748,9 @@ public interface MessageStream<M extends Message> {
      * <p>
      * The {@code completeHandler} is not invoked when the stream completes with an error, nor when the stream is
      * {@link #close() closed} by its consumer before it completed, such as while an {@link Entry} remains to be read,
-     * even when that entry was already {@link #peek() peeked}.
+     * even when that entry was already {@link #peek() peeked}. A consumer that stops after the last entry, without
+     * reading on to observe that the stream ended, as {@link #first()} does, closes the stream before it completed.
+     * Use {@link #onClose(Runnable)} to act on every end of the stream.
      *
      * @param completeHandler The {@link Runnable} to invoke when the stream completes normally.
      * @return A stream that invokes the {@code completeHandler} upon normal completion.
@@ -707,7 +775,8 @@ public interface MessageStream<M extends Message> {
 
     /**
      * Returns a stream that, when it is either explicitly closed using {@link #close()}, or when this stream completes
-     * (regularly or with an error) calls the given {@code closeHandler}.
+     * (regularly or with an error) calls the given {@code closeHandler}. This includes a close by a consumer that
+     * stopped after the last entry without observing that the stream ended.
      *
      * @param closeHandler The handler to invoke when this stream is closed or terminates.
      * @return a stream that invokes the given {@code closeHandler} upon closing or termination.
