@@ -152,10 +152,10 @@ public class MessagingConfigurationDefaults implements ConfigurationEnhancer {
      * applied very early in the configuration process, but not the earliest to allow for other decorators to be
      * applied.
      *
-     * @deprecated in favor of {@link DecoratorOrder#CONVERTING}
+     * @deprecated in favor of {@link DecoratorOrder#CONVERTING}, which is positioned slightly after this value
      */
     @Deprecated(since = "5.5.0")
-    public static final int CONVERTING_COMMAND_GATEWAY_ORDER = DecoratorOrder.CONVERTING;
+    public static final int CONVERTING_COMMAND_GATEWAY_ORDER = Integer.MIN_VALUE + 100;
     /**
      * The component name for the default command sequencing policy.
      */

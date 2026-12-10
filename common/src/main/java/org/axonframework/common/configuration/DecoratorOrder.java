@@ -63,8 +63,8 @@ public final class DecoratorOrder {
     public static final int INTERCEPTING = INNERMOST + 100;
 
     /**
-     * Order of the decorator that converts payloads on a gateway. It is positioned at the same level as
-     * {@link #INTERCEPTING}.
+     * Order of the decorator that converts payloads on, for example a gateway. It is positioned 50 spots after the
+     * {@link #INTERCEPTING} decorators.
      */
     public static final int CONVERTING = INNERMOST + 150;
 
