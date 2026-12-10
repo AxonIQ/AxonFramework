@@ -195,17 +195,17 @@ internal class AnnotationBasedKotlinTagResolverTest {
     }
 
     @Test
-    fun `a tagged property of a companion object is rejected, as it is not declared by the payload class`() {
+    fun `a tagged enum entry is rejected, as it is neither a property nor a function`() {
         // when
-        val failure = catchThrowable { resolve(CompanionCourse()) }
+        val failure = catchThrowable { resolve(TaggedEntry.ENTRY) }
 
         // then
         assertThat(failure)
             .isExactlyInstanceOf(KotlinTagResolutionException::class.java)
             .hasMessage(
-                "AnnotationBasedKotlinTagResolver supports tags on the properties and functions of a payload class " +
-                    "and its supertypes only, but the tagged member sharedCourse of " +
-                    "${CompanionCourse::class.java.name} is not one of them",
+                "AnnotationBasedKotlinTagResolver supports tags in a Kotlin class on its properties and functions " +
+                    "and on those of its companion object only, but the tagged member ENTRY of " +
+                    "${TaggedEntry::class.java.name} is none of them",
             )
     }
 
@@ -290,12 +290,43 @@ internal class AnnotationBasedKotlinTagResolverTest {
 
     class CourseOpened(override val courseId: CourseId) : CourseEventBase()
 
-    /** Its companion object property has its backing field in this class, as a static field. */
+    /** Its companion object members are static members of this class: backing fields and `@JvmStatic` methods. */
+    class CompanionMembers {
+        companion object {
+            @JvmField
+            @field:EventTag(key = "kind")
+            val kinds = listOf("k")
+
+            @field:EventTag
+            const val VERSION = "v1"
+
+            @JvmStatic
+            @EventTag(key = "region")
+            fun region(): String = "eu"
+        }
+    }
+
+    /** Its companion object properties of a value class type have their backing field and getter in this class. */
     class CompanionCourse {
         companion object {
             @field:EventTag(key = "course")
             val sharedCourse = CourseId(UUID.fromString("0190a3c4-5b6e-7f80-9a1b-2c3d4e5f6a7c"))
+
+            @JvmStatic
+            @get:EventTag
+            val staticCourse = sharedCourse
         }
+    }
+
+    /** Its tagged function shares its JVM name and parameters with the getter of a value class property. */
+    class SharedJvmName(@get:JvmName("count") val seats: Seats? = Seats(4)) : ResolvedByTestSubject() {
+        @EventTag
+        fun count(): Int = 7
+    }
+
+    enum class TaggedEntry {
+        @EventTag
+        ENTRY,
     }
 
     class FailingValueClassGetter(@field:EventTag val plain: CourseId) {
@@ -438,6 +469,18 @@ internal class AnnotationBasedKotlinTagResolverTest {
                 ),
                 case("value classes that wrap null", NullWrappers()),
                 case("a getter implemented in an interface", StudentEnrolled(), Tag.of("student", "s1")),
+                case(
+                    "members of a companion object",
+                    CompanionMembers(),
+                    Tag.of("kind", "k"),
+                    Tag.of("VERSION", "v1"),
+                    Tag.of("region", "eu"),
+                ),
+                case(
+                    "a tagged function that shares its JVM name and parameters with a value class getter",
+                    SharedJvmName(),
+                    Tag.of("count", "7"),
+                ),
                 case(
                     "a Java payload",
                     JavaTaggedEvent("c"),
@@ -583,6 +626,12 @@ internal class AnnotationBasedKotlinTagResolverTest {
                     Tag.of("course", "course_b"),
                 ),
                 case("a property of a value class payload", EnrollmentKey(courseId()), Tag.of("course", course)),
+                case(
+                    "properties of a companion object",
+                    CompanionCourse(),
+                    Tag.of("course", CompanionCourse.sharedCourse.toString()),
+                    Tag.of("staticCourse", CompanionCourse.sharedCourse.toString()),
+                ),
                 case(
                     "a Java payload extending a Kotlin class with a value class property",
                     JavaChildOfKotlinValueClassHolder(courseId().uuid.toString()),

@@ -29,8 +29,10 @@ import java.lang.reflect.Field
 import java.lang.reflect.Member
 import java.lang.reflect.Method
 import java.util.Locale
+import kotlin.reflect.KCallable
 import kotlin.reflect.KClass
 import kotlin.reflect.KProperty
+import kotlin.reflect.full.companionObject
 import kotlin.reflect.full.declaredMemberFunctions
 import kotlin.reflect.full.declaredMemberProperties
 import kotlin.reflect.jvm.javaField
@@ -61,13 +63,13 @@ import kotlin.reflect.jvm.javaMethod
  * When using Spring Boot, declare it as a bean of type [TagResolver] instead.
  *
  * The tagged members of a payload type are inspected once through `kotlin-reflect`; events are resolved through Java
- * reflection only. Supported are tags on the properties and functions that a Kotlin class or one of its superclasses or
- * interfaces declares, and on any member of a Java class. Any other tagged member of a Kotlin class, such as a property
- * of a companion object, is not supported, whatever its type: resolving an event of such a payload type throws a
- * [KotlinTagResolutionException] that names the member. A failure in reading a member or in building its tags is thrown
- * as a [KotlinTagResolutionException] as well, except for a supported payload type without a value class property, or
- * with an invalid tagged method, which is resolved as a whole by an [AnnotationBasedTagResolver] and fails with its
- * [AnnotationBasedTagResolver.TagResolutionException].
+ * reflection only. Supported are tags on the properties and functions that a Kotlin class, one of its superclasses or
+ * interfaces, or the companion object of one of them declares, and on any member of a Java class. Any other tagged
+ * member of a Kotlin class, such as an enum entry, is not supported, whatever its type: resolving an event of such a
+ * payload type throws a [KotlinTagResolutionException] that names the member. A failure in reading a member or in
+ * building its tags is thrown as a [KotlinTagResolutionException] as well, except for a supported payload type without
+ * a value class property, or with an invalid tagged method, which is resolved as a whole by an
+ * [AnnotationBasedTagResolver] and fails with its [AnnotationBasedTagResolver.TagResolutionException].
  *
  * @author Alexey Afanasyev
  * @since 5.5.0
@@ -184,10 +186,11 @@ class AnnotationBasedKotlinTagResolver : TagResolver {
 
             /**
              * Returns the Kotlin property whose backing field or getter the given [member] is, or `null` for a member
-             * of a Java class or a function, which are read as the [AnnotationBasedTagResolver] reads them.
+             * of a Java class or a function, which are read as the [AnnotationBasedTagResolver] reads them. A member
+             * of a companion object counts as a member of the class that holds it as a static field or method.
              *
              * @throws KotlinTagResolutionException when the member belongs to a Kotlin class but is neither a property
-             * nor a function declared in it, such as the backing field of a companion object property.
+             * nor a function declared in it or in its companion object, such as an enum entry.
              */
             private fun kotlinPropertyOf(member: Member): KProperty<*>? {
                 val declaringClass = member.declaringClass
@@ -195,20 +198,32 @@ class AnnotationBasedKotlinTagResolver : TagResolver {
                     return null
                 }
                 val kotlinClass = declaringClass.kotlin
-                val property = kotlinClass.declaredMemberProperties.firstOrNull {
-                    (member is Field && it.javaField == member) || (member is Method && it.javaGetter == member)
-                }
-                if (property == null &&
-                    !(member is Method && kotlinClass.declaredMemberFunctions.any { it.javaMethod == member })
-                ) {
-                    throw KotlinTagResolutionException(
-                        "${AnnotationBasedKotlinTagResolver::class.simpleName} supports tags on the properties and " +
-                            "functions of a payload class and its supertypes only, but the tagged member " +
-                            "${member.name} of ${declaringClass.name} is not one of them",
+                val callable = kotlinClass.declaredCallableOf(member)
+                    ?: kotlinClass.companionObject?.declaredCallableOf(member)
+                    ?: throw KotlinTagResolutionException(
+                        "${AnnotationBasedKotlinTagResolver::class.simpleName} supports tags in a Kotlin class on " +
+                            "its properties and functions and on those of its companion object only, but the tagged " +
+                            "member ${member.name} of ${declaringClass.name} is none of them",
                     )
-                }
-                return property
+                return callable as? KProperty<*>
             }
+
+            /**
+             * Returns the property or function of this class whose backing field, getter or method the given [member]
+             * is. A method is compared by its JVM name, parameters and return type, because the static method of a
+             * `@JvmStatic` member of a companion object is not the method of the companion object.
+             */
+            private fun KClass<*>.declaredCallableOf(member: Member): KCallable<*>? =
+                if (member is Field) {
+                    declaredMemberProperties.firstOrNull { it.javaField == member }
+                } else {
+                    declaredMemberProperties.firstOrNull { it.javaGetter.hasSignatureOf(member as Method) }
+                        ?: declaredMemberFunctions.firstOrNull { it.javaMethod.hasSignatureOf(member as Method) }
+                }
+
+            private fun Method?.hasSignatureOf(method: Method): Boolean =
+                this != null && name == method.name && returnType == method.returnType &&
+                    parameterTypes.contentEquals(method.parameterTypes)
 
             private fun memberIdentifierName(method: Method): String {
                 val name = method.name

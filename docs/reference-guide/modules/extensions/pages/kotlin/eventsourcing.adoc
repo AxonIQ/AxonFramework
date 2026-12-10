@@ -62,8 +62,8 @@ All other supported members, and supported payloads without value class properti
 A value class property whose JVM member holds `null` gives no tag, also when the `null` stands for a value of a value class over a nullable type.
 Value classes of the Kotlin standard library, such as `UInt` and `kotlin.time.Duration`, are handled the same way.
 This applies to properties only: a tagged function that returns a value class, and a tag on the delegate of a delegated property, are tagged as with `AnnotationBasedTagResolver`.
-Supported are tags on the properties and functions that a Kotlin class or one of its superclasses or interfaces declares, and on any member of a Java class.
-Any other tagged member of a Kotlin class, such as a property of a companion object, makes the resolver throw a `KotlinTagResolutionException` that names the member, whatever the type of the member.
+Supported are tags on the properties and functions that a Kotlin class, one of its superclasses or interfaces, or the companion object of one of them declares, and on any member of a Java class.
+Any other tagged member of a Kotlin class, such as an enum entry, makes the resolver throw a `KotlinTagResolutionException` that names the member, whatever the type of the member.
 A failure in reading a member or in building its tags is thrown as a `KotlinTagResolutionException` as well, except for a payload that the resolver hands to `AnnotationBasedTagResolver` as a whole, such as one without value class properties or with an invalid tagged function: its failures surface as `AnnotationBasedTagResolver.TagResolutionException`.
 
 With the event below, the default resolver tags `course=<uuid>`, while `AnnotationBasedKotlinTagResolver` tags `course=course-<uuid>`, which the criteria in the example match:
