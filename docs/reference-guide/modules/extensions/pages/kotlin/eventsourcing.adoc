@@ -56,15 +56,18 @@ A Kotlin `value class` property is usually stored on the JVM as the underlying v
 The default `AnnotationBasedTagResolver` reads that JVM value, so it tags the property with the `toString()` of the underlying value, not with the `toString()` of the value class.
 A getter annotated through `@get:EventTag` without a key also gets a key derived from its mangled JVM name, such as `courseId-<hash>`.
 
-`AnnotationBasedKotlinTagResolver` tags such a property with the `toString()` of the value class, and uses the property name as the default key.
-A value class that is an `Iterable` or a `Map` is expanded into its items, as `AnnotationBasedTagResolver` expands any such value.
-All other supported members, and supported payloads without value class properties, get the same tags as with `AnnotationBasedTagResolver`.
-A value class property whose JVM member holds `null` gives no tag, also when the `null` stands for a value of a value class over a nullable type.
-Value classes of the Kotlin standard library, such as `UInt` and `kotlin.time.Duration`, are handled the same way.
-A tagged function that returns a value class is tagged the same way and keyed as if its name were not mangled; a tag on the delegate of a delegated property is tagged as with `AnnotationBasedTagResolver`.
-Supported are tags on the properties and functions that a Kotlin class, one of its superclasses or interfaces, or the companion object of one of them declares, and on any member of a Java class.
-Any other tagged member of a Kotlin class, such as an enum entry, makes the resolver throw a `KotlinTagResolutionException` that names the member, whatever the type of the member.
-A failure in reading a member or in building its tags is thrown as a `KotlinTagResolutionException` as well, except for a payload that the resolver hands to `AnnotationBasedTagResolver` as a whole, such as one without value class properties or with an invalid tagged function: its failures surface as `AnnotationBasedTagResolver.TagResolutionException`.
+`AnnotationBasedKotlinTagResolver` tags such a property with the `toString()` of the value class, and keys such a getter by the property name.
+A tagged function that returns a value class is tagged the same way, and keyed as if its name were not mangled.
+A value class that is an `Iterable` or a `Map` is expanded into its items, and a value class property whose JVM member holds `null` gives no tag, also when the `null` stands for a value of a value class over a nullable type.
+All other supported members, including a tag on the delegate of a delegated property, get the same tags as with `AnnotationBasedTagResolver`.
+
+Supported are tags on the properties and functions that a Kotlin class or one of its superclasses or interfaces declares, and on any member of a Java class.
+Of a companion object, the members that the JVM places in the class are supported: `@JvmField` and `const val` properties, the backing fields of other properties, and `@JvmStatic` functions and getters.
+Any other tagged member of a Kotlin class, such as an enum entry, makes the resolver throw a `KotlinTagResolutionException` that names the member.
+A failure in reading a member or in building its tags is thrown as a `KotlinTagResolutionException` too.
+A payload without value class members, or with an invalid tagged function, is handed to `AnnotationBasedTagResolver` as a whole and fails with an `AnnotationBasedTagResolver.TagResolutionException` instead.
+Either exception is thrown when an event is appended.
+When event tags are added to tracing spans, tags are also resolved before an event handler handles a stored event, so either exception is thrown there as well.
 
 With the event below, the default resolver tags `course=<uuid>`, while `AnnotationBasedKotlinTagResolver` tags `course=course-<uuid>`, which the criteria in the example match:
 
@@ -87,7 +90,8 @@ When using Spring Boot, declare a bean of type `TagResolver` that returns an `An
 The Kotlin extension never registers this resolver automatically, because tags are stored with the events.
 Stored events keep the tags they were appended with.
 After switching, new events with value class tags, including tags of `UInt` or `Duration` properties, get the `toString()` of the value class, so criteria built from the value class do not match the events stored before the switch.
-A value class property tagged through `@get:EventTag` without a key, or a function returning a value class tagged without a key, also changes its key, from its mangled JVM name, such as `courseId-<hash>`, to that name without the hash, so criteria that select the events stored before the switch need the old key with the old value.
+A value class property tagged through `@get:EventTag` without a key, or a function returning a value class tagged without a key, also changes its key from its mangled JVM name, such as `courseId-<hash>`, to `courseId`, unless its value is a `Map`, which keeps its entry keys.
+Criteria that select the events stored before the switch need the old key with the old value.
 
 * Register the resolver before the first event is stored, or
 * build criteria that match both tag values while stored events with the old values remain relevant:

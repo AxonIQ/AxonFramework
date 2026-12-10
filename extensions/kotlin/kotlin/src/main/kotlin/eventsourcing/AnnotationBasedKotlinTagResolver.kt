@@ -62,14 +62,15 @@ import kotlin.reflect.jvm.javaMethod
  * ```
  * When using Spring Boot, declare it as a bean of type [TagResolver] instead.
  *
- * The tagged members of a payload type are inspected once through `kotlin-reflect`; events are resolved through Java
- * reflection only. Supported are tags on the properties and functions that a Kotlin class, one of its superclasses or
- * interfaces, or the companion object of one of them declares, and on any member of a Java class. Any other tagged
- * member of a Kotlin class, such as an enum entry, is not supported, whatever its type: resolving an event of such a
- * payload type throws a [KotlinTagResolutionException] that names the member. A failure in reading a member or in
- * building its tags is thrown as a [KotlinTagResolutionException] as well, except for a supported payload type without
- * a value class property, or with an invalid tagged method, which is resolved as a whole by an
- * [AnnotationBasedTagResolver] and fails with its [AnnotationBasedTagResolver.TagResolutionException].
+ * The tagged members of a supported payload type are found through `kotlin-reflect` and cached per payload type; events
+ * are resolved through Java reflection only. Supported are tags on the properties and functions that a Kotlin class or
+ * one of its superclasses or interfaces declares, on the members of their companion objects that the JVM places in the
+ * class (`@JvmField` and `const val` properties, the backing fields of other properties, and `@JvmStatic` functions and
+ * getters), and on any member of a Java class. Any other tagged member of a Kotlin class, such as an enum entry, is not
+ * supported: resolving an event of such a payload type throws a [KotlinTagResolutionException] that names the member.
+ * A failure in reading a member or in building its tags is thrown as a [KotlinTagResolutionException] as well, except
+ * for a supported payload type without a value class member, or with an invalid tagged method, which is resolved as a
+ * whole by an [AnnotationBasedTagResolver] and fails with its [AnnotationBasedTagResolver.TagResolutionException].
  *
  * @author Alexey Afanasyev
  * @since 5.5.0
