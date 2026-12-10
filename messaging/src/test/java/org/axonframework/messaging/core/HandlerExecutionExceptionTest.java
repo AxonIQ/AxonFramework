@@ -62,6 +62,86 @@ class HandlerExecutionExceptionTest {
     }
 
     @Test
+    void resolveDetailsTypeFromNestedExecutionException() {
+        VersionedType type = VersionedType.of("MyErrorType", "1.0.0");
+        Exception exception = new RuntimeException(new StubHandlerExecutionException("test", null, "Details!", type));
+
+        assertThat(HandlerExecutionException.resolveDetailsType(exception)).contains(type);
+    }
+
+    @Test
+    void resolveDetailsTypeFromExecutionException() {
+        VersionedType type = VersionedType.of("MyErrorType", "1.0.0");
+        Exception exception = new StubHandlerExecutionException("test", null, "Details!", type);
+
+        assertThat(HandlerExecutionException.resolveDetailsType(exception)).contains(type);
+    }
+
+    @Test
+    void resolveDetailsTypeFromNull() {
+        assertThat(HandlerExecutionException.resolveDetailsType(null)).isEmpty();
+    }
+
+    @Test
+    void resolveDetailsTypeFromRuntimeException() {
+        assertThat(HandlerExecutionException.resolveDetailsType(new RuntimeException())).isEmpty();
+    }
+
+    @Test
+    void detailsTypeReturnsEmptyWhenNotProvided() {
+        StubHandlerExecutionException exception = new StubHandlerExecutionException("test", null, "Details!");
+
+        assertThat(exception.detailsType()).isEmpty();
+    }
+
+    @Test
+    void detailsTypeReturnsProvidedType() {
+        VersionedType type = VersionedType.of("MyErrorType", "1.0.0");
+        StubHandlerExecutionException exception =
+                new StubHandlerExecutionException("test", null, "Details!", type);
+
+        assertThat(exception.detailsType()).contains(type);
+    }
+
+    @Test
+    void detailsTypeInheritedFromCause() {
+        VersionedType type = VersionedType.of("MyErrorType", "1.0.0");
+        StubHandlerExecutionException cause =
+                new StubHandlerExecutionException("cause", null, "Details!", type);
+        StubHandlerExecutionException outer = new StubHandlerExecutionException("outer", cause);
+
+        assertThat(outer.detailsType()).contains(type);
+        assertThat(outer.getDetails(String.class)).contains("Details!");
+    }
+
+    @Test
+    void resolveDetailsDoesNotStopOnExceptionWithDetailsTypeOnly() {
+        VersionedType type = VersionedType.of("MyErrorType", "1.0.0");
+        StubHandlerExecutionException inner =
+                new StubHandlerExecutionException("inner", null, "InnerDetails!");
+        StubHandlerExecutionException outer =
+                new StubHandlerExecutionException("outer", inner, null, type);
+
+        assertThat(HandlerExecutionException.resolveDetails(outer)).contains("InnerDetails!");
+    }
+
+    @Test
+    void constructorWithDetailsTypeAndConverterAppliesItLazily() {
+        String stringDetails = "details";
+        byte[] byteDetails = stringDetails.getBytes(StandardCharsets.UTF_8);
+        Converter converter = spy(new ChainingContentTypeConverter());
+        VersionedType type = VersionedType.of("MyErrorType", "1.0.0");
+
+        StubHandlerExecutionException exception =
+                new StubHandlerExecutionException("test", null, byteDetails, type, converter, false);
+        String result = exception.getDetails(String.class).orElse(null);
+
+        assertThat(result).isEqualTo(stringDetails);
+        assertThat(exception.detailsType()).contains(type);
+        verify(converter).convert(eq(byteDetails), eq((Type) String.class));
+    }
+
+    @Test
     void validatePresenceOfStackTraceWithWritableStackTraceSetting() {
         Exception exception = new StubHandlerExecutionException("Some message");
         assertEquals(0, exception.getStackTrace().length);
@@ -274,9 +354,25 @@ class HandlerExecutionExceptionTest {
         public StubHandlerExecutionException(String message,
                                              Throwable cause,
                                              Object details,
+                                             VersionedType detailsType) {
+            super(message, cause, details, detailsType);
+        }
+
+        public StubHandlerExecutionException(String message,
+                                             Throwable cause,
+                                             Object details,
                                              Converter converter,
                                              boolean writableStackTrace) {
             super(message, cause, details, converter, writableStackTrace);
+        }
+
+        public StubHandlerExecutionException(String message,
+                                             Throwable cause,
+                                             Object details,
+                                             VersionedType detailsType,
+                                             Converter converter,
+                                             boolean writableStackTrace) {
+            super(message, cause, details, detailsType, converter, writableStackTrace);
         }
     }
 }
