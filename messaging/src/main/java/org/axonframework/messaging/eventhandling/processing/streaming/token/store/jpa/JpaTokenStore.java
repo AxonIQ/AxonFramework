@@ -156,23 +156,23 @@ public class JpaTokenStore implements TokenStore {
                 tokenDataToStore = null;
                 tokenTypeToStore = TrackingToken.class.getName();
             }
-            int updatedTokens = JpaCompatibility.createQuery(
-                                                        em, """
-                                                                UPDATE TokenEntry te SET
-                                                                te.token = :token,
-                                                                te.tokenType = :tokenType,
-                                                                te.timestamp = :timestamp
-                                                                WHERE te.owner = :owner
-                                                                AND te.processorName = :processorName
-                                                                AND te.segment = :segment"""
-                                                )
-                                                .setParameter("token", tokenDataToStore)
-                                                .setParameter("tokenType", tokenTypeToStore)
-                                                .setParameter("timestamp", TokenEntry.computeTokenTimestamp())
-                                                .setParameter(OWNER_PARAM, nodeId)
-                                                .setParameter(PROCESSOR_NAME_PARAM, processorName)
-                                                .setParameter(SEGMENT_PARAM, segment)
-                                                .executeUpdate();
+            int updatedTokens = JpaCompatibility.executeUpdate(
+                    em,
+                    """
+                            UPDATE TokenEntry te SET
+                            te.token = :token,
+                            te.tokenType = :tokenType,
+                            te.timestamp = :timestamp
+                            WHERE te.owner = :owner
+                            AND te.processorName = :processorName
+                            AND te.segment = :segment""",
+                    query -> query.setParameter("token", tokenDataToStore)
+                                  .setParameter("tokenType", tokenTypeToStore)
+                                  .setParameter("timestamp", TokenEntry.computeTokenTimestamp())
+                                  .setParameter(OWNER_PARAM, nodeId)
+                                  .setParameter(PROCESSOR_NAME_PARAM, processorName)
+                                  .setParameter(SEGMENT_PARAM, segment)
+            );
 
             if (updatedTokens == 0) {
                 logger.debug(
@@ -191,16 +191,16 @@ public class JpaTokenStore implements TokenStore {
                                                 int segment,
                                                 ProcessingContext context) {
         return executeAccepting(context, em ->
-                JpaCompatibility.createQuery(
-                                        em, """
-                                                UPDATE TokenEntry te SET te.owner = null \
-                                                WHERE te.owner = :owner AND te.processorName = :processorName \
-                                                AND te.segment = :segment"""
-                                )
-                                .setParameter(PROCESSOR_NAME_PARAM, processorName)
-                                .setParameter(SEGMENT_PARAM, segment)
-                                .setParameter(OWNER_PARAM, nodeId)
-                                .executeUpdate()
+                JpaCompatibility.executeUpdate(
+                        em,
+                        """
+                                UPDATE TokenEntry te SET te.owner = null \
+                                WHERE te.owner = :owner AND te.processorName = :processorName \
+                                AND te.segment = :segment""",
+                        query -> query.setParameter(PROCESSOR_NAME_PARAM, processorName)
+                                      .setParameter(SEGMENT_PARAM, segment)
+                                      .setParameter(OWNER_PARAM, nodeId)
+                )
         );
     }
 
@@ -230,16 +230,16 @@ public class JpaTokenStore implements TokenStore {
             ProcessingContext context
     ) {
         return executeAccepting(context, em -> {
-            int updates = JpaCompatibility.createQuery(
-                                                  em, """
-                                                          DELETE FROM TokenEntry te \
-                                                          WHERE te.owner = :owner AND te.processorName = :processorName \
-                                                          AND te.segment = :segment"""
-                                          )
-                                          .setParameter(PROCESSOR_NAME_PARAM, processorName)
-                                          .setParameter(SEGMENT_PARAM, segment)
-                                          .setParameter(OWNER_PARAM, nodeId)
-                                          .executeUpdate();
+            int updates = JpaCompatibility.executeUpdate(
+                    em,
+                    """
+                            DELETE FROM TokenEntry te \
+                            WHERE te.owner = :owner AND te.processorName = :processorName \
+                            AND te.segment = :segment""",
+                    query -> query.setParameter(PROCESSOR_NAME_PARAM, processorName)
+                                  .setParameter(SEGMENT_PARAM, segment)
+                                  .setParameter(OWNER_PARAM, nodeId)
+            );
 
             if (updates == 0) {
                 throw new UnableToClaimTokenException("Unable to remove token. It is not owned by " + nodeId);
@@ -275,18 +275,18 @@ public class JpaTokenStore implements TokenStore {
             ProcessingContext context
     ) {
         return executeAccepting(context, em -> {
-            int updates = JpaCompatibility.createQuery(
-                                                  em, """
-                                                          UPDATE TokenEntry te SET te.timestamp = :timestamp \
-                                                          WHERE te.processorName = :processorName \
-                                                          AND te.segment = :segment \
-                                                          AND te.owner = :owner"""
-                                          )
-                                          .setParameter(PROCESSOR_NAME_PARAM, processorName)
-                                          .setParameter(SEGMENT_PARAM, segment)
-                                          .setParameter(OWNER_PARAM, nodeId)
-                                          .setParameter("timestamp", formatInstant(ClockUtils.instant()))
-                                          .executeUpdate();
+            int updates = JpaCompatibility.executeUpdate(
+                    em,
+                    """
+                            UPDATE TokenEntry te SET te.timestamp = :timestamp \
+                            WHERE te.processorName = :processorName \
+                            AND te.segment = :segment \
+                            AND te.owner = :owner""",
+                    query -> query.setParameter(PROCESSOR_NAME_PARAM, processorName)
+                                  .setParameter(SEGMENT_PARAM, segment)
+                                  .setParameter(OWNER_PARAM, nodeId)
+                                  .setParameter("timestamp", formatInstant(ClockUtils.instant()))
+            );
 
             if (updates == 0) {
                 throw new UnableToClaimTokenException("Unable to extend the claim on token for processor '" +
