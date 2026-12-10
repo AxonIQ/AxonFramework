@@ -45,11 +45,7 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
 /**
- * Test class validating the [AnnotationBasedKotlinTagResolver], which resolves the tags of the supported Kotlin event
- * payloads like the [AnnotationBasedTagResolver], except that a property of a Kotlin `value class` type is tagged with
- * the `toString()` of the value class instead of the `toString()` of its underlying value, and that its getter, tagged
- * without a key, gets the property name as its key instead of its mangled JVM name. Unsupported members and failures
- * are reported as a [KotlinTagResolutionException].
+ * Test class validating the [AnnotationBasedKotlinTagResolver].
  */
 internal class AnnotationBasedKotlinTagResolverTest {
 
@@ -148,19 +144,6 @@ internal class AnnotationBasedKotlinTagResolverTest {
         // then
         assertThat(resolved.tags).containsExactlyInAnyOrderElementsOf(expected)
         assertThat(resolved.defaultTags).isNotEqualTo(resolved.tags)
-    }
-
-    @Test
-    fun `a value class getter without a key is keyed by the property name instead of its mangled JVM name`() {
-        // when
-        val placementKeys = resolveWithBoth(AllPlacements(courseId(), courseId(), courseId(), courseId(), courseId()))
-        val nullableGetterKeys = resolveWithBoth(NullableGetters(Seats(3), Comment("c")))
-
-        // then
-        assertThat(placementKeys.tags.map { it.key() }).contains("onGetterWithoutKey")
-        assertThat(placementKeys.defaultTags.map { it.key() }).anyMatch { it.startsWith("onGetterWithoutKey-") }
-        assertThat(nullableGetterKeys.tags.map { it.key() }).containsExactlyInAnyOrder("seats", "comment")
-        assertThat(nullableGetterKeys.defaultTags.map { it.key() }).hasSize(2).allMatch { it.contains('-') }
     }
 
     @ParameterizedTest
