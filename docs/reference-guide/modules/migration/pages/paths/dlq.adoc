@@ -99,7 +99,7 @@ The outer `DeadLetterEntry` table structure (columns `dead_letter_id`, `processi
 
 The same concern applies to the `MongoSequencedDeadLetterQueue`.
 Dead letters persisted by Axon Framework 4 in MongoDB cannot be read directly by Axon Framework 5.
-Reading one fails with a `ClassCastException`, because the payload of the embedded event entry was a string and is now stored as bytes.
+Reading one fails with a `ClassCastException`, because the `diagnostics` field was stored as a string and is now stored as bytes.
 
 The best way to move forward is to fully process the dead letters before migrating to Axon Framework 5.
 
@@ -214,7 +214,7 @@ endif::[]
 
 |`MongoSequencedDeadLetterQueue` (MongoDB Extension)
 |✓
-|✓ (Axoniq Framework `axoniq-mongo` module)
+|Yes (Axoniq Framework `axoniq-mongo` module)
 |===
 
 [NOTE]
