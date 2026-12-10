@@ -57,10 +57,8 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -957,7 +955,6 @@ class PooledStreamingEventProcessorModuleTest {
         ) {
             // given
             var firstAttemptOfA1 = new AtomicBoolean(true);
-            var otherSequenceHandled = new CountDownLatch(1);
             var handled = new CopyOnWriteArrayList<String>();
             var component = SimpleEventHandlingComponent.create("component");
             component.subscribe(new QualifiedName(String.class), (event, context) -> {
@@ -966,12 +963,9 @@ class PooledStreamingEventProcessorModuleTest {
                     return failingHandler.handle(event, context);
                 }
                 if (payload.equals("A1")) {
-                    awaitLatch(otherSequenceHandled);
+                    await().atMost(Duration.ofSeconds(10)).until(() -> handled.contains("B1"));
                 }
                 handled.add(payload);
-                if (payload.equals("B1")) {
-                    otherSequenceHandled.countDown();
-                }
                 return MessageStream.empty();
             });
             var eventSource = new AsyncInMemoryStreamableEventSource(false, false);
@@ -991,14 +985,6 @@ class PooledStreamingEventProcessorModuleTest {
                 );
             } finally {
                 configuration.shutdown();
-            }
-        }
-
-        private static void awaitLatch(CountDownLatch latch) {
-            try {
-                latch.await(10, TimeUnit.SECONDS);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
             }
         }
 
