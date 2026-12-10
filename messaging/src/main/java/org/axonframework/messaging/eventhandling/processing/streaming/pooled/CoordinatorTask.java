@@ -35,15 +35,17 @@ import java.util.concurrent.CompletableFuture;
 abstract class CoordinatorTask {
 
     /**
-     * Ceiling on the re-claim block a {@link SplitTask} or {@link MergeTask} installs for the segment(s) whose
-     * {@link org.axonframework.messaging.eventhandling.processing.streaming.token.TrackingToken} it is about to
-     * rewrite.
+     * Ceiling on the re-claim block of the segment(s) whose
+     * {@link org.axonframework.messaging.eventhandling.processing.streaming.token.TrackingToken} a {@link SplitTask}
+     * or {@link MergeTask} is about to rewrite, both the block the {@link Coordinator} puts on the segments it releases
+     * for the task and the block the task puts on them itself.
      * <p>
-     * The block stops the {@link Coordinator} running the task from claiming a segment while that segment's token is
-     * being deleted and re-initialized. Every task clears its own block once its {@link #task()} completes, whether it
-     * succeeded, failed, or threw before its completion handler was attached, so this ceiling is only reached by a task
-     * whose future never completes at all. Even then it is not permanent: the {@code Coordinator} drops the entry the
-     * first time it evaluates a segment whose deadline has passed, so the block expires without anyone clearing it.
+     * The block stops the {@code Coordinator} running the task from claiming a segment while that segment's token is
+     * being deleted and re-initialized. Both blocks are lifted once the task's {@link #task()} completes, whether it
+     * succeeded, failed, or threw before its completion handler was attached, and the {@code Coordinator} also lifts
+     * its block when it abandons the task on shutdown, so this ceiling is only reached by a task whose future never
+     * completes at all. Even then it is not permanent: the {@code Coordinator} ignores a block whose deadline has
+     * passed.
      * <p>
      * The block is scoped to a single {@code Coordinator}: it stops <em>this</em> processor instance from re-claiming
      * the segment, and does not stop another instance from claiming it mid-split or mid-merge.

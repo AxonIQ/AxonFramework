@@ -537,6 +537,156 @@ class PooledStreamingEventProcessorSegmentReleaseTest {
     }
 
     @Nested
+    class WhenMergedInALayoutWithDifferentMasks {
+
+        @BeforeEach
+        void setUp() {
+            failNextEvent.set(false);
+            releaseListenerGate.complete(null);
+            finalProgressGate.complete(null);
+        }
+
+        @Test
+        void aMergeOfAProcessedSegmentLeavesASegmentItDoesNotMergeWithAlone() {
+            // given
+            startProcessor(2);
+            await().atMost(TIMEOUT).until(() -> processor().processingStatus().containsKey(1));
+            assertThat(processor().splitSegment(0)).succeedsWithin(TIMEOUT).isEqualTo(true);
+            await().atMost(TIMEOUT).until(() -> processor().processingStatus().keySet().containsAll(List.of(0, 1, 2)));
+            Segment untouched = new Segment(1, 1);
+            segmentChanges.clear();
+
+            // when
+            assertThat(processor().mergeSegment(0)).succeedsWithin(TIMEOUT).isEqualTo(true);
+            await().atMost(TIMEOUT).until(
+                    () -> segmentChanges.contains(new SegmentChange(CLAIMED, new Segment(0, 1)))
+            );
+
+            // then
+            assertThat(segmentChanges).noneMatch(change -> change.segment().equals(untouched));
+        }
+
+        @Test
+        void aSplitAndAMergeOfTheSameSegmentGivenBackToBackLeaveNoSegmentBlocked() {
+            // given
+            startProcessor(2);
+            await().atMost(TIMEOUT).until(() -> processor().processingStatus().containsKey(1));
+
+            // when
+            CompletableFuture<Boolean> split = processor().splitSegment(0);
+            CompletableFuture<Boolean> merge = processor().mergeSegment(0);
+            assertThat(split).succeedsWithin(TIMEOUT).isEqualTo(true);
+            assertThat(merge).succeedsWithin(TIMEOUT).isEqualTo(true);
+
+            // then
+            await().atMost(TIMEOUT).untilAsserted(
+                    () -> assertThat(processor().processingStatus()).containsOnlyKeys(0, 1)
+            );
+        }
+    }
+
+    @Nested
+    class WhenShutDownWhileASplitReleasesItsSegment {
+
+        @BeforeEach
+        void setUp() {
+            failNextEvent.set(false);
+            releaseListenerGate.complete(null);
+        }
+
+        @Test
+        void aRestartClaimsTheSegmentAgainWithoutWaitingForTheReclaimBlockOfTheSplit() {
+            // given
+            startProcessor(1);
+            CompletableFuture<Boolean> split = processor().splitSegment(0);
+            await().atMost(TIMEOUT).until(() -> segmentLog.contains(STORING_FINAL_PROGRESS));
+            CompletableFuture<Void> shutdown = processor().shutdown();
+            finalProgressGate.complete(null);
+            assertThat(shutdown).succeedsWithin(TIMEOUT);
+            assertThat(split).succeedsWithin(TIMEOUT);
+            assertThat(processor().processingStatus()).doesNotContainKey(0);
+
+            // when
+            assertThat(processor().start()).succeedsWithin(TIMEOUT);
+
+            // then
+            await().atMost(TIMEOUT).untilAsserted(
+                    () -> assertThat(processor().processingStatus()).containsKey(0)
+            );
+        }
+
+        @Test
+        void aRestartKeepsTheSegmentReleasedForAnHourWhenThatWasRequestedWhileTheSplitReleasedIt() {
+            releaseRequestedWhileTheSplitReleasesSegmentZeroThenRestart(1, TimeUnit.HOURS);
+
+            assertSegmentZeroStaysReleased();
+        }
+
+        @Test
+        void aRestartKeepsTheSegmentReleasedForTenSecondsWhenThatWasRequestedWhileTheSplitReleasedIt() {
+            releaseRequestedWhileTheSplitReleasesSegmentZeroThenRestart(10, TimeUnit.SECONDS);
+
+            assertSegmentZeroStaysReleased();
+        }
+
+        @Test
+        void aRestartKeepsTheSegmentReleasedForAnHourWhenThatWasRequestedWhileTheMergeReleasedIt() {
+            releaseRequestedWhileTheMergeReleasesSegmentZeroThenRestart(1, TimeUnit.HOURS);
+
+            assertSegmentZeroStaysReleased();
+        }
+
+        @Test
+        void aRestartKeepsTheSegmentReleasedForTenSecondsWhenThatWasRequestedWhileTheMergeReleasedIt() {
+            releaseRequestedWhileTheMergeReleasesSegmentZeroThenRestart(10, TimeUnit.SECONDS);
+
+            assertSegmentZeroStaysReleased();
+        }
+
+        private void releaseRequestedWhileTheSplitReleasesSegmentZeroThenRestart(long duration, TimeUnit unit) {
+            // given
+            startProcessor(1);
+            CompletableFuture<Boolean> split = processor().splitSegment(0);
+            await().atMost(TIMEOUT).until(() -> storesOfFinalProgress() == 1);
+            processor().releaseSegment(0, duration, unit);
+            CompletableFuture<Void> shutdown = processor().shutdown();
+            finalProgressGate.complete(null);
+            assertThat(shutdown).succeedsWithin(TIMEOUT);
+            assertThat(split).succeedsWithin(TIMEOUT);
+
+            // when
+            assertThat(processor().start()).succeedsWithin(TIMEOUT);
+        }
+
+        private void releaseRequestedWhileTheMergeReleasesSegmentZeroThenRestart(long duration, TimeUnit unit) {
+            // given
+            startProcessor(2);
+            await().atMost(TIMEOUT).until(() -> processor().processingStatus().size() == 2);
+            CompletableFuture<Boolean> merge = processor().mergeSegment(0);
+            await().atMost(TIMEOUT).until(() -> storesOfFinalProgress() == 2);
+            processor().releaseSegment(0, duration, unit);
+            CompletableFuture<Void> shutdown = processor().shutdown();
+            finalProgressGate.complete(null);
+            assertThat(shutdown).succeedsWithin(TIMEOUT);
+            assertThat(merge).succeedsWithin(TIMEOUT);
+
+            // when
+            assertThat(processor().start()).succeedsWithin(TIMEOUT);
+        }
+
+        private void assertSegmentZeroStaysReleased() {
+            // then
+            await().during(Duration.ofSeconds(1))
+                   .atMost(TIMEOUT)
+                   .untilAsserted(() -> assertThat(processor().processingStatus()).doesNotContainKey(0));
+        }
+
+        private long storesOfFinalProgress() {
+            return segmentLog.stream().filter(STORING_FINAL_PROGRESS::equals).count();
+        }
+    }
+
+    @Nested
     class WhenAHandlerGivesAnInstruction {
 
         @BeforeEach
