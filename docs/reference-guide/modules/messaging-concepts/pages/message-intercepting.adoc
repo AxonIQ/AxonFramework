@@ -60,6 +60,31 @@ The differences lie in the used interceptor chain implementation, which is uniqu
 
 As a `ProcessingContext` is only active when handling a message, a dispatch interceptor will only have a non-null context when dispatching happens from within a message handler. Subsequently, a handler interceptor will always have an active processing context since it wraps message handling, for which a `ProcessingContext` is a hard requirement.
 
+[[handler-failures]]
+== Handler failures
+
+A message handler can fail in two ways:
+
+* *Synchronously*, by throwing an exception.
+* *Asynchronously*, by returning a failed result, such as `MessageStream.failed(...)` or a `CompletableFuture` that completes exceptionally.
+
+Axon Framework turns a thrown exception into a failed `MessageStream` before any handler interceptor sees it.
+This applies to annotated handlers and to handlers registered as lambdas, for example through `CommandHandlingModule`, `QueryHandlingModule` or `SimpleEventHandlingComponent`.
+As a result, a handler interceptor receives both kinds of failure in the same form: `chain.proceed(...)` returns a failed `MessageStream`.
+
+A `try`/`catch` block around `chain.proceed(...)` does not catch these failures.
+React to the returned stream instead, for example with `onErrorContinue`:
+
+[source,java]
+----
+include::example$messagingconcepts/messageintercepting/failure/FailureLoggingInterceptor.java[tag=handler-failure-logging,indent=0]
+----
+
+Return `MessageStream.failed(error)` to keep the failure, or another stream, such as `MessageStream.empty()`, to recover from it.
+
+Exception handlers react to the failed stream as well, so both kinds of failure reach them.
+This covers xref:component-message-intercepting.adoc#ExceptionHandler[`@ExceptionHandler`] methods and exception handlers registered through `withExceptionHandler(...)`.
+
 [[generic-message-interceptors]]
 == Generic message interceptors
 

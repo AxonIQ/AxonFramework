@@ -281,6 +281,44 @@ class SubscribingEventProcessorModuleTest {
         }
 
         @Test
+        void declarativeHandlerThatThrowsFailsPublishWithoutInterceptorsOrExceptionHandler() {
+            // given
+            SimpleEventBus eventBus = new SimpleEventBus();
+            RuntimeException handlerFailure = new RuntimeException("handler failed");
+            var configurer = MessagingConfigurer.create();
+            configurer.eventProcessing(
+                    processingConfigurer -> processingConfigurer.subscribing(
+                            subscribingEventProcessorsConfigurer ->
+                                    subscribingEventProcessorsConfigurer
+                                            .defaults(subscribingEventProcessorCfg -> subscribingEventProcessorCfg.eventSource(
+                                                    eventBus))
+                                            .defaultProcessor("test-processor",
+                                                              components -> components.declarative(
+                                                                      "throwing",
+                                                                      cfg -> SimpleEventHandlingComponent
+                                                                              .create("throwing")
+                                                                              .subscribe(new QualifiedName(String.class),
+                                                                                         (e, c) -> {
+                                                                                             throw handlerFailure;
+                                                                                         }))
+                                            )
+                    )
+            );
+            var configuration = configurer.build();
+            configuration.start();
+
+            // when
+            CompletableFuture<Void> publishResult =
+                    eventBus.publish(null, EventTestUtils.asEventMessage("test-event"));
+
+            // then
+            assertThatThrownBy(() -> FutureUtils.joinAndUnwrap(publishResult)).isSameAs(handlerFailure);
+
+            // cleanup
+            configuration.shutdown();
+        }
+
+        @Test
         void handlerFailureFailsThePublishingUnitOfWorkWhenPublishProcessingContextIsNotNull() {
             // given
             SimpleEventBus eventBus = new SimpleEventBus();

@@ -36,6 +36,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.InstanceOfAssertFactories.THROWABLE;
 
 /**
  * Test class validating the {@link SimpleEventHandlingComponent} functionality.
@@ -149,6 +150,62 @@ class SimpleEventHandlingComponentTest {
                 invoked.set(true);
                 return super.handle(event, context);
             }
+        }
+    }
+
+    @Nested
+    class HandlerThrowsSynchronously {
+
+        private final EventMessage event = EventTestUtils.asEventMessage("Message1");
+
+        @Test
+        void eventHandlerThrowIsReturnedAsFailedStream() {
+            // given
+            var component = SimpleEventHandlingComponent.create("test")
+                                                        .subscribe(new QualifiedName(String.class), (e, c) -> {
+                                                            throw new IllegalStateException("boom");
+                                                        });
+
+            // when
+            var result = component.handle(event, STUB_PROCESSING_CONTEXT);
+
+            // then
+            assertThat(result.error()).get(THROWABLE).isInstanceOf(IllegalStateException.class).hasMessage("boom");
+        }
+
+        @Test
+        void eventHandlersAfterTheThrowingOneAreStillInvoked() {
+            // given
+            var secondInvoked = new AtomicBoolean();
+            var component = SimpleEventHandlingComponent.create("test")
+                                                        .subscribe(new QualifiedName(String.class), (e, c) -> {
+                                                            throw new IllegalStateException("boom");
+                                                        })
+                                                        .subscribe(new QualifiedName(String.class), (e, c) -> {
+                                                            secondInvoked.set(true);
+                                                            return MessageStream.empty();
+                                                        });
+
+            // when
+            var result = component.handle(event, STUB_PROCESSING_CONTEXT);
+
+            // then - same as when the first handler returns a failed stream
+            assertThat(secondInvoked).isTrue();
+            assertThat(result.error()).get(THROWABLE).hasMessage("boom");
+        }
+
+        @Test
+        void eventHandlerReturningFailedStreamBehavesTheSame() {
+            // given
+            var component = SimpleEventHandlingComponent.create("test")
+                                                        .subscribe(new QualifiedName(String.class), (e, c) ->
+                                                                MessageStream.failed(new IllegalStateException("boom")));
+
+            // when
+            var result = component.handle(event, STUB_PROCESSING_CONTEXT);
+
+            // then
+            assertThat(result.error()).get(THROWABLE).isInstanceOf(IllegalStateException.class).hasMessage("boom");
         }
     }
 
