@@ -177,7 +177,12 @@ internal class AnnotationBasedKotlinTagResolverTest {
 
     @ParameterizedTest
     @MethodSource
-    fun `a failing member is named in the failure`(payload: Any, message: String, rootCauseMessage: String) {
+    fun `a failing member is named in the failure`(
+        payload: Any,
+        message: String,
+        causeMessage: String,
+        rootCauseMessage: String,
+    ) {
         // when
         val failure = catchThrowable { resolve(payload) }
 
@@ -186,6 +191,7 @@ internal class AnnotationBasedKotlinTagResolverTest {
             .isExactlyInstanceOf(KotlinTagResolutionException::class.java)
             .hasMessageStartingWith(message)
             .hasRootCauseMessage(rootCauseMessage)
+            .cause().hasMessage(causeMessage)
     }
 
     @Test
@@ -476,6 +482,8 @@ internal class AnnotationBasedKotlinTagResolverTest {
                     "a tagged getter that throws",
                     ThrowingGetter(courseId()),
                     "Failed to resolve tag from method: getFailing",
+                    // ReflectionUtils wraps the failure of a getter, as for the AnnotationBasedTagResolver.
+                    "Unable to access method for invocation.",
                     "not available",
                 ),
                 argumentSet(
@@ -483,12 +491,14 @@ internal class AnnotationBasedKotlinTagResolverTest {
                     FailingValueClassGetter(courseId()),
                     // The getter of a value class property has a mangled name, getFailing-<hash>.
                     "Failed to resolve tag from method: getFailing-",
+                    "Unable to access method for invocation.",
                     "not available",
                 ),
                 argumentSet(
                     "a value class whose toString() throws",
                     UnprintableValue(Unprintable(courseId().uuid)),
                     "Failed to resolve tag from field: id",
+                    "not printable",
                     "not printable",
                 ),
             )

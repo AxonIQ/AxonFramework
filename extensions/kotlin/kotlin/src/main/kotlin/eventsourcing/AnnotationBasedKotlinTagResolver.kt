@@ -26,7 +26,6 @@ import org.axonframework.messaging.eventhandling.EventMessage
 import org.axonframework.messaging.eventstreaming.Tag
 import java.lang.reflect.AnnotatedElement
 import java.lang.reflect.Field
-import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Member
 import java.lang.reflect.Method
 import java.util.Locale
@@ -131,7 +130,6 @@ class AnnotationBasedKotlinTagResolver : TagResolver {
      */
     private class TaggedMember(
         private val member: Member,
-        private val read: (Any) -> Any?,
         private val name: String,
         private val keys: List<String>,
         private val boxMethod: Method?,
@@ -143,40 +141,40 @@ class AnnotationBasedKotlinTagResolver : TagResolver {
          * into its value class first. A failure is thrown as a [KotlinTagResolutionException] that names the member.
          */
         fun tagsFrom(payload: Any): Set<Tag> = try {
-            val value = read(payload)?.let { if (boxMethod != null) boxMethod.invoke(null, it) else it }
+            val value = boxed(ReflectionUtils.getMemberValue(member, payload))
             if (value == null) emptySet() else keys.flatMapTo(HashSet()) { key -> tagsForValue(value, name, key) }
         } catch (e: Exception) {
-            val cause = (e as? InvocationTargetException)?.targetException ?: e
             val kind = if (member is Field) "field" else "method"
-            throw KotlinTagResolutionException("Failed to resolve tag from $kind: ${member.name}", cause)
+            throw KotlinTagResolutionException("Failed to resolve tag from $kind: ${member.name}", e)
         }
+
+        /**
+         * Returns the given [memberValue] boxed into its value class if this member holds the underlying value of one.
+         * The value may be `null`, although the signature of `ReflectionUtils.getMemberValue` does not say so.
+         */
+        private fun boxed(memberValue: Any?): Any? =
+            if (memberValue == null || boxMethod == null) memberValue else boxMethod.invoke(null, memberValue)
 
         companion object {
 
-            fun of(field: Field, keys: List<String>): TaggedMember =
-                of(field, field.type, keys) { ReflectionUtils.ensureAccessible(field).get(it) }
-
-            fun of(method: Method, keys: List<String>): TaggedMember =
-                of(method, method.returnType, keys) { ReflectionUtils.ensureAccessible(method).invoke(it) }
-
-            private fun of(member: Member, jvmType: Class<*>, keys: List<String>, read: (Any) -> Any?): TaggedMember {
+            fun of(member: Member, keys: List<String>): TaggedMember {
                 val defaultName = if (member is Method) memberIdentifierName(member) else member.name
                 val property = kotlinPropertyOf(member)
                 val valueClass = (property?.returnType?.classifier as? KClass<*>)?.takeIf { it.isValue }?.java
                 if (property == null || valueClass == null) {
-                    return TaggedMember(member, read, defaultName, keys, null, false)
+                    return TaggedMember(member, defaultName, keys, null, false)
                 }
                 val boxMethod = valueClass.declaredMethods.single { it.name == BOX_METHOD }
                 // The member holds the underlying value, unless it is the field of the delegate of a delegated
                 // property, which is tagged as it is, or it holds the value class itself (a nullable value class over
                 // a primitive).
                 val isDelegateField = member is Field && member.name == property.name + DELEGATE_FIELD_SUFFIX
-                val holdsUnderlyingValue = !isDelegateField && jvmType == boxMethod.parameterTypes.single()
+                val holdsUnderlyingValue =
+                    !isDelegateField && ReflectionUtils.getMemberValueType(member) == boxMethod.parameterTypes.single()
                 // The getter of a value class property has a mangled JVM name, such as getCourseId-<hash>.
                 val name = if (member is Method && member.name.contains('-')) property.name else defaultName
                 return TaggedMember(
                     member,
-                    read,
                     name,
                     keys,
                     if (holdsUnderlyingValue) ReflectionUtils.ensureAccessible(boxMethod) else null,
