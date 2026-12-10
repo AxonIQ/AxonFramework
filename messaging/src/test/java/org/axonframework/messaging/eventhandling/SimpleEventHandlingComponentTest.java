@@ -154,7 +154,7 @@ class SimpleEventHandlingComponentTest {
     }
 
     @Nested
-    class HandlerThrowsSynchronouslyTest {
+    class HandlerThrowsSynchronously {
 
         private final EventMessage event = EventTestUtils.asEventMessage("Message1");
 

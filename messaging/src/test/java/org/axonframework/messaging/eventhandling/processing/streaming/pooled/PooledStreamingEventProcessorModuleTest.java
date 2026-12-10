@@ -902,7 +902,7 @@ class PooledStreamingEventProcessorModuleTest {
     }
 
     @Nested
-    class DeclarativeHandlerFailureTest {
+    class DeclarativeHandlerFailure {
 
         @Test
         void throwingHandlerStillBlocksLaterEventsOfItsSequenceWhileOtherSequencesContinue() {
