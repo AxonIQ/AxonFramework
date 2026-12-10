@@ -199,6 +199,37 @@ class DefaultEventHandlingComponentsConfigurerTest {
         }
 
         @Test
+        void tryCatchAroundProceedDoesNotCatchHandlerThatThrowsSynchronously() {
+            // given
+            List<String> invocationLog = new ArrayList<>();
+            var component = SimpleEventHandlingComponent.create("comp");
+            component.subscribe(new QualifiedName(String.class), (e, c) -> {
+                throw new IllegalStateException("boom");
+            });
+
+            var builtComponent = new DefaultEventHandlingComponentsConfigurer()
+                    .declarative("comp", cfg -> component)
+                    .intercepted(cfg -> (msg, ctx, chain) -> {
+                        try {
+                            return chain.proceed(msg, ctx);
+                        } catch (Exception e) {
+                            invocationLog.add("interceptor caught: " + e.getMessage());
+                            return MessageStream.empty();
+                        }
+                    })
+                    .toMap()
+                    .get("comp")
+                    .build(configurer.build());
+
+            // when
+            var result = builtComponent.handle(sampleEvent, STUB_PROCESSING_CONTEXT);
+
+            // then
+            assertThat(invocationLog).isEmpty();
+            assertThat(result.error()).get(THROWABLE).isInstanceOf(IllegalStateException.class).hasMessage("boom");
+        }
+
+        @Test
         void multipleInterceptorsAreInvokedInRegistrationOrder() {
             // given
             List<String> invocationLog = new ArrayList<>();
