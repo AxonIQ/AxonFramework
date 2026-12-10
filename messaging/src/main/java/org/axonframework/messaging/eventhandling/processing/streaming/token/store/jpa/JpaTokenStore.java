@@ -302,15 +302,16 @@ public class JpaTokenStore implements TokenStore {
                                                    int segmentId,
                                                    ProcessingContext context) {
         return execute(context, em -> {
-            final TokenEntry te = em.createQuery("""
-                                                         SELECT te FROM TokenEntry te \
-                                                         WHERE te.processorName = :processorName AND te.segment = :segment""",
-                                                 TokenEntry.class)
-                                    .setParameter(SEGMENT_PARAM, segmentId)
-                                    .setParameter(PROCESSOR_NAME_PARAM, processorName)
-                                    .getSingleResultOrNull();
+            // getResultList() rather than getSingleResultOrNull(), as the latter only exists since Jakarta Persistence 3.2
+            List<TokenEntry> entries = em.createQuery("""
+                                                              SELECT te FROM TokenEntry te \
+                                                              WHERE te.processorName = :processorName AND te.segment = :segment""",
+                                                      TokenEntry.class)
+                                         .setParameter(SEGMENT_PARAM, segmentId)
+                                         .setParameter(PROCESSOR_NAME_PARAM, processorName)
+                                         .getResultList();
 
-            return te == null ? null : te.getSegment();
+            return entries.isEmpty() ? null : entries.getFirst().getSegment();
         });
     }
 
