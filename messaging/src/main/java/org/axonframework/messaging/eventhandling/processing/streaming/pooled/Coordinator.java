@@ -907,7 +907,7 @@ class Coordinator {
 
             CompletableFuture<Void> claimAndStreamFuture;
             if (eventStream == null
-                    || eventStream.isCompleted()
+                    || isEventStreamCompleted()
                     || unclaimedSegmentValidationThreshold <= clock.instant().toEpochMilli()) {
                 // Claim new segments, construct work packages per new segment, and open stream based on lowest segment
                 unclaimedSegmentValidationThreshold = clock.instant().toEpochMilli() + tokenClaimInterval;
@@ -1309,14 +1309,23 @@ class Coordinator {
             return releaseDeadline != null;
         }
 
+        /*
+         * A stream only reports that its source completed it once a read observed its end, so the availability is
+         * read first. An available entry is only peeked at, and is still there for the work packages.
+         */
+        private boolean isEventStreamCompleted() {
+            MessageStream<? extends EventMessage> stream = eventStream;
+
+            return stream != null && !stream.hasNextAvailable() && stream.isCompleted();
+        }
+
         private CompletableFuture<Void> ensureOpenStream(@Nullable TrackingToken trackingToken) {
             // Close the old stream when it can no longer be read from. Either it is completed, or the token differs from
             // the last scheduled token, thus we started new WorkPackages and need to start at the new position.
             Throwable sourceFailure = null;
-            if (eventStream != null
-                    && (eventStream.isCompleted() || !Objects.equals(trackingToken, lastScheduledToken))) {
-                boolean completed = eventStream.isCompleted();
-                // Read once, so the reason logged is the reason acted on.
+            // Read once, so the reason logged is the reason acted on.
+            boolean completed = isEventStreamCompleted();
+            if (eventStream != null && (completed || !Objects.equals(trackingToken, lastScheduledToken))) {
                 sourceFailure = completed ? eventStream.error().orElse(null) : null;
                 logClosingStream(completed, sourceFailure, trackingToken);
                 closeStreamQuietly();

@@ -183,11 +183,22 @@ public final class FluxUtils {
                 try {
                     long remaining = emitter.requestedFromDownstream();
 
-                    while (remaining-- > 0 && source.hasNextAvailable() && !emitter.isCancelled()) {
+                    /*
+                     * Read the availability after every entry, also when the demand is used up. That read lets the
+                     * source observe an end it already reached, and otherwise keeps it waiting for the signal that
+                     * announces the end, which a source that was not read after its last entry ignores. Ask once per
+                     * decision and reuse the answer, as a second read can take an entry that arrived in between and
+                     * leave it without a signal to wake this loop.
+                     */
+
+                    boolean available = source.hasNextAvailable();
+
+                    while (available && remaining-- > 0 && !emitter.isCancelled()) {
                         source.next().ifPresent(emitter::next);
+                        available = source.hasNextAvailable();
                     }
 
-                    if (source.isCompleted()) {
+                    if (!available && source.isCompleted()) {
                         source.error().ifPresentOrElse(emitter::error, emitter::complete);
                     }
                 } catch (Exception e) {
