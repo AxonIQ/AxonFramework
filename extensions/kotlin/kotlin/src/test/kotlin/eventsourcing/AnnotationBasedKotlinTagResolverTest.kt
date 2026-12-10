@@ -138,7 +138,10 @@ internal class AnnotationBasedKotlinTagResolverTest {
 
     @ParameterizedTest
     @MethodSource
-    fun `value class properties are tagged with the text of the value class`(payload: Any, expected: Set<Tag>) {
+    fun `value class properties and functions are tagged with the text of the value class`(
+        payload: Any,
+        expected: Set<Tag>,
+    ) {
         // when
         val resolved = resolveWithBoth(payload)
 
@@ -256,9 +259,12 @@ internal class AnnotationBasedKotlinTagResolverTest {
         @get:EventTag internal val internalCourse: CourseId,
     )
 
-    class TaggedFunction(private val courseId: CourseId) : ResolvedByTestSubject() {
+    class TaggedFunctions(private val courseId: CourseId) {
         @EventTag(key = "course")
         fun course(): CourseId = courseId
+
+        @EventTag
+        fun getMainCourse(): CourseId = courseId
     }
 
     class NullableGetters(@get:EventTag val seats: Seats?, @get:EventTag val comment: Comment?)
@@ -462,11 +468,6 @@ internal class AnnotationBasedKotlinTagResolverTest {
                     Tag.of("get", "g"),
                     Tag.of("getaway", "a"),
                 ),
-                case(
-                    "a tagged function returning a value class",
-                    TaggedFunction(courseId()),
-                    Tag.of("course", courseId().uuid.toString()),
-                ),
                 case("value classes that wrap null", NullWrappers()),
                 case("a getter implemented in an interface", StudentEnrolled(), Tag.of("student", "s1")),
                 case(
@@ -548,7 +549,7 @@ internal class AnnotationBasedKotlinTagResolverTest {
         }
 
         @JvmStatic
-        fun `value class properties are tagged with the text of the value class`(): Stream<Arguments> {
+        fun `value class properties and functions are tagged with the text of the value class`(): Stream<Arguments> {
             data class NullableCourse(@field:EventTag(key = "course") val courseId: CourseId?)
 
             data class Wrappers(
@@ -595,6 +596,12 @@ internal class AnnotationBasedKotlinTagResolverTest {
                     Tag.of("onGetterWithoutKey", course),
                     Tag.of("privateCourse", course),
                     Tag.of("internalCourse", course),
+                ),
+                case(
+                    "functions returning a value class, keyed as if their name were not mangled",
+                    TaggedFunctions(courseId()),
+                    Tag.of("course", course),
+                    Tag.of("mainCourse", course),
                 ),
                 case(
                     "a getter of a local class, whose name the compiler does not mangle",

@@ -48,11 +48,11 @@ import kotlin.reflect.jvm.javaMethod
  * property with the `toString()` of the underlying value, and keys a getter tagged without a key as `courseId-<hash>`.
  * Criteria built from the value class, such as `EventCriteria.havingTags(Tag.of("course", courseId.toString()))`, then
  * select none of these events. This resolver boxes the value into its value class first, and keys such a getter by the
- * property name. This applies to properties only, including those of standard library value classes such as `UInt`;
- * tagged functions and tags on the delegate of a delegated property (`@delegate:EventTag`) are tagged as the
- * [AnnotationBasedTagResolver] tags them. Everything else about the supported members is the same as well: the members
- * inspected, the keys, the `null` values that give no tag (also when such a `null` stands for a value of a value class
- * over a nullable type), and the expansion of `Iterable` and `Map` values.
+ * property name. A tagged function that returns a value class is boxed the same way and keyed as if its name were not
+ * mangled. This includes standard library value classes such as `UInt`; tags on the delegate of a delegated property
+ * (`@delegate:EventTag`) are tagged as the [AnnotationBasedTagResolver] tags them. Everything else about the supported
+ * members is the same as well: the members inspected, the keys, the `null` values that give no tag (also when such a
+ * `null` stands for a value of a value class over a nullable type), and the expansion of `Iterable` and `Map` values.
  *
  * Tag values are stored with the events, so this resolver is never registered automatically: switching to it changes
  * the tags of new events only. Register it explicitly, preferably before the first event is stored:
@@ -127,7 +127,7 @@ class AnnotationBasedKotlinTagResolver : TagResolver {
     /**
      * A field or method of an event payload type that provides tags, with the name used as the tag key when no key is
      * defined, the keys of its [EventTag] annotations, the `box-impl` method of its value class if it holds the
-     * underlying value of a value class property, and whether it is read or named differently than by the
+     * underlying value of a value class property or function, and whether it is read or named differently than by the
      * [AnnotationBasedTagResolver].
      */
     private class TaggedMember(
@@ -140,7 +140,8 @@ class AnnotationBasedKotlinTagResolver : TagResolver {
 
         /**
          * Returns the tags of this member in the given [payload], boxing the underlying value of a value class property
-         * into its value class first. A failure is thrown as a [KotlinTagResolutionException] that names the member.
+         * or function into its value class first. A failure is thrown as a [KotlinTagResolutionException] that names
+         * the member.
          */
         fun tagsFrom(payload: Any): Set<Tag> = try {
             val value = boxed(ReflectionUtils.getMemberValue(member, payload))
@@ -160,21 +161,26 @@ class AnnotationBasedKotlinTagResolver : TagResolver {
         companion object {
 
             fun of(member: Member, keys: List<String>): TaggedMember {
-                val defaultName = if (member is Method) memberIdentifierName(member) else member.name
-                val property = kotlinPropertyOf(member)
-                val valueClass = (property?.returnType?.classifier as? KClass<*>)?.takeIf { it.isValue }?.java
-                if (property == null || valueClass == null) {
+                val defaultName = if (member is Method) memberIdentifierName(member.name) else member.name
+                val callable = kotlinCallableOf(member)
+                val valueClass = (callable?.returnType?.classifier as? KClass<*>)?.takeIf { it.isValue }?.java
+                if (callable == null || valueClass == null) {
                     return TaggedMember(member, defaultName, keys, null, false)
                 }
                 val boxMethod = valueClass.declaredMethods.single { it.name == BOX_METHOD }
                 // The member holds the underlying value, unless it is the field of the delegate of a delegated
                 // property, which is tagged as it is, or it holds the value class itself (a nullable value class over
                 // a primitive).
-                val isDelegateField = member is Field && member.name == property.name + DELEGATE_FIELD_SUFFIX
+                val isDelegateField = member is Field && member.name == callable.name + DELEGATE_FIELD_SUFFIX
                 val holdsUnderlyingValue =
                     !isDelegateField && ReflectionUtils.getMemberValueType(member) == boxMethod.parameterTypes.single()
-                // The getter of a value class property has a mangled JVM name, such as getCourseId-<hash>.
-                val name = if (member is Method && member.name.contains('-')) property.name else defaultName
+                // The getter of a value class property and a function returning a value class have a mangled JVM name,
+                // such as getCourseId-<hash>: a getter is named by its property, a function as if it were not mangled.
+                val name = when {
+                    member !is Method || !member.name.contains('-') -> defaultName
+                    callable is KProperty<*> -> callable.name
+                    else -> memberIdentifierName(callable.name)
+                }
                 return TaggedMember(
                     member,
                     name,
@@ -185,27 +191,26 @@ class AnnotationBasedKotlinTagResolver : TagResolver {
             }
 
             /**
-             * Returns the Kotlin property whose backing field or getter the given [member] is, or `null` for a member
-             * of a Java class or a function, which are read as the [AnnotationBasedTagResolver] reads them. A member
+             * Returns the Kotlin property or function whose backing field, getter or method the given [member] is, or
+             * `null` for a member of a Java class, which is read as the [AnnotationBasedTagResolver] reads it. A member
              * of a companion object counts as a member of the class that holds it as a static field or method.
              *
              * @throws KotlinTagResolutionException when the member belongs to a Kotlin class but is neither a property
              * nor a function declared in it or in its companion object, such as an enum entry.
              */
-            private fun kotlinPropertyOf(member: Member): KProperty<*>? {
+            private fun kotlinCallableOf(member: Member): KCallable<*>? {
                 val declaringClass = member.declaringClass
                 if (!declaringClass.isKotlinClass()) {
                     return null
                 }
                 val kotlinClass = declaringClass.kotlin
-                val callable = kotlinClass.declaredCallableOf(member)
+                return kotlinClass.declaredCallableOf(member)
                     ?: kotlinClass.companionObject?.declaredCallableOf(member)
                     ?: throw KotlinTagResolutionException(
                         "${AnnotationBasedKotlinTagResolver::class.simpleName} supports tags in a Kotlin class on " +
                             "its properties and functions and on those of its companion object only, but the tagged " +
                             "member ${member.name} of ${declaringClass.name} is none of them",
                     )
-                return callable as? KProperty<*>
             }
 
             /**
@@ -225,14 +230,12 @@ class AnnotationBasedKotlinTagResolver : TagResolver {
                 this != null && name == method.name && returnType == method.returnType &&
                     parameterTypes.contentEquals(method.parameterTypes)
 
-            private fun memberIdentifierName(method: Method): String {
-                val name = method.name
-                return if (name.startsWith("get") && name.length >= 4 && Character.isUpperCase(name[3])) {
+            private fun memberIdentifierName(name: String): String =
+                if (name.startsWith("get") && name.length >= 4 && Character.isUpperCase(name[3])) {
                     name.substring(3, 4).lowercase(Locale.getDefault()) + name.substring(4)
                 } else {
                     name
                 }
-            }
         }
     }
 
