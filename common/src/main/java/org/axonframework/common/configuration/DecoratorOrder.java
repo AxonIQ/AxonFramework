@@ -80,15 +80,15 @@ public final class DecoratorOrder {
     public static final int DEFAULT = 0;
 
     /**
+     * Order of the decorators that late-bind a hierarchical, parent-aware variant of a component. It is applied late,
+     * yet still allows users to register decorators after it.
+     */
+    public static final int HIERARCHICAL = OUTERMOST >> 1;
+
+    /**
      * Order of the tracing decorators. They are positioned outside of the {@link #INTERCEPTING} and {@link #RETRYING}
      * decorators, resulting in a stack of {@code Tracing(...(Intercepting(Simple...)))}, yet leave room for custom
      * decorators to wrap them.
      */
     public static final int TRACING = OUTERMOST - 1000;
-
-    /**
-     * Order of the decorators that late-bind a hierarchical, parent-aware variant of a component. It is applied late,
-     * yet still allows users to register decorators after it.
-     */
-    public static final int HIERARCHICAL = OUTERMOST >> 1;
 }
