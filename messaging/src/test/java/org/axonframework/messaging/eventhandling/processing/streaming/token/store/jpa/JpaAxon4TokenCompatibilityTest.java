@@ -20,6 +20,7 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityManagerFactory;
 import jakarta.persistence.EntityTransaction;
 import jakarta.persistence.Persistence;
+import org.axonframework.common.jpa.JpaCompatibility;
 import org.axonframework.conversion.ConversionException;
 import org.axonframework.conversion.Converter;
 import org.axonframework.conversion.TestConverter;
@@ -29,12 +30,9 @@ import org.axonframework.messaging.eventhandling.processing.streaming.token.Glob
 import org.axonframework.messaging.eventhandling.processing.streaming.token.MergedTrackingToken;
 import org.axonframework.messaging.eventhandling.processing.streaming.token.TrackingToken;
 import org.axonframework.messaging.eventhandling.processing.streaming.token.store.ConfigToken;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Nested;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.api.*;
+import org.junit.jupiter.params.*;
+import org.junit.jupiter.params.provider.*;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -75,9 +73,10 @@ class JpaAxon4TokenCompatibilityTest {
                     + "\"currentToken\":{\"@class\":\"" + AXON_4_GLOBAL + "\",\"globalIndex\":5},"
                     + "\"context\":null}";
     private static final String CONFIG_JSON = "{\"config\":{\"id\":\"abc\"}}";
+    private static final Map<Object, Object> NO_PROPERTIES = Map.of();
 
     private final EntityManagerFactory entityManagerFactory = Persistence.createEntityManagerFactory("tokenstore");
-    private final EntityManager entityManager = entityManagerFactory.createEntityManager();
+    private final EntityManager entityManager = entityManagerFactory.createEntityManager(NO_PROPERTIES);
 
     private EntityTransaction transaction;
 
@@ -105,13 +104,16 @@ class JpaAxon4TokenCompatibilityTest {
                                          new GlobalSequenceTrackingToken(0L), converter);
         entityManager.persist(seed);
         entityManager.flush();
-        entityManager.createQuery("UPDATE TokenEntry t SET t.tokenType = :type, t.token = :bytes "
-                                          + "WHERE t.processorName = :name AND t.segment = :segment")
-                     .setParameter("type", axon4TokenType)
-                     .setParameter("bytes", tokenJson.getBytes(StandardCharsets.UTF_8))
-                     .setParameter("name", PROCESSOR_NAME)
-                     .setParameter("segment", Segment.ROOT_SEGMENT.getSegmentId())
-                     .executeUpdate();
+        JpaCompatibility.createQuery(
+                                entityManager,
+                                "UPDATE TokenEntry t SET t.tokenType = :type, t.token = :bytes "
+                                        + "WHERE t.processorName = :name AND t.segment = :segment"
+                        )
+                        .setParameter("type", axon4TokenType)
+                        .setParameter("bytes", tokenJson.getBytes(StandardCharsets.UTF_8))
+                        .setParameter("name", PROCESSOR_NAME)
+                        .setParameter("segment", Segment.ROOT_SEGMENT.getSegmentId())
+                        .executeUpdate();
         entityManager.clear();
         return entityManager.find(TokenEntry.class,
                                   new TokenEntry.PK(PROCESSOR_NAME, Segment.ROOT_SEGMENT.getSegmentId()));

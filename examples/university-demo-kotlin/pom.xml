@@ -31,7 +31,7 @@
 
     <properties>
         <!-- region [maven-project] -->
-        <kotlin.version>2.4.21</kotlin.version>
+        <kotlin.version>2.5.0</kotlin.version>
         <kotlin.compiler.apiVersion>2.2</kotlin.compiler.apiVersion>
         <kotlin.compiler.languageVersion>2.2</kotlin.compiler.languageVersion>
         <!-- endregion [maven-project] -->
@@ -41,7 +41,7 @@
 
         <!-- region [dependencies-test] -->
         <assertj.version>3.27.7</assertj.version>
-        <awaitility.version>4.3.0</awaitility.version>
+        <awaitility.version>4.4.0</awaitility.version>
         <hamcrest.version>3.0</hamcrest.version>
         <junit.version>6.0.3</junit.version>
         <mockito-kotlin.version>6.0.0</mockito-kotlin.version>

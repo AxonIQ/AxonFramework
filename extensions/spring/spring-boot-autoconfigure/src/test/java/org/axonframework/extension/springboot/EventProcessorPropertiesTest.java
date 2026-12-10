@@ -24,6 +24,8 @@ import org.axonframework.messaging.eventhandling.processing.streaming.token.stor
 import org.axonframework.messaging.eventhandling.processing.streaming.token.store.inmemory.InMemoryTokenStore;
 import org.junit.jupiter.api.*;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
+import org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration;
+import org.springframework.boot.autoconfigure.orm.jpa.HibernateJpaAutoConfiguration;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -78,6 +80,17 @@ class EventProcessorPropertiesTest {
                     // when / then - the conventional bean name wins over an ambiguous type-level lookup
                     .run(context -> assertThat(selectedTokenStore(context.getBean(AxonConfiguration.class)))
                             .isSameAs(context.getBean("tokenStore", TokenStore.class)));
+        }
+
+        @Test
+        void failsToStartWhenNoTokenStoreBeanExists() {
+            // given - no TokenStore bean, and no DataSource or JPA that would add a persistent one
+            new ApplicationContextRunner()
+                    .withUserConfiguration(NoTokenStoreContext.class)
+                    // when / then - Spring keeps failing fast instead of falling back to an in-memory store
+                    .run(context -> assertThat(context)
+                            .getFailure()
+                            .hasStackTraceContaining("Could not find a mandatory TokenStore with name 'tokenStore'"));
         }
 
         @Test
@@ -151,6 +164,22 @@ class EventProcessorPropertiesTest {
         public TokenStore customTokenStore() {
             return new InMemoryTokenStore();
         }
+
+        @SuppressWarnings("unused")
+        @Component
+        public static class EventHandlingComponent {
+
+            @SuppressWarnings("unused")
+            @EventHandler
+            public void on(String event) {
+                // a handler is required for a pooled processor to be constructed at all
+            }
+        }
+    }
+
+    @Configuration
+    @EnableAutoConfiguration(exclude = {DataSourceAutoConfiguration.class, HibernateJpaAutoConfiguration.class})
+    static class NoTokenStoreContext {
 
         @SuppressWarnings("unused")
         @Component
