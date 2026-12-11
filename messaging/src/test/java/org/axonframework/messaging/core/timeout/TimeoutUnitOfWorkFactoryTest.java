@@ -16,10 +16,15 @@
 package org.axonframework.messaging.core.timeout;
 
 import org.axonframework.common.FutureUtils;
+import org.axonframework.messaging.commandhandling.CommandMessage;
+import org.axonframework.messaging.commandhandling.GenericCommandMessage;
+import org.axonframework.messaging.commandhandling.interception.CommandSequencingInterceptor;
 import org.axonframework.messaging.core.EmptyApplicationContext;
 import org.axonframework.messaging.core.MessageStream;
+import org.axonframework.messaging.core.MessageType;
 import org.axonframework.messaging.core.unitofwork.SimpleUnitOfWorkFactory;
 import org.axonframework.messaging.core.unitofwork.UnitOfWork;
+import org.axonframework.messaging.core.unitofwork.UnitOfWorkConfiguration;
 import org.axonframework.messaging.core.unitofwork.UnitOfWorkTestUtils;
 import org.axonframework.messaging.eventhandling.EventHandler;
 import org.axonframework.messaging.eventhandling.EventMessage;
@@ -28,6 +33,7 @@ import org.axonframework.messaging.eventhandling.interception.EventMessageHandle
 import org.junit.jupiter.api.*;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
@@ -313,6 +319,76 @@ class TimeoutUnitOfWorkFactoryTest {
             assertTrue(result.isCompletedExceptionally());
             assertInstanceOf(AxonTimeoutException.class, result.exceptionNow());
         }
+    }
+
+    @Test
+    void failsTheUnitOfWorkAtTheTimeoutWhenAPhaseResultNeverCompletes() {
+        UnitOfWork uow = createTimeoutFactory(100).create(UUID.randomUUID().toString());
+        AtomicReference<Thread> finallyThread = new AtomicReference<>();
+        uow.onInvocation(context -> new CompletableFuture<>());
+        uow.doFinally(context -> finallyThread.set(Thread.currentThread()));
+
+        CompletableFuture<Void> result = uow.execute();
+        await().atMost(2, TimeUnit.SECONDS).until(result::isDone);
+
+        assertTrue(result.isCompletedExceptionally());
+        assertInstanceOf(AxonTimeoutException.class, result.exceptionNow());
+        assertNotNull(finallyThread.get(), "The doFinally handlers must run once the timeout ends the unit of work");
+        assertFalse(finallyThread.get().getName().startsWith("axon-janitor"),
+                    "The janitor thread fires every timeout, so it must not run what waits for the unit of work");
+    }
+
+    @Test
+    void releasesTheThreadThatWaitsForAPhaseResultThatNeverCompletes() throws Exception {
+        try (ExecutorService callerThread = Executors.newSingleThreadExecutor()) {
+            TimeoutUnitOfWorkFactory factory = new TimeoutUnitOfWorkFactory(
+                    new SimpleUnitOfWorkFactory(EmptyApplicationContext.INSTANCE,
+                                                UnitOfWorkConfiguration::forcedSameThreadInvocation),
+                    "TestComponent", 100, 500, 10, executor
+            );
+            UnitOfWork uow = factory.create(UUID.randomUUID().toString());
+            CompletableFuture<Void> pendingWork = new CompletableFuture<>();
+            uow.onInvocation(context -> pendingWork);
+
+            try {
+                // With same-thread invocations the caller stays inside execute() until the phase result is in.
+                CompletableFuture<Void> result = callerThread.submit(uow::execute).get(2, TimeUnit.SECONDS);
+
+                assertTrue(result.isCompletedExceptionally());
+                assertInstanceOf(AxonTimeoutException.class, result.exceptionNow());
+            } finally {
+                // Lets the caller thread go if it is still waiting, so closing its executor cannot hang the test.
+                pendingWork.complete(null);
+            }
+        }
+    }
+
+    @Test
+    void handlesTheNextSequencedCommandOnceTheUnitOfWorkOfTheOneInProgressTimesOut() {
+        CommandSequencingInterceptor<CommandMessage> sequencing =
+                new CommandSequencingInterceptor<>((command, context) -> Optional.of("sequence"));
+        CommandMessage command = new GenericCommandMessage(new MessageType("command"), "payload");
+        AtomicBoolean nextHandled = new AtomicBoolean(false);
+
+        CompletableFuture<?> inProgress =
+                createTimeoutFactory(100).create(UUID.randomUUID().toString()).executeWithResult(
+                        context -> sequencing.interceptOnHandle(
+                                command, context, (message, ctx) -> MessageStream.fromFuture(new CompletableFuture<>())
+                        ).first().asCompletableFuture()
+                );
+        CompletableFuture<?> next =
+                createTimeoutFactory(5000).create(UUID.randomUUID().toString()).executeWithResult(
+                        context -> sequencing.interceptOnHandle(command, context, (message, ctx) -> {
+                            nextHandled.set(true);
+                            return MessageStream.empty();
+                        }).first().asCompletableFuture()
+                );
+        await().atMost(2, TimeUnit.SECONDS).until(next::isDone);
+
+        assertTrue(inProgress.isCompletedExceptionally());
+        assertInstanceOf(AxonTimeoutException.class, inProgress.exceptionNow());
+        assertTrue(nextHandled.get(), "The command that waited for the timed out one must be handled");
+        assertFalse(next.isCompletedExceptionally());
     }
 
     private CompletableFuture<?> execute(TimeoutUnitOfWorkFactory factory, EventHandler terminalHandler) {

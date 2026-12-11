@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Future;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
@@ -59,6 +60,7 @@ class AxonTimeLimitedTask {
     @Nullable
     private final String callerClassName; // stored as name to avoid getName() on every stack frame check
     private final Set<Thread> activeThreads = ConcurrentHashMap.newKeySet();
+    private final List<Runnable> timeoutListeners = new CopyOnWriteArrayList<>();
 
     // These fields are written by the janitor thread (scheduled warnings/interrupts) and read by the handling
     // thread (or vice versa), so they must be volatile to guarantee cross-thread visibility. Without it, a write
@@ -199,6 +201,21 @@ class AxonTimeLimitedTask {
      */
     void unbind(Thread thread) {
         activeThreads.remove(thread);
+    }
+
+    /**
+     * Registers a {@code listener} that is invoked when the {@code timeout} is reached, after every bound thread was
+     * interrupted.
+     * <p>
+     * An interrupt only reaches work that holds a {@link Thread}. Work that returned a result that is still pending
+     * holds none, so this is the only way to end it at the timeout. The {@code listener} is invoked on the thread of
+     * the {@code scheduledExecutorService}, which fires the timeout of every other task as well, so it must return
+     * quickly.
+     *
+     * @param listener the listener to invoke when the timeout is reached
+     */
+    void onTimeout(Runnable listener) {
+        timeoutListeners.add(listener);
     }
 
     /**
@@ -378,13 +395,14 @@ class AxonTimeLimitedTask {
     private void scheduleInterrupt(long remainingTimeout) {
         try {
             currentScheduledFuture = scheduledExecutorService.schedule(() -> {
+                boolean timedOut = false;
                 synchronized (lock) {
                     if (!completed && !interrupted) {
                         List<Thread> threads = List.copyOf(activeThreads);
                         if (threads.isEmpty()) {
                             logger.error("{} has exceeded its timeout of [{}ms]. No thread is processing it, as it "
-                                                 + "is waiting for an asynchronous result. It will fail with a "
-                                                 + "timeout once that result completes.",
+                                                 + "is waiting for an asynchronous result. It fails with a timeout "
+                                                 + "without waiting for that result.",
                                          taskName, timeout);
                         } else {
                             logger.error("{} has exceeded its timeout of [{}ms]. Interrupting thread(s).\n{}",
@@ -392,7 +410,12 @@ class AxonTimeLimitedTask {
                         }
                         interrupted = true;
                         activeThreads.forEach(Thread::interrupt);
+                        timedOut = true;
                     }
+                }
+                if (timedOut) {
+                    // Outside the lock: a listener may end up calling complete(), from any thread.
+                    timeoutListeners.forEach(Runnable::run);
                 }
             }, remainingTimeout, TimeUnit.MILLISECONDS);
         } catch (RejectedExecutionException e) {

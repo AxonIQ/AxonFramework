@@ -107,6 +107,41 @@ class AxonTimeLimitedTaskTest {
     }
 
     @Test
+    void invokesTimeoutListenersWhenTheTimeoutIsExceeded() throws InterruptedException {
+        ScheduledThreadPoolExecutor executor = AxonTaskJanitor.createExecutor();
+        AxonTimeLimitedTask testSubject = new AxonTimeLimitedTask(
+                "My test task", 100, 100, 1, executor, AxonTaskJanitor.LOGGER, null
+        );
+        AtomicBoolean listenerInvoked = new AtomicBoolean(false);
+        testSubject.onTimeout(() -> listenerInvoked.set(true));
+
+        testSubject.start();
+
+        await().atMost(1, TimeUnit.SECONDS).untilTrue(listenerInvoked);
+        assertTrue(testSubject.isInterrupted());
+        // Awaiting termination to ensure none of the AxonTimeLimitedTask hang
+        executor.awaitTermination(250, TimeUnit.MILLISECONDS);
+    }
+
+    @Test
+    void doesNotInvokeTimeoutListenersWhenTheTaskCompletesBeforeTheTimeout() throws InterruptedException {
+        ScheduledThreadPoolExecutor executor = AxonTaskJanitor.createExecutor();
+        AxonTimeLimitedTask testSubject = new AxonTimeLimitedTask(
+                "My test task", 100, 100, 1, executor, AxonTaskJanitor.LOGGER, null
+        );
+        AtomicBoolean listenerInvoked = new AtomicBoolean(false);
+        testSubject.onTimeout(() -> listenerInvoked.set(true));
+
+        testSubject.start();
+        testSubject.complete();
+        Thread.sleep(200);
+
+        assertFalse(listenerInvoked.get());
+        // Awaiting termination to ensure none of the AxonTimeLimitedTask hang
+        executor.awaitTermination(250, TimeUnit.MILLISECONDS);
+    }
+
+    @Test
     void bindToCurrentThreadRedirectsTheScheduledInterruptToTheRebindThread() throws InterruptedException {
         ScheduledThreadPoolExecutor executor = AxonTaskJanitor.createExecutor();
         AxonTimeLimitedTask testSubject = new AxonTimeLimitedTask(
