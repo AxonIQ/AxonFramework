@@ -110,4 +110,10 @@ include::example$extensions/kotlin/eventsourcing/TagResolverExamples.kt[tag=migr
 +
 A creation command that an entity handles without loading first, however, is checked for conflicts only with the tags of the first tagged event it appends, which have the values of the active resolver, so it misses a conflicting event stored with the old values.
 If the application has such commands, register the resolver before the first event is stored.
+
+With the `AggregateBasedJpaEventStorageEngine`, the value of an event's single tag is the identifier of its aggregate.
+When a switch changes that value, the new events of an entity get a new identifier and a sequence that starts again.
+Criteria that match both values read the events of each identifier in turn, in no defined order.
+An append under one identifier is not checked against the events appended under the other.
+With this engine, register the resolver before the first event is stored.
 ====
