@@ -55,6 +55,11 @@ import kotlin.streams.asSequence
  * (`@delegate:EventTag`) are tagged as the [AnnotationBasedTagResolver] tags them. Everything else about the supported
  * members is the same as well: the members inspected, the keys, the `null` values that give no tag (also when such a
  * `null` stands for a value of a value class over a nullable type), and the expansion of `Iterable` and `Map` values.
+ * Beyond these differences and what is described below, this resolver supports nothing that the
+ * [AnnotationBasedTagResolver] does not support, and a tag that the [AnnotationBasedTagResolver] rejects is rejected
+ * here too, possibly with a [KotlinTagResolutionException]. For example, Kotlin compiles a property or function that a
+ * value class payload declares, other than its underlying property, to a static method that takes the underlying value,
+ * so a tag on it is rejected.
  *
  * Tag values are stored with the events, so this resolver is never registered automatically: switching to it changes
  * the tags of new events only. Register it explicitly, preferably before the first event is stored:
@@ -68,11 +73,12 @@ import kotlin.streams.asSequence
  * are resolved through Java reflection only. Supported are tags on the properties and functions that a Kotlin class or
  * one of its superclasses or interfaces declares, on the members of their companion objects that the JVM places in the
  * class (`@JvmField` and `const val` properties, the backing fields of other properties, and `@JvmStatic` functions and
- * getters), and on any member of a Java class. Any other tagged member of a Kotlin class, such as an enum entry, is not
- * supported: resolving an event of such a payload type throws a [KotlinTagResolutionException] that names the member.
- * A failure in reading a member or in building its tags is thrown as a [KotlinTagResolutionException] as well. A
- * supported payload type none of whose tagged members needs boxing or a different default key, or that has an invalid
- * tagged method, is resolved as a whole by an [AnnotationBasedTagResolver], so a failure in resolving it is an
+ * getters), and on any member of a Java class. Any other tagged member of a Kotlin class, such as an enum entry or the
+ * boxed getter that `@JvmExposeBoxed` adds to a value class property, is not supported: resolving an event of such a
+ * payload type throws a [KotlinTagResolutionException] that names the member. A failure in reading a member or in
+ * building its tags is thrown as a [KotlinTagResolutionException] as well. A supported payload type none of whose
+ * tagged members needs boxing or a different default key, or that has an invalid tagged method, is resolved as a whole
+ * by an [AnnotationBasedTagResolver], so a failure in resolving it is an
  * [AnnotationBasedTagResolver.TagResolutionException].
  *
  * @author Alexey Afanasyev

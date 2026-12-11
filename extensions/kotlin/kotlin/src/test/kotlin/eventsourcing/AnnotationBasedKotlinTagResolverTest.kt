@@ -322,6 +322,8 @@ internal class AnnotationBasedKotlinTagResolverTest {
             return Stream.of(
                 argumentSet("a tagged function with a parameter", WithParameter()),
                 argumentSet("a tagged function returning Unit", ReturningUnit()),
+                // Kotlin compiles it to a static method that takes the underlying value.
+                argumentSet("a computed property of a value class payload", ComputedLabel(courseId())),
             )
         }
     }
@@ -667,6 +669,13 @@ internal class AnnotationBasedKotlinTagResolverTest {
 
     @JvmInline
     value class EnrollmentKey(@field:EventTag(key = "course") val courseId: CourseId)
+
+    @JvmInline
+    value class ComputedLabel(val courseId: CourseId) {
+        @get:EventTag(key = "label")
+        val label: String
+            get() = "label-$courseId"
+    }
 
     companion object {
 

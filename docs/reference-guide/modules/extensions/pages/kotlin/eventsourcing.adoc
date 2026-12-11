@@ -60,10 +60,15 @@ A getter annotated through `@get:EventTag` without a key also gets a key derived
 A tagged function that returns a value class is tagged the same way, and keyed as if its name were not mangled.
 A value class that is an `Iterable` or a `Map` is expanded into its items, and a value class property whose JVM member holds `null` gives no tag, also when the `null` stands for a value of a value class over a nullable type.
 All other supported members, including a tag on the delegate of a delegated property, get the same tags as with `AnnotationBasedTagResolver`.
+Beyond that, it supports nothing that `AnnotationBasedTagResolver` does not support.
+A tag that `AnnotationBasedTagResolver` rejects is rejected here too, possibly with a `KotlinTagResolutionException`.
 
 Supported are tags on the properties and functions that a Kotlin class or one of its superclasses or interfaces declares, and on any member of a Java class.
 Of a companion object, the members that the JVM places in the class are supported: `@JvmField` and `const val` properties, the backing fields of other properties, and `@JvmStatic` functions and getters.
+A value class payload cannot be tagged on the properties and functions it declares, other than its underlying property.
+Kotlin compiles them to static methods that take the underlying value, so tags on them are rejected.
 Any other tagged member of a Kotlin class, such as an enum entry, makes the resolver throw a `KotlinTagResolutionException` that names the member.
+So does the boxed getter that `@JvmExposeBoxed` or `-Xjvm-expose-boxed` adds to a tagged value class property.
 A failure in reading a member or in building its tags is thrown as a `KotlinTagResolutionException` too.
 A payload of supported members, none of which needs boxing or a different default key, goes to the default resolver.
 So does a payload of supported members with a tagged function that has parameters or returns nothing.
