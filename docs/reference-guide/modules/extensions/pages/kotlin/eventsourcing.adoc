@@ -102,7 +102,9 @@ So does a tagged function without a key that returns a value class.
 Their key changes from the mangled JVM name, such as `courseId-<hash>`, to `courseId`.
 Such a getter or function whose value class is itself a `Map` keeps its entry keys.
 A value class may wrap a `Map` or an `Iterable` without being one, and its JVM member may hold the wrapped value.
-Such a member was tagged once per entry or item, and now gets one tag with the `toString()` of the value class.
+Such a member was tagged once per entry or item of the wrapped value, under the key it had for a single value.
+A wrapped `Map` tagged without a key used its entry keys instead, also through a getter or function, never the JVM name.
+Now such a member gets the `toString()` of the value class as its tag value, under the key given above.
 Criteria that select the events stored before the switch need the old key with the old value.
 
 * Register the resolver before the first event is stored, or
