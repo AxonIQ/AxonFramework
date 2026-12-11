@@ -45,7 +45,7 @@ class ConcatenatingMessageStream<M extends Message> extends AbstractMessageStrea
      * - callback threads from the currently active stream invoking signalProgress() indirectly
      *
      * All mutable state (streams, active, and stream lifecycle transitions) is only accessed from
-     * fetchNext(), terminalState(), onCompleted() and describeDelegates(), which AbstractMessageStream
+     * fetchNext(), onCompleted() and describeDelegates(), which AbstractMessageStream
      * never runs concurrently with each other, and orders consecutive calls of.
      *
      * Key properties:
@@ -91,14 +91,6 @@ class ConcatenatingMessageStream<M extends Message> extends AbstractMessageStrea
         } while (switchStream());
 
         return FetchResult.completed();
-    }
-
-    @Override
-    protected FetchResult.NoValue<Entry<M>> terminalState() {
-        FetchResult.NoValue<Entry<M>> state = terminalStateOf(active);
-
-        // With streams left to concatenate, only a failure ends this stream; exhaustion switches to the next.
-        return streams.isEmpty() || state instanceof FetchResult.Error ? state : FetchResult.notReady();
     }
 
     private boolean switchStream() {

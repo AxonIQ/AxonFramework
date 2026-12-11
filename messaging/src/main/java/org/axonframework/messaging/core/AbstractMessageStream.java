@@ -59,8 +59,9 @@ import static org.axonframework.messaging.core.MessageStreamUtils.NO_OP_CALLBACK
  *     <li>the stream completes (normally or exceptionally)</li>
  * </ul>
  * Invocation of the callback does not guarantee that entries are available; consumers must
- * always re-check the stream using {@link #next()}, {@link #peek()}, {@link #isCompleted()},
- * and {@link #error()}.
+ * always re-check the stream by reading from it, using {@link #next()}, {@link #peek()} or
+ * {@link #hasNextAvailable()}, and only then check {@link #isCompleted()} and {@link #error()}, as these
+ * report only what a read observed. See {@link MessageStream} for the pattern.
  * <p>
  * When the callback is invoked because of a progress signal, it runs on the thread that signaled, which is usually a
  * thread shared with other streams, such as the one notifying all streams of a data source at once. The callback must
@@ -162,7 +163,12 @@ public abstract class AbstractMessageStream<M extends Message> implements Messag
         static <M extends Message> FetchResult<Entry<M>> of(MessageStream<M> delegate) {
             return delegate.next()
                 .map(FetchResult::of)
-                .orElseGet(() -> terminalStateOf(delegate));
+                .orElseGet(() -> delegate.isCompleted()
+                    ? delegate.error()
+                        .map(FetchResult::<Entry<M>>error)
+                        .orElse(FetchResult.completed())
+                    : FetchResult.notReady()
+                );
         }
 
         /**
@@ -185,7 +191,7 @@ public abstract class AbstractMessageStream<M extends Message> implements Messag
          * @return an {@link Error} representing the failure, never {@code null}
          * @throws NullPointerException if {@code error} is {@code null}
          */
-        static <T extends Entry<?>> NoValue<T> error(Throwable error) {
+        static <T extends Entry<?>> FetchResult<T> error(Throwable error) {
             return new Error<>(error);
         }
 
@@ -197,8 +203,8 @@ public abstract class AbstractMessageStream<M extends Message> implements Messag
          * @return a {@link Completed} result
          */
         @SuppressWarnings("unchecked")
-        static <T extends Entry<?>> NoValue<T> completed() {
-            return (NoValue<T>) Completed.INSTANCE;
+        static <T extends Entry<?>> FetchResult<T> completed() {
+            return (FetchResult<T>) Completed.INSTANCE;
         }
 
         /**
@@ -209,19 +215,8 @@ public abstract class AbstractMessageStream<M extends Message> implements Messag
          * @return a {@link NotReady} result
          */
         @SuppressWarnings("unchecked")
-        static <T extends Entry<?>> NoValue<T> notReady() {
-            return (NoValue<T>) NotReady.INSTANCE;
-        }
-
-        /**
-         * A {@link FetchResult} that carries no value: either {@link Error}, {@link Completed} or {@link NotReady}.
-         *
-         * @param <T> the entry type
-         * @since 5.5.0
-         */
-        sealed interface NoValue<T extends @Nullable Entry<?>> extends FetchResult<T>
-                permits Error, Completed, NotReady {
-
+        static <T extends Entry<?>> FetchResult<T> notReady() {
+            return (FetchResult<T>) NotReady.INSTANCE;
         }
 
         /**
@@ -248,7 +243,7 @@ public abstract class AbstractMessageStream<M extends Message> implements Messag
          * @param <T>   the entry type
          * @param error the non-{@code null} error
          */
-        record Error<T extends Entry<?>>(Throwable error) implements NoValue<T> {
+        record Error<T extends Entry<?>>(Throwable error) implements FetchResult<T> {
 
             /**
              * Compact constructor ensuring the given {@code error} is not {@code null}.
@@ -265,7 +260,7 @@ public abstract class AbstractMessageStream<M extends Message> implements Messag
          *
          * @param <T> the entry type
          */
-        record Completed<T extends Entry<?>>() implements NoValue<T> {
+        record Completed<T extends Entry<?>>() implements FetchResult<T> {
 
             private static final Completed<?> INSTANCE = new Completed<>();
         }
@@ -276,7 +271,7 @@ public abstract class AbstractMessageStream<M extends Message> implements Messag
          *
          * @param <T> the entry type
          */
-        record NotReady<T extends Entry<?>>() implements NoValue<T> {
+        record NotReady<T extends Entry<?>>() implements FetchResult<T> {
 
             private static final NotReady<?> INSTANCE = new NotReady<>();
         }
@@ -296,11 +291,6 @@ public abstract class AbstractMessageStream<M extends Message> implements Messag
      * Consequently, completion may not invoke the callback either, because completion is reached
      * from consumer-side calls that hold the lock. Instead it records that a notification is owed
      * in callbackPending, and the consumer-side entry point flushes it after releasing the lock.
-     * isCompleted() does not flush, as other streams call it while holding their own lock; a
-     * notification it leaves owed is delivered by the next consumer-side call, or by the next
-     * signalProgress(). The latter is safe: a notification is only owed once the stream completed,
-     * and onCompleted(), the only thing that runs under this lock after completion and can cause
-     * signals, runs while no notification is recorded as owed.
      *
      * fetchNext() is the exception to "all state access under the lock": it runs without the lock
      * held, so a fetch that blocks only delays its own caller. The lock is held to claim the fetch
@@ -313,7 +303,7 @@ public abstract class AbstractMessageStream<M extends Message> implements Messag
      *   during its own fetch after that fetch returns, possibly with no entry, so the consumer is
      *   called back then. A fetch must therefore not signal progress for a state it then reports
      *   as NotReady, or every read owes a callback;
-     * - terminalState(), onCompleted() and the describe hooks are not invoked, as they use the
+     * - onCompleted() and the describe hooks are not invoked, as they use the
      *   same subclass state as fetchNext(). Completing the stream meanwhile, as close() does,
      *   leaves onCompleted() to the fetching thread, which runs it once its fetch returns, and
      *   discards that fetch's result. The stream's observable state is final as soon as it
@@ -427,8 +417,7 @@ public abstract class AbstractMessageStream<M extends Message> implements Messag
     /**
      * The thread making the {@link #fetchNext()} call that is in progress, or {@code null} if no fetch is in progress.
      * That call runs without this stream's lock held. While it is in progress, no other fetch is started, and
-     * {@link #terminalState()}, {@link #onCompleted()}, {@link #describeFlags()} and {@link #describeDelegates()} are
-     * not invoked.
+     * {@link #onCompleted()}, {@link #describeFlags()} and {@link #describeDelegates()} are not invoked.
      * <p>
      * Only access while synchronized on this class.
      */
@@ -521,9 +510,9 @@ public abstract class AbstractMessageStream<M extends Message> implements Messag
      * Implementations should not call this method directly, unless they are acting as
      * a consumer of another (sub)stream they own.
      * <p>
-     * When {@link #terminalState()} reports that the stream is exhausted or failed, and no peeked entry remains to be
-     * read, the stream completes accordingly, as with {@link #isCompleted()}. Otherwise, it completes as
-     * {@link #isClosedBeforeExhaustion() closed before exhaustion}.
+     * When a read already observed that the stream is exhausted or failed, the stream is completed and this method
+     * leaves that as it is. Otherwise, it completes as {@link #isClosedBeforeExhaustion() closed before exhaustion},
+     * also when the last entry was just read without a further read that would have observed the end.
      * <p>
      * Once this method returns, the stream's state is final: {@link #next()} and {@link #peek()} return an empty
      * {@link Optional}, {@link #hasNextAvailable()} returns {@code false}, {@link #isCompleted()} returns
@@ -542,8 +531,6 @@ public abstract class AbstractMessageStream<M extends Message> implements Messag
          */
 
         synchronized (this) {
-            observeTerminalState();
-
             if (!completed) {
                 this.closedBeforeExhaustion = true;
 
@@ -567,8 +554,7 @@ public abstract class AbstractMessageStream<M extends Message> implements Messag
      * <p>
      * If the stream is currently awaiting data (i.e., a previous call to {@link #next()} returned
      * no entry due to {@link FetchResult.NotReady}), this method invokes the registered callback.
-     * The same holds when the consumer is still owed a notification, as when {@link #isCompleted()}
-     * completed the stream. Otherwise, this method has no effect.
+     * Otherwise, this method has no effect.
      * <p>
      * This method may be invoked even if the stream is not currently awaiting data and is owed no
      * notification; in that case, the call has no effect.
@@ -602,11 +588,7 @@ public abstract class AbstractMessageStream<M extends Message> implements Messag
 
         /*
          * External progress signals should only be honored if the stream is currently
-         * in a state where it is awaiting data, or if the consumer is owed a notification
-         * that no consumer-side call delivered yet. The latter happens when isCompleted()
-         * completed the stream: a consumer of this stream that saw no reason to complete
-         * itself relies on this signal to be woken. Taking the owed notification here
-         * ensures it is delivered once.
+         * in a state where it is awaiting data.
          *
          * This method assumes that any state change that makes progress visible to
          * fetchNext() has already been fully published before signalProgress() is called.
@@ -640,11 +622,9 @@ public abstract class AbstractMessageStream<M extends Message> implements Messag
                 return;
             }
 
-            if (!awaitingData && !callbackPending) {
+            if (!awaitingData) {
                 return;
             }
-
-            this.callbackPending = false;
         }
 
         AbstractMessageStream<?> enclosing = HANDLING_SIGNAL.get();  // not null when signaled from within a callback
@@ -733,56 +713,16 @@ public abstract class AbstractMessageStream<M extends Message> implements Messag
         return Optional.ofNullable(error);
     }
 
-    /**
-     * {@inheritDoc}
-     * <p>
-     * Besides reporting completion observed by an earlier read, this method consults {@link #terminalState()} to
-     * detect a stream that has no further entries but was not yet read past its last one. When that reports a
-     * terminal state, the stream completes accordingly, which runs {@link #onCompleted()} and with it any completion
-     * handlers of the stream. If {@link #terminalState()} throws an exception, the stream completes exceptionally with
-     * that exception. While a {@link #fetchNext()} call is in progress, {@link #terminalState()} is not consulted, and
-     * this method reports only completion that was already observed.
-     * <p>
-     * The callback owed upon completion is not invoked by this method, as it may be called while the lock of another
-     * stream is held, and invoking callbacks there would violate the lock order of the concurrency model. The next
-     * consumer-side call ({@link #next()}, {@link #peek()}, {@link #hasNextAvailable()},
-     * {@link #setCallback(Runnable)} or {@link #close()}) invokes it instead, as does a subsequent
-     * {@link #signalProgress()} by the producer, whichever comes first.
-     */
     @Override
     public final synchronized boolean isCompleted() {
-        observeTerminalState();
-
         return completed;
     }
 
     /**
-     * Completes this stream when {@link #terminalState()} reports a terminal state, unless it already completed or
-     * holds a peeked entry. Completes it exceptionally when {@link #terminalState()} throws an exception. Does nothing
-     * while a fetch is in progress, as {@link #terminalState()} never runs concurrently with {@link #fetchNext()}.
-     */
-    private synchronized void observeTerminalState() {
-        if (!completed && peekedEntry == null && fetchingThread == null) {
-            try {
-                switch (terminalState()) {
-                    case FetchResult.Completed() -> complete();
-                    case FetchResult.Error(Throwable throwable) -> completeExceptionally(throwable);
-                    case FetchResult.NotReady() -> {
-                        // Not determinable without reading, so the stream stays open.
-                    }
-                }
-            }
-            catch (Exception e) {
-                completeExceptionally(e);
-            }
-        }
-    }
-
-    /**
      * Indicates whether this stream was {@link #close() closed} before it was exhausted: while it still held or could
-     * still produce {@link Entry entries}, or while it could not be determined without reading that it would not. A
-     * stream that completed because its source was exhausted or failed returns {@code false}, also when it was
-     * closed afterwards.
+     * still produce {@link Entry entries}, or before a read observed that it would not. A stream whose end was
+     * observed by a read, because its source was exhausted or failed, returns {@code false}, also when it was closed
+     * afterwards.
      * <p>
      * The outcome is final once {@link #onCompleted()} is invoked.
      *
@@ -791,51 +731,6 @@ public abstract class AbstractMessageStream<M extends Message> implements Messag
      */
     protected final synchronized boolean isClosedBeforeExhaustion() {
         return closedBeforeExhaustion;
-    }
-
-    /**
-     * Determines, <b>without consuming from its source</b>, whether no further {@link Entry entries} will arrive.
-     * <p>
-     * A source-backed stream determines this from state it already holds: an iterator with no next element, a buffer
-     * that was sealed and drained, a future that resolved and was handed out. A composed stream determines it from
-     * the stream it wraps, for which {@link #terminalStateOf(MessageStream)} is provided.
-     * <p>
-     * Implementations must not block, must not consume entries from the source, and must not complete or close the
-     * stream: returning the terminal result is how termination is reported, exactly as in {@link #fetchNext()}. If an
-     * implementation throws an exception, the stream completes exceptionally with that exception, as with
-     * {@link #fetchNext()}.
-     * <p>
-     * The default implementation returns {@link FetchResult.NotReady}, leaving completion to be observed by a read.
-     * <p>
-     * This method is never invoked concurrently with {@link #fetchNext()}, so implementations may use the same state
-     * without synchronizing it.
-     *
-     * @return {@link FetchResult.Completed} or {@link FetchResult.Error} when this stream is terminal,
-     * {@link FetchResult.NotReady} when that cannot be determined without reading
-     * @since 5.5.0
-     */
-    protected FetchResult.NoValue<Entry<M>> terminalState() {
-        return FetchResult.notReady();
-    }
-
-    /**
-     * Returns the terminal state of the given {@code delegate}, as reported by its {@link MessageStream#isCompleted()}
-     * and {@link MessageStream#error()}.
-     *
-     * @param delegate the stream to report the terminal state of
-     * @param <T>      the entry type of the returned result
-     * @return the terminal state the given {@code delegate} reports, or {@link FetchResult.NotReady} when it is not
-     * terminal
-     * @since 5.5.0
-     */
-    protected static <T extends Entry<?>> FetchResult.NoValue<T> terminalStateOf(MessageStream<?> delegate) {
-        if (!delegate.isCompleted()) {
-            return FetchResult.notReady();
-        }
-
-        return delegate.error()
-                       .<FetchResult.NoValue<T>>map(FetchResult::error)
-                       .orElseGet(FetchResult::completed);
     }
 
     @Override
@@ -1018,7 +913,7 @@ public abstract class AbstractMessageStream<M extends Message> implements Messag
      * Attempts to fetch the next available {@link Entry} from the underlying source.
      * <p>
      * This method is invoked exclusively by the enclosing AbstractMessageStream implementation. It is never
-     * executed concurrently with itself, {@link #terminalState()}, {@link #onCompleted()},
+     * executed concurrently with itself, {@link #onCompleted()},
      * {@link #describeFlags()} or {@link #describeDelegates()}, and consecutive calls are ordered, also
      * when made by different threads. Implementations may therefore assume single-threaded access to state
      * used only by these methods, and do not need to synchronize it.
@@ -1076,7 +971,7 @@ public abstract class AbstractMessageStream<M extends Message> implements Messag
      * with, if any.
      * <p>
      * This method is invoked exclusively by the enclosing AbstractMessageStream implementation, under this stream's
-     * lock. It is never executed concurrently with itself, {@link #fetchNext()} or {@link #terminalState()}.
+     * lock. It is never executed concurrently with itself or {@link #fetchNext()}.
      * Implementations may assume single-threaded access and do not need to provide their own synchronization for
      * correctness of this method.
      * <p>
@@ -1108,7 +1003,7 @@ public abstract class AbstractMessageStream<M extends Message> implements Messag
              * Mark the stream completed before running onCompleted(). Closing a delegate there may flush that
              * delegate's callback into signalProgress() of this stream, which must then be ignored instead of
              * invoking the consumer callback while this lock is held. Being completed also makes any reentrant
-             * completion, such as a completion handler calling isCompleted(), a no-op.
+             * completion a no-op.
              */
 
             this.completed = true;

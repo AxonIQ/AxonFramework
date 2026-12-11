@@ -194,12 +194,14 @@ class SingleValueMessageStreamTest extends MessageStreamTest<Message> {
             assertThat(ms.hasNextAvailable()).isTrue();
             assertThat(ms.peek()).isNotEmpty();
             assertThat(ms.next()).isNotEmpty();
-        }
 
-        @Test
-        void ensureStreamCompletesOnceTheSingleValueWasHandedOut() {
-            // the source resolved and its value was handed out, so the stream is completed
-            assertThat(ms.isCompleted()).isTrue();
+            /*
+             * Expect that the stream has not completed at this point. Streams
+             * should never complete before returning their last element, even
+             * if they know it was the last element.
+             */
+
+            assertThat(ms.isCompleted()).isFalse();
         }
 
         @Test
@@ -225,28 +227,18 @@ class SingleValueMessageStreamTest extends MessageStreamTest<Message> {
     class WhenSourceCancelled {
 
         @Test
-        void thenIsCompletedReportsTheCancellation() {
+        void shouldReportTheCancellationAsTheError() {
             // given
-            SingleValueMessageStream<Message> testSubject = new SingleValueMessageStream<>(new CompletableFuture<>());
+            CompletableFuture<MessageStream.Entry<Message>> source = new CompletableFuture<>();
+            MessageStream<Message> testSubject = new SingleValueMessageStream<>(source);
 
-            testSubject.asCompletableFuture().cancel(false);
+            // when
+            source.cancel(false);
 
-            // when / then
+            // then
+            assertThat(testSubject.hasNextAvailable()).isFalse();
             assertThat(testSubject.isCompleted()).isTrue();
-            assertThat(testSubject.error()).get().isInstanceOf(CancellationException.class);
-        }
-
-        @Test
-        void thenNextReportsTheCancellation() {
-            // given
-            SingleValueMessageStream<Message> testSubject = new SingleValueMessageStream<>(new CompletableFuture<>());
-
-            testSubject.asCompletableFuture().cancel(false);
-
-            // when / then
-            assertThat(testSubject.next()).isEmpty();
-            assertThat(testSubject.isCompleted()).isTrue();
-            assertThat(testSubject.error()).get().isInstanceOf(CancellationException.class);
+            assertThat(testSubject.error()).containsInstanceOf(CancellationException.class);
         }
     }
 }
