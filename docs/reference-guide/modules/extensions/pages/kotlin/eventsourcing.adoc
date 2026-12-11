@@ -65,7 +65,9 @@ Supported are tags on the properties and functions that a Kotlin class or one of
 Of a companion object, the members that the JVM places in the class are supported: `@JvmField` and `const val` properties, the backing fields of other properties, and `@JvmStatic` functions and getters.
 Any other tagged member of a Kotlin class, such as an enum entry, makes the resolver throw a `KotlinTagResolutionException` that names the member.
 A failure in reading a member or in building its tags is thrown as a `KotlinTagResolutionException` too.
-A payload without value class members, or with an invalid tagged function, is handed to `AnnotationBasedTagResolver` as a whole and fails with an `AnnotationBasedTagResolver.TagResolutionException` instead.
+A payload of supported members, none of which needs boxing or a different default key, goes to the default resolver.
+So does a payload of supported members with a tagged function that has parameters or returns nothing.
+A failure in resolving such a payload is an `AnnotationBasedTagResolver.TagResolutionException`.
 Either exception is thrown when an event is appended.
 When event tags are added to tracing spans, tags are also resolved before an event handler handles a stored event, so either exception is thrown there as well.
 

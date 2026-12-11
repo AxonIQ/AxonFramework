@@ -70,9 +70,10 @@ import kotlin.streams.asSequence
  * class (`@JvmField` and `const val` properties, the backing fields of other properties, and `@JvmStatic` functions and
  * getters), and on any member of a Java class. Any other tagged member of a Kotlin class, such as an enum entry, is not
  * supported: resolving an event of such a payload type throws a [KotlinTagResolutionException] that names the member.
- * A failure in reading a member or in building its tags is thrown as a [KotlinTagResolutionException] as well, except
- * for a supported payload type without a value class member, or with an invalid tagged method, which is resolved as a
- * whole by an [AnnotationBasedTagResolver] and fails with its [AnnotationBasedTagResolver.TagResolutionException].
+ * A failure in reading a member or in building its tags is thrown as a [KotlinTagResolutionException] as well. A
+ * supported payload type none of whose tagged members needs boxing or a different default key, or that has an invalid
+ * tagged method, is resolved as a whole by an [AnnotationBasedTagResolver], so a failure in resolving it is an
+ * [AnnotationBasedTagResolver.TagResolutionException].
  *
  * @author Alexey Afanasyev
  * @since 5.5.0
