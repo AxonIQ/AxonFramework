@@ -92,7 +92,12 @@ When using Spring Boot, declare a bean of type `TagResolver` that returns an `An
 The Kotlin extension never registers this resolver automatically, because tags are stored with the events.
 Stored events keep the tags they were appended with.
 After switching, new events with value class tags, including tags of `UInt` or `Duration` properties, get the `toString()` of the value class, so criteria built from the value class do not match the events stored before the switch.
-A value class property tagged through `@get:EventTag` without a key, or a function returning a value class tagged without a key, also changes its key from its mangled JVM name, such as `courseId-<hash>`, to `courseId`, unless its value is a `Map`, which keeps its entry keys.
+A value class property tagged through `@get:EventTag` without a key also changes its key.
+So does a tagged function without a key that returns a value class.
+Their key changes from the mangled JVM name, such as `courseId-<hash>`, to `courseId`.
+Such a getter or function whose value class is itself a `Map` keeps its entry keys.
+A value class may wrap a `Map` or an `Iterable` without being one, and its JVM member may hold the wrapped value.
+Such a member was tagged once per entry or item, and now gets one tag with the `toString()` of the value class.
 Criteria that select the events stored before the switch need the old key with the old value.
 
 * Register the resolver before the first event is stored, or

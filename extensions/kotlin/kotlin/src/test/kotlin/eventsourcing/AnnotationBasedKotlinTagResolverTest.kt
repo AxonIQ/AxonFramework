@@ -365,6 +365,11 @@ internal class AnnotationBasedKotlinTagResolverTest {
 
             data class IterableValueClass(@field:EventTag(key = "course") val courses: CourseIds)
 
+            data class WrappedCollections(
+                @field:EventTag val labels: Box<Map<String, String>> = Box(mapOf("region" to "eu")),
+                @field:EventTag(key = "item") val items: Box<List<String>> = Box(listOf("a", "b")),
+            )
+
             val course = courseId().toString()
             return Stream.of(
                 case("a value class property", CourseCreated(courseId()), Tag.of("course", course)),
@@ -426,6 +431,12 @@ internal class AnnotationBasedKotlinTagResolverTest {
                     IterableValueClass(CourseIds(listOf("a", "b"))),
                     Tag.of("course", "course_a"),
                     Tag.of("course", "course_b"),
+                ),
+                case(
+                    "value classes wrapping a Map and a List, tagged as one value instead of expanded",
+                    WrappedCollections(),
+                    Tag.of("labels", "box_{region=eu}"),
+                    Tag.of("item", "box_[a, b]"),
                 ),
                 case("a property of a value class payload", EnrollmentKey(courseId()), Tag.of("course", course)),
                 case(
