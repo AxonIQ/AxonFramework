@@ -1,7 +1,7 @@
 :navtitle: Event Sourcing
 = Event Sourcing
 
-This section describes the helpers for declaring and evolving event-sourced entities.
+This section describes the helpers for declaring and evolving event-sourced entities, and a tag resolver for Kotlin value classes.
 They live in the `org.axonframework.extension.kotlin.eventsourcing` package.
 
 [[entity-module]]
@@ -48,3 +48,79 @@ In the example below, a player joining always adds the player to the game, and s
 ----
 include::example$extensions/kotlin/eventsourcing/EvolveIfExamples.kt[tag=evolve-if,indent=0]
 ----
+
+[[tag-resolver]]
+== `AnnotationBasedKotlinTagResolver`
+
+A Kotlin `value class` property is usually stored on the JVM as the underlying value of the value class.
+The default `AnnotationBasedTagResolver` reads that JVM value, so it tags the property with the `toString()` of the underlying value, not with the `toString()` of the value class.
+A getter annotated through `@get:EventTag` without a key also gets a key derived from its mangled JVM name, such as `courseId-<hash>`.
+
+`AnnotationBasedKotlinTagResolver` tags such a property with the `toString()` of the value class, and keys such a getter by the property name.
+A tagged function that returns a value class is tagged the same way, and keyed as if its name were not mangled.
+A value class that is an `Iterable` or a `Map` is expanded into its items, and a value class property whose JVM member holds `null` gives no tag, also when the `null` stands for a value of a value class over a nullable type.
+All other supported members, including a tag on the delegate of a delegated property, get the same tags as with `AnnotationBasedTagResolver`.
+Beyond that, it supports nothing that `AnnotationBasedTagResolver` does not support.
+A tag that `AnnotationBasedTagResolver` rejects is rejected here too, possibly with a `KotlinTagResolutionException`.
+
+Supported are tags on the properties and functions that a Kotlin class or one of its superclasses or interfaces declares, and on any member of a Java class.
+Of a companion object, the members that the JVM places in the class are supported: `@JvmField` and `const val` properties, the backing fields of other properties, and `@JvmStatic` functions and getters.
+A value class payload cannot be tagged on the properties and functions it declares, other than its underlying property.
+Kotlin compiles them to static methods that take the underlying value, so tags on them are rejected.
+Any other tagged member of a Kotlin class, such as an enum entry, makes the resolver throw a `KotlinTagResolutionException` that names the member.
+So does the boxed getter that `@JvmExposeBoxed` or `-Xjvm-expose-boxed` adds to a tagged value class property.
+A failure in reading a member or in building its tags is thrown as a `KotlinTagResolutionException` too.
+A payload of supported members, none of which needs boxing or a different default key, goes to the default resolver.
+So does a payload of supported members with a tagged function that has parameters or returns nothing.
+A failure in resolving such a payload is an `AnnotationBasedTagResolver.TagResolutionException`.
+Either exception is thrown when an event is appended.
+When event tags are added to tracing spans, tags are also resolved before an event handler handles a stored event, so either exception is thrown there as well.
+
+With the event below, the default resolver tags `course=<uuid>`, while `AnnotationBasedKotlinTagResolver` tags `course=course-<uuid>`, which the criteria in the example match:
+
+[source,kotlin]
+----
+include::example$extensions/kotlin/eventsourcing/TagResolverExamples.kt[tag=value-class-tag,indent=0]
+----
+
+Register the resolver through the configuration API:
+
+[source,kotlin]
+----
+include::example$extensions/kotlin/eventsourcing/TagResolverExamples.kt[tag=register-kotlin-tag-resolver,indent=0]
+----
+
+When using Spring Boot, declare a bean of type `TagResolver` that returns an `AnnotationBasedKotlinTagResolver`, as described in xref:events:event-publishing.adoc#event_tagging[Event tagging].
+
+[IMPORTANT]
+====
+The Kotlin extension never registers this resolver automatically, because tags are stored with the events.
+Stored events keep the tags they were appended with.
+After switching, new events with value class tags, including tags of `UInt` or `Duration` properties, get the `toString()` of the value class, so criteria built from the value class do not match the events stored before the switch.
+A value class property tagged through `@get:EventTag` without a key also changes its key.
+So does a tagged function without a key that returns a value class.
+Their key changes from the mangled JVM name, such as `courseId-<hash>`, to `courseId`.
+Such a getter or function whose value class is itself a `Map` keeps its entry keys.
+A value class may wrap a `Map` or an `Iterable` without being one, and its JVM member may hold the wrapped value.
+Such a member was tagged once per entry or item of the wrapped value, under the key it had for a single value.
+A wrapped `Map` tagged without a key used its entry keys instead, also through a getter or function, never the JVM name.
+Now such a member gets the `toString()` of the value class as its tag value, under the key given above.
+Criteria that select the events stored before the switch need the old key with the old value.
+
+* Register the resolver before the first event is stored, or
+* build criteria that match both tag values while stored events with the old values remain relevant:
++
+[source,kotlin]
+----
+include::example$extensions/kotlin/eventsourcing/TagResolverExamples.kt[tag=migration-criteria,indent=0]
+----
++
+A creation command that an entity handles without loading first, however, is checked for conflicts only with the tags of the first tagged event it appends, which have the values of the active resolver, so it misses a conflicting event stored with the old values.
+If the application has such commands, register the resolver before the first event is stored.
+
+With the `AggregateBasedJpaEventStorageEngine`, the value of an event's single tag is the identifier of its aggregate.
+When a switch changes that value, the new events of an entity get a new identifier and a sequence that starts again.
+Criteria that match both values read the events of each identifier in turn, in no defined order.
+An append under one identifier is not checked against the events appended under the other.
+With this engine, register the resolver before the first event is stored.
+====
