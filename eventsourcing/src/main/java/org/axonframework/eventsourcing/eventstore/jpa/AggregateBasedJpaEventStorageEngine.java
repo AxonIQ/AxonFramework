@@ -363,7 +363,7 @@ public class AggregateBasedJpaEventStorageEngine implements EventStorageEngine {
         AtomicReference<GapAwareTrackingToken> cursorRef = new AtomicReference<>(tokenOperations.assertGapAwareTrackingToken(condition.position()));
         AtomicBoolean closed = new AtomicBoolean();
 
-        return new ContinuousMessageStream<>(
+        return ContinuousMessageStream.async(
                 () -> queryTokensAndEventsBy(cursorRef, condition, closed),
                 tae -> new SimpleEntry<>(convertToEventMessage(tae.event), buildTrackedContext(tae)),
                 (ms, r) -> {

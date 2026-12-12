@@ -50,7 +50,7 @@ public class ContinuousMessageStreamTest extends MessageStreamTest<EventMessage>
     @Override
     protected MessageStream<EventMessage> completedTestSubject(List<EventMessage> messages) {
         AtomicBoolean called = new AtomicBoolean(false);
-        return new ContinuousMessageStream<>(
+        return ContinuousMessageStream.async(
                 () -> CompletableFuture.completedFuture(called.getAndSet(true) ? List.of() : messages),
                 SimpleEntry::new,
                 (ms, r) -> () -> true
@@ -72,7 +72,7 @@ public class ContinuousMessageStreamTest extends MessageStreamTest<EventMessage>
     @Override
     protected MessageStream<EventMessage> failingTestSubject(List<EventMessage> messages, RuntimeException failure) {
         AtomicBoolean called = new AtomicBoolean(false);
-        return new ContinuousMessageStream<>(
+        return ContinuousMessageStream.async(
                 () -> {
                     if (!called.getAndSet(true) && !messages.isEmpty()) {
                         return CompletableFuture.completedFuture(messages);
@@ -104,7 +104,7 @@ public class ContinuousMessageStreamTest extends MessageStreamTest<EventMessage>
             List<EventMessage> capturedCursors = new ArrayList<>();
             AtomicReference<EventMessage> cursorRef = new AtomicReference<>(null);
 
-            ContinuousMessageStream<EventMessage> stream = new ContinuousMessageStream<>(
+            ContinuousMessageStream<EventMessage> stream = ContinuousMessageStream.async(
                     () -> {
                         capturedCursors.add(cursorRef.get());
                         if (capturedCursors.size() == 1) {
@@ -142,7 +142,7 @@ public class ContinuousMessageStreamTest extends MessageStreamTest<EventMessage>
             AtomicBoolean callbackInvoked = new AtomicBoolean();
             EventMessage expected = createRandomMessage();
 
-            ContinuousMessageStream<EventMessage> stream = new ContinuousMessageStream<>(
+            ContinuousMessageStream<EventMessage> stream = ContinuousMessageStream.async(
                     () -> {
                         fetchCalls.incrementAndGet();
                         return pendingFetch;
@@ -182,7 +182,7 @@ public class ContinuousMessageStreamTest extends MessageStreamTest<EventMessage>
             CompletableFuture<List<EventMessage>> pendingFetch = new CompletableFuture<>();
             AtomicBoolean callbackInvoked = new AtomicBoolean();
 
-            ContinuousMessageStream<EventMessage> stream = new ContinuousMessageStream<>(
+            ContinuousMessageStream<EventMessage> stream = ContinuousMessageStream.async(
                     () -> pendingFetch,
                     SimpleEntry::new,
                     (ms, r) -> () -> true
@@ -206,7 +206,7 @@ public class ContinuousMessageStreamTest extends MessageStreamTest<EventMessage>
             AtomicReference<Runnable> externalTrigger = new AtomicReference<>();
             AtomicBoolean callbackInvoked = new AtomicBoolean();
 
-            ContinuousMessageStream<EventMessage> stream = new ContinuousMessageStream<>(
+            ContinuousMessageStream<EventMessage> stream = ContinuousMessageStream.async(
                     () -> fetchCount.incrementAndGet() == 1
                             ? firstFetch
                             : CompletableFuture.completedFuture(List.of(expected)),
@@ -241,7 +241,7 @@ public class ContinuousMessageStreamTest extends MessageStreamTest<EventMessage>
             AtomicBoolean callbackInvoked = new AtomicBoolean();
             RuntimeException failure = new RuntimeException("db failure");
 
-            ContinuousMessageStream<EventMessage> stream = new ContinuousMessageStream<>(
+            ContinuousMessageStream<EventMessage> stream = ContinuousMessageStream.async(
                     () -> pendingFetch,
                     SimpleEntry::new,
                     (ms, r) -> () -> true
@@ -264,7 +264,7 @@ public class ContinuousMessageStreamTest extends MessageStreamTest<EventMessage>
             AtomicInteger callbackInvocations = new AtomicInteger();
             AtomicBoolean trackerCancelled = new AtomicBoolean();
 
-            ContinuousMessageStream<EventMessage> stream = new ContinuousMessageStream<>(
+            ContinuousMessageStream<EventMessage> stream = ContinuousMessageStream.async(
                     () -> pendingFetch,
                     SimpleEntry::new,
                     (ms, r) -> () -> trackerCancelled.compareAndSet(false, true)
@@ -289,7 +289,7 @@ public class ContinuousMessageStreamTest extends MessageStreamTest<EventMessage>
             EventMessage expected = createRandomMessage();
             CountDownLatch callbackTriggered = new CountDownLatch(1);
 
-            ContinuousMessageStream<EventMessage> stream = new ContinuousMessageStream<>(
+            ContinuousMessageStream<EventMessage> stream = ContinuousMessageStream.async(
                     () -> CompletableFuture.supplyAsync(() -> List.of(expected)),
                     SimpleEntry::new,
                     (ms, r) -> () -> true
@@ -325,7 +325,7 @@ public class ContinuousMessageStreamTest extends MessageStreamTest<EventMessage>
 
         @BeforeEach
         void setUp() {
-            stream = new ContinuousMessageStream<>(
+            stream = ContinuousMessageStream.async(
                 () -> firstFetch.getAndSet(false)
                         ? pendingFetch
                         : CompletableFuture.completedFuture(List.of()),
@@ -371,6 +371,31 @@ public class ContinuousMessageStreamTest extends MessageStreamTest<EventMessage>
 
             // then
             assertThat(consumerCalledBack.await(5, TimeUnit.SECONDS)).isTrue();
+        }
+    }
+
+    @Nested
+    class WhenCreatedWithSynchronousFetcher {
+
+        @Test
+        void synchronousFetcherDeliversMessagesAndHandlesEmptyPoll() {
+            // given
+            EventMessage expected = createRandomMessage();
+            AtomicBoolean delivered = new AtomicBoolean(false);
+            ContinuousMessageStream<EventMessage> stream = new ContinuousMessageStream<>(
+                    () -> delivered.getAndSet(true) ? List.of() : List.of(expected),
+                    SimpleEntry::new,
+                    (ms, r) -> () -> true
+            );
+
+            // when / then
+            assertThat(stream.next())
+                    .isPresent()
+                    .get()
+                    .extracting(MessageStream.Entry::message)
+                    .isEqualTo(expected);
+            assertThat(stream.next()).isEmpty();
+            assertThat(stream.isCompleted()).isFalse();
         }
     }
 }
