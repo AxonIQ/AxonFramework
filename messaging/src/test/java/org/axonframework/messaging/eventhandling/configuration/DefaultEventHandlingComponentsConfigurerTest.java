@@ -40,6 +40,7 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.InstanceOfAssertFactories.THROWABLE;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
@@ -171,6 +172,64 @@ class DefaultEventHandlingComponentsConfigurerTest {
         }
 
         @Test
+        void interceptorSeesErrorOfHandlerThatThrowsSynchronously() {
+            // given
+            List<String> invocationLog = new ArrayList<>();
+            var component = SimpleEventHandlingComponent.create("comp");
+            component.subscribe(new QualifiedName(String.class), (e, c) -> {
+                throw new IllegalStateException("boom");
+            });
+
+            var builtComponent = new DefaultEventHandlingComponentsConfigurer()
+                    .declarative("comp", cfg -> component)
+                    .intercepted(cfg -> (msg, ctx, chain) -> chain.proceed(msg, ctx).onErrorContinue(error -> {
+                        invocationLog.add("interceptor saw: " + error.getMessage());
+                        return MessageStream.failed(error);
+                    }))
+                    .toMap()
+                    .get("comp")
+                    .build(configurer.build());
+
+            // when
+            var result = builtComponent.handle(sampleEvent, STUB_PROCESSING_CONTEXT);
+
+            // then
+            assertThat(invocationLog).containsExactly("interceptor saw: boom");
+            assertThat(result.error()).get(THROWABLE).isInstanceOf(IllegalStateException.class).hasMessage("boom");
+        }
+
+        @Test
+        void tryCatchAroundProceedDoesNotCatchHandlerThatThrowsSynchronously() {
+            // given
+            List<String> invocationLog = new ArrayList<>();
+            var component = SimpleEventHandlingComponent.create("comp");
+            component.subscribe(new QualifiedName(String.class), (e, c) -> {
+                throw new IllegalStateException("boom");
+            });
+
+            var builtComponent = new DefaultEventHandlingComponentsConfigurer()
+                    .declarative("comp", cfg -> component)
+                    .intercepted(cfg -> (msg, ctx, chain) -> {
+                        try {
+                            return chain.proceed(msg, ctx);
+                        } catch (Exception e) {
+                            invocationLog.add("interceptor caught: " + e.getMessage());
+                            return MessageStream.empty();
+                        }
+                    })
+                    .toMap()
+                    .get("comp")
+                    .build(configurer.build());
+
+            // when
+            var result = builtComponent.handle(sampleEvent, STUB_PROCESSING_CONTEXT);
+
+            // then
+            assertThat(invocationLog).isEmpty();
+            assertThat(result.error()).get(THROWABLE).isInstanceOf(IllegalStateException.class).hasMessage("boom");
+        }
+
+        @Test
         void multipleInterceptorsAreInvokedInRegistrationOrder() {
             // given
             List<String> invocationLog = new ArrayList<>();
@@ -286,6 +345,33 @@ class DefaultEventHandlingComponentsConfigurerTest {
 
             // then
             assertThat(invocationLog).containsExactly("exceptionHandler");
+        }
+
+        @Test
+        void exceptionHandlerIsInvokedWhenHandlerThrowsSynchronously() {
+            // given
+            List<String> invocationLog = new ArrayList<>();
+            var component = SimpleEventHandlingComponent.create("comp");
+            component.subscribe(new QualifiedName(String.class), (e, c) -> {
+                throw new IllegalStateException("boom");
+            });
+
+            var builtComponent = new DefaultEventHandlingComponentsConfigurer()
+                    .declarative("comp", cfg -> component)
+                    .withExceptionHandler(c -> (event, context, error) -> {
+                        invocationLog.add("exceptionHandler saw: " + error.getMessage());
+                        return MessageStream.empty();
+                    })
+                    .toMap()
+                    .get("comp")
+                    .build(configurer.build());
+
+            // when
+            var result = builtComponent.handle(sampleEvent, STUB_PROCESSING_CONTEXT);
+
+            // then - the exception handler suppressed the error, as it does for a failed stream
+            assertThat(invocationLog).containsExactly("exceptionHandler saw: boom");
+            assertThat(result.error()).isEmpty();
         }
 
         @Test

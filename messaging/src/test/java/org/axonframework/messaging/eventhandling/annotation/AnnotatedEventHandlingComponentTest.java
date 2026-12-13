@@ -62,6 +62,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.InstanceOfAssertFactories.THROWABLE;
 import static org.axonframework.messaging.core.sequencing.SequentialPolicy.FULL_SEQUENTIAL_POLICY;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -351,10 +352,12 @@ class AnnotatedEventHandlingComponentTest {
 
         @Test
         void rejectsNullProcessingContext() {
-            // when-then
-            assertThrows(NullPointerException.class,
-                         () -> eventHandlingComponent.handle(eventMessage(0), null),
-                         "Processing Context may not be null");
+            // when
+            var result = eventHandlingComponent.handle(eventMessage(0), null);
+
+            // then
+            assertThat(result.error()).get(THROWABLE)
+                                      .isInstanceOf(NullPointerException.class);
         }
     }
 

@@ -130,7 +130,12 @@ public class SimpleEventHandlingComponent implements
         MessageStream<Message> result = MessageStream.empty();
 
         for (var handler : handlers) {
-            var handlerResult = handler.handle(event, context);
+            MessageStream<Message> handlerResult;
+            try {
+                handlerResult = handler.handle(event, context);
+            } catch (Exception e) {
+                handlerResult = MessageStream.failed(e);
+            }
             result = result.concatWith(handlerResult);
         }
         return result.ignoreEntries().cast();
