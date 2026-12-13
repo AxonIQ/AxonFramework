@@ -285,6 +285,10 @@ class SubscribingEventProcessorModuleTest {
             // given
             SimpleEventBus eventBus = new SimpleEventBus();
             RuntimeException handlerFailure = new RuntimeException("handler failed");
+            var throwingComponent = SimpleEventHandlingComponent.create("throwing")
+                                                                .subscribe(new QualifiedName(String.class), (e, c) -> {
+                                                                    throw handlerFailure;
+                                                                });
             var configurer = MessagingConfigurer.create();
             configurer.eventProcessing(
                     processingConfigurer -> processingConfigurer.subscribing(
@@ -293,14 +297,8 @@ class SubscribingEventProcessorModuleTest {
                                             .defaults(subscribingEventProcessorCfg -> subscribingEventProcessorCfg.eventSource(
                                                     eventBus))
                                             .defaultProcessor("test-processor",
-                                                              components -> components.declarative(
-                                                                      "throwing",
-                                                                      cfg -> SimpleEventHandlingComponent
-                                                                              .create("throwing")
-                                                                              .subscribe(new QualifiedName(String.class),
-                                                                                         (e, c) -> {
-                                                                                             throw handlerFailure;
-                                                                                         }))
+                                                              components -> components.declarative("throwing",
+                                                                                                   cfg -> throwingComponent)
                                             )
                     )
             );

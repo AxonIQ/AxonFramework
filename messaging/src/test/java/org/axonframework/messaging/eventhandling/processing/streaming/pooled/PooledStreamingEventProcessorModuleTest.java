@@ -21,6 +21,7 @@ import org.axonframework.common.configuration.AxonConfiguration;
 import org.axonframework.common.configuration.ConfigurationExtension;
 import org.axonframework.common.infra.ComponentDescriptor;
 import org.axonframework.messaging.core.EmptyApplicationContext;
+import org.axonframework.messaging.core.Message;
 import org.axonframework.messaging.core.MessageHandlerInterceptor;
 import org.axonframework.messaging.core.MessageStream;
 import org.axonframework.messaging.core.QualifiedName;
@@ -63,6 +64,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
+import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -905,7 +907,7 @@ class PooledStreamingEventProcessorModuleTest {
         @Test
         void throwingHandlerStillBlocksLaterEventsOfItsSequenceWhileOtherSequencesContinue() {
             sequenceOrderStaysIntactWhenFirstAttemptOfA1Fails(
-                    (event, context) -> {
+                    () -> {
                         throw new IllegalStateException("boom");
                     }
             );
@@ -914,7 +916,7 @@ class PooledStreamingEventProcessorModuleTest {
         @Test
         void handlerReturningFailedStreamStillBlocksLaterEventsOfItsSequenceWhileOtherSequencesContinue() {
             sequenceOrderStaysIntactWhenFirstAttemptOfA1Fails(
-                    (event, context) -> MessageStream.failed(new IllegalStateException("boom"))
+                    () -> MessageStream.failed(new IllegalStateException("boom"))
             );
         }
 
@@ -951,7 +953,7 @@ class PooledStreamingEventProcessorModuleTest {
         }
 
         private void sequenceOrderStaysIntactWhenFirstAttemptOfA1Fails(
-                org.axonframework.messaging.eventhandling.EventHandler failingHandler
+                Supplier<MessageStream.Empty<Message>> failure
         ) {
             // given
             var firstAttemptOfA1 = new AtomicBoolean(true);
@@ -960,7 +962,7 @@ class PooledStreamingEventProcessorModuleTest {
             component.subscribe(new QualifiedName(String.class), (event, context) -> {
                 String payload = event.payloadAs(String.class);
                 if (payload.equals("A1") && firstAttemptOfA1.getAndSet(false)) {
-                    return failingHandler.handle(event, context);
+                    return failure.get();
                 }
                 if (payload.equals("A1")) {
                     await().atMost(Duration.ofSeconds(10)).until(() -> handled.contains("B1"));
