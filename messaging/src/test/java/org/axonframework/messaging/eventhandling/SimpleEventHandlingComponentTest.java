@@ -161,10 +161,10 @@ class SimpleEventHandlingComponentTest {
         @Test
         void eventHandlerThrowIsReturnedAsFailedStream() {
             // given
-            var component = SimpleEventHandlingComponent.create("test")
-                                                        .subscribe(new QualifiedName(String.class), (e, c) -> {
-                                                            throw new IllegalStateException("boom");
-                                                        });
+            var component = SimpleEventHandlingComponent.create("test");
+            component.subscribe(new QualifiedName(String.class), (e, c) -> {
+                throw new IllegalStateException("boom");
+            });
 
             // when
             var result = component.handle(event, STUB_PROCESSING_CONTEXT);
@@ -177,14 +177,14 @@ class SimpleEventHandlingComponentTest {
         void eventHandlersAfterTheThrowingOneAreStillInvoked() {
             // given
             var secondInvoked = new AtomicBoolean();
-            var component = SimpleEventHandlingComponent.create("test")
-                                                        .subscribe(new QualifiedName(String.class), (e, c) -> {
-                                                            throw new IllegalStateException("boom");
-                                                        })
-                                                        .subscribe(new QualifiedName(String.class), (e, c) -> {
-                                                            secondInvoked.set(true);
-                                                            return MessageStream.empty();
-                                                        });
+            var component = SimpleEventHandlingComponent.create("test");
+            component.subscribe(new QualifiedName(String.class), (e, c) -> {
+                throw new IllegalStateException("boom");
+            });
+            component.subscribe(new QualifiedName(String.class), (e, c) -> {
+                secondInvoked.set(true);
+                return MessageStream.empty();
+            });
 
             // when
             var result = component.handle(event, STUB_PROCESSING_CONTEXT);
@@ -197,9 +197,9 @@ class SimpleEventHandlingComponentTest {
         @Test
         void eventHandlerReturningFailedStreamBehavesTheSame() {
             // given
-            var component = SimpleEventHandlingComponent.create("test")
-                                                        .subscribe(new QualifiedName(String.class), (e, c) ->
-                                                                MessageStream.failed(new IllegalStateException("boom")));
+            var component = SimpleEventHandlingComponent.create("test");
+            component.subscribe(new QualifiedName(String.class),
+                                (e, c) -> MessageStream.failed(new IllegalStateException("boom")));
 
             // when
             var result = component.handle(event, STUB_PROCESSING_CONTEXT);
