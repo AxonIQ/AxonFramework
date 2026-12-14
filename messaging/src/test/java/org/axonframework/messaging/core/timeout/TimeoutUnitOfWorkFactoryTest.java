@@ -339,6 +339,25 @@ class TimeoutUnitOfWorkFactoryTest {
     }
 
     @Test
+    void failsAPhaseResultThatIsReturnedPendingAfterTheTimeoutWasReached() {
+        UnitOfWork uow = createTimeoutFactory(100).create(UUID.randomUUID().toString());
+        uow.onInvocation(context -> {
+            try {
+                Thread.sleep(2000);
+            } catch (InterruptedException e) {
+                // Swallows the interrupt of the timeout and carries on with a result that never completes.
+            }
+            return new CompletableFuture<>();
+        });
+
+        CompletableFuture<Void> result = uow.execute();
+        await().atMost(2, TimeUnit.SECONDS).until(result::isDone);
+
+        assertTrue(result.isCompletedExceptionally());
+        assertInstanceOf(AxonTimeoutException.class, result.exceptionNow());
+    }
+
+    @Test
     void releasesTheThreadThatWaitsForAPhaseResultThatNeverCompletes() throws Exception {
         try (ExecutorService callerThread = Executors.newSingleThreadExecutor()) {
             TimeoutUnitOfWorkFactory factory = new TimeoutUnitOfWorkFactory(

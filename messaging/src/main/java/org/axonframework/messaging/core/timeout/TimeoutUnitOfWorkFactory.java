@@ -27,9 +27,7 @@ import org.axonframework.messaging.core.unitofwork.UnitOfWorkFactory;
 import org.jspecify.annotations.Nullable;
 
 import java.util.Objects;
-import java.util.Set;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -153,11 +151,9 @@ public class TimeoutUnitOfWorkFactory implements UnitOfWorkFactory {
     private static final class TimeoutInterceptor implements ProcessingLifecycleInterceptor {
 
         private final AxonTimeLimitedTask task;
-        private final Set<CompletableFuture<?>> pendingResults = ConcurrentHashMap.newKeySet();
 
         private TimeoutInterceptor(AxonTimeLimitedTask task) {
             this.task = task;
-            task.onTimeout(this::failPendingResults);
         }
 
         @Override
@@ -214,14 +210,9 @@ public class TimeoutUnitOfWorkFactory implements UnitOfWorkFactory {
         private <R> CompletableFuture<R> detectSwallowedInterruption(CompletableFuture<R> result, Thread activeThread) {
             CompletableFuture<R> converted = new CompletableFuture<>();
             if (!result.isDone()) {
-                pendingResults.add(converted);
-                if (task.isInterrupted()) {
-                    // The timeout fired before this result was registered, so the listener already ran.
-                    failPendingResults();
-                }
+                task.onTimeout(() -> failWhenStillPending(converted));
             }
             result.whenComplete((value, error) -> {
-                pendingResults.remove(converted);
                 if (task.isInterrupted()) {
                     if (Thread.currentThread() == activeThread) {
                         // The interrupt already served its purpose of unblocking the thread; clear its transient status
@@ -241,18 +232,18 @@ public class TimeoutUnitOfWorkFactory implements UnitOfWorkFactory {
         }
 
         /**
-         * Fails every result that is still pending with an {@link AxonTimeoutException}.
+         * Fails the given {@code pending} result with an {@link AxonTimeoutException}, unless it completed already.
          * <p>
          * Failing a result runs whatever waits for it: the error handlers of the {@code UnitOfWork} and, through
          * those, the handling of a next message that was waiting for this one. This is invoked on the thread that
-         * fires the timeout of every task, so each result is failed on a thread of its own to keep that one free.
+         * fires the timeout of every task, so the result is failed on a thread of its own to keep that one free.
+         *
+         * @param pending the result to fail
          */
-        private void failPendingResults() {
-            for (CompletableFuture<?> pending : pendingResults) {
-                if (pendingResults.remove(pending)) {
-                    AxonTimeoutException timeout = new AxonTimeoutException(task.getTaskName() + " has timed out.");
-                    Thread.startVirtualThread(() -> pending.completeExceptionally(timeout));
-                }
+        private void failWhenStillPending(CompletableFuture<?> pending) {
+            if (!pending.isDone()) {
+                AxonTimeoutException timeout = new AxonTimeoutException(task.getTaskName() + " has timed out.");
+                Thread.startVirtualThread(() -> pending.completeExceptionally(timeout));
             }
         }
     }
