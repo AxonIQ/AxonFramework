@@ -190,8 +190,9 @@ The handler can return the evolved entity:
 include::example$commands/entities/eventsourcedentity/sealed/Account.java[tag=sealed-entity,indent=0]
 ----
 
-For a declarative entity, `SimpleEntityEvolvingComponent.forSealedType` builds an evolver for every subtype.
-Pass it to `entityEvolver` of the messaging model:
+For a declarative entity, `SimpleEntityEvolvingComponent.forSealedType` builds one evolving component with an evolver per subtype.
+Pass it to the `entityEvolver` step of the messaging model.
+The entity factory is still required: it creates the first `Account`, which the evolver then evolves with the first event.
 
 [source,java]
 ----
