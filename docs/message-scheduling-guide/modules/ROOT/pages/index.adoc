@@ -14,6 +14,13 @@ Any scheduling-agnostic API Axon would provide will either hide those choices be
 Hence, when you want to schedule a message to be sent at a given moment in time we recommend you pick a scheduling tool, wire the right gateway from the Framework, and trigger the dispatching when the chosen scheduler is triggered.
 That integration is the entire surface area.
 
+[NOTE]
+====
+Migrating from Axon Framework 4 with events scheduled by an `EventScheduler`, or deadlines scheduled by a `DeadlineManager`?
+The `axoniq-legacy` module keeps them firing, so you can move to the approach in this guide afterwards.
+See the xref:{page-component-version}@axon-framework-reference:migration:paths/event-schedulers.adoc[event scheduler migration path] and the xref:{page-component-version}@axon-framework-reference:migration:paths/deadlines.adoc[deadline migration path].
+====
+
 Scheduling a message, whichever tool fires it, always takes the same shape:
 
 . Pick a scheduling tool.
