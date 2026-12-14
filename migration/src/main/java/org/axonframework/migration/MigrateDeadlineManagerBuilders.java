@@ -405,7 +405,7 @@ public class MigrateDeadlineManagerBuilders extends Recipe {
         };
     }
 
-    private static J.@Nullable Identifier configurationVariable(List<? extends J> declarations) {
+    static J.@Nullable Identifier configurationVariable(List<? extends J> declarations) {
         J.Identifier found = null;
         for (J declaration : declarations) {
             if (declaration instanceof J.VariableDeclarations variables) {
@@ -423,7 +423,7 @@ public class MigrateDeadlineManagerBuilders extends Recipe {
      * Returns the last {@code Configuration} local declared in the given block before the given statement, unless it
      * is assigned again, which would keep a lambda holding the builder from capturing it.
      */
-    private static J.@Nullable Identifier configurationDeclaredBefore(J.Block block, J child) {
+    static J.@Nullable Identifier configurationDeclaredBefore(J.Block block, J child) {
         List<Statement> preceding = new ArrayList<>();
         for (Statement statement : block.getStatements()) {
             if (statement.getId().equals(child.getId())) {
@@ -452,14 +452,14 @@ public class MigrateDeadlineManagerBuilders extends Recipe {
         return assigned[0];
     }
 
-    private static boolean isSpringBean(J.MethodDeclaration declaration) {
+    static boolean isSpringBean(J.MethodDeclaration declaration) {
         return declaration.getLeadingAnnotations().stream().anyMatch(annotation -> {
             String type = resolvedName(annotation.getType());
             return type != null ? SPRING_BEAN_FQN.equals(type) : "Bean".equals(annotation.getSimpleName());
         });
     }
 
-    private static boolean isUnitOfWorkFactoryType(TypeTree typeExpression) {
+    static boolean isUnitOfWorkFactoryType(TypeTree typeExpression) {
         String type = resolvedName(typeExpression.getType());
         if (type != null) {
             return UNIT_OF_WORK_FACTORY_FQN.equals(type);
@@ -470,7 +470,7 @@ public class MigrateDeadlineManagerBuilders extends Recipe {
                 && "UnitOfWorkFactory".equals(fieldAccess.getSimpleName());
     }
 
-    private static String unusedName(J.MethodDeclaration declaration, String base) {
+    static String unusedName(J.MethodDeclaration declaration, String base) {
         Set<String> names = new HashSet<>();
         new JavaIsoVisitor<Integer>() {
             @Override
@@ -491,7 +491,7 @@ public class MigrateDeadlineManagerBuilders extends Recipe {
      * that is declared and used once counts two. A shadowing variable or a field of that name counts as well; the name
      * of an invoked method, such as {@code serializer(..)} itself, does not.
      */
-    private static int identifierCount(J.MethodDeclaration declaration, String name) {
+    static int identifierCount(J.MethodDeclaration declaration, String name) {
         int[] count = {0};
         new JavaIsoVisitor<Integer>() {
             @Override
@@ -507,7 +507,7 @@ public class MigrateDeadlineManagerBuilders extends Recipe {
         return count[0];
     }
 
-    private static J.@Nullable VariableDeclarations serializerParameter(J.MethodDeclaration declaration,
+    static J.@Nullable VariableDeclarations serializerParameter(J.MethodDeclaration declaration,
                                                                        String name) {
         for (Statement parameter : declaration.getParameters()) {
             if (parameter instanceof J.VariableDeclarations variables
@@ -538,7 +538,7 @@ public class MigrateDeadlineManagerBuilders extends Recipe {
      * than a {@code @Qualifier} naming one of the serializer beans of Axon Framework 4 Spring Boot. Without a
      * qualifier, the parameter received the primary, general serializer.
      */
-    private static String @Nullable [] converterSucceeding(J.VariableDeclarations parameter) {
+    static String @Nullable [] converterSucceeding(J.VariableDeclarations parameter) {
         List<J.Annotation> annotations = parameter.getLeadingAnnotations();
         if (annotations.isEmpty()) {
             return new String[]{GENERAL_CONVERTER_FQN, "generalConverter"};
@@ -575,7 +575,7 @@ public class MigrateDeadlineManagerBuilders extends Recipe {
         return argument instanceof J.Literal literal && literal.getValue() instanceof String value ? value : null;
     }
 
-    private static J.Identifier parameterReference(String name) {
+    static J.Identifier parameterReference(String name) {
         return new J.Identifier(Tree.randomId(), Space.EMPTY, Markers.EMPTY, List.of(), name,
                                 JavaType.ShallowClass.build(UNIT_OF_WORK_FACTORY_FQN), null);
     }
@@ -604,7 +604,7 @@ public class MigrateDeadlineManagerBuilders extends Recipe {
                 && managerOfTypeReference(invocation.getSelect()) != null;
     }
 
-    private static J.MethodInvocation unitOfWorkFactoryCall(J.MethodInvocation builder, Space before,
+    static J.MethodInvocation unitOfWorkFactoryCall(J.MethodInvocation builder, Space before,
                                                             Expression factory) {
         J.Identifier name = new J.Identifier(Tree.randomId(), Space.EMPTY, Markers.EMPTY, List.of(),
                                              UNIT_OF_WORK_FACTORY_METHOD, null, null);
@@ -688,7 +688,7 @@ public class MigrateDeadlineManagerBuilders extends Recipe {
      * {@code JacksonSerializer} with its default {@code ObjectMapper}, whose stored deadlines a default
      * {@code JacksonConverter} reads.
      */
-    private static boolean isDefaultJacksonSerializer(Expression serializer) {
+    static boolean isDefaultJacksonSerializer(Expression serializer) {
         if (!(serializer instanceof J.MethodInvocation invocation) || hasArguments(invocation)) {
             return false;
         }
@@ -781,7 +781,7 @@ public class MigrateDeadlineManagerBuilders extends Recipe {
         return marked[0];
     }
 
-    private static Set<String> chainedMethodNames(J.MethodInvocation invocation) {
+    static Set<String> chainedMethodNames(J.MethodInvocation invocation) {
         Set<String> names = new HashSet<>();
         Expression current = invocation;
         while (current instanceof J.MethodInvocation chained) {
@@ -796,7 +796,7 @@ public class MigrateDeadlineManagerBuilders extends Recipe {
      * callers fall back to the simple name only in that case, so a user type that happens to share a simple name with
      * an Axon type is not mistaken for it.
      */
-    private static @Nullable String resolvedName(@Nullable JavaType javaType) {
+    static @Nullable String resolvedName(@Nullable JavaType javaType) {
         JavaType.FullyQualified type = TypeUtils.asFullyQualified(javaType);
         return type == null || type instanceof JavaType.Unknown ? null : type.getFullyQualifiedName();
     }
@@ -804,7 +804,7 @@ public class MigrateDeadlineManagerBuilders extends Recipe {
     /**
      * Prepends the TODO line comment to the element's prefix, keeping the element on its original indent below it.
      */
-    private static <T extends J> T mark(T element, String marker, String todo) {
+    static <T extends J> T mark(T element, String marker, String todo) {
         Space prefix = element.getPrefix();
         for (Comment comment : prefix.getComments()) {
             if (comment instanceof TextComment text && text.getText().contains(marker)) {
