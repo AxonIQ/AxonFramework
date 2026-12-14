@@ -275,6 +275,50 @@ class SimpleEntityEvolvingComponentTest {
         }
 
         @Nested
+        class GivenAnAbstractSealedClass {
+
+            abstract static sealed class Movement permits Inflow, Outflow {
+
+            }
+
+            static final class Inflow extends Movement {
+
+                public int amount;
+            }
+
+            static final class Outflow extends Movement {
+
+                public int amount;
+            }
+
+            @Test
+            void evolvesForEachConcreteSubclassButNotForTheAbstractClassItself() {
+                // given
+                SimpleEntityEvolvingComponent<Account> testSubject = SimpleEntityEvolvingComponent.forSealedType(
+                        Movement.class,
+                        (Account account, Movement event) -> switch (event) {
+                            case Inflow in -> new Account(account.owner(), account.balance() + in.amount);
+                            case Outflow out -> new Account(account.owner(), account.balance() - out.amount);
+                        },
+                        RESOLVER, CONVERTER
+                );
+                EventMessage inflow = jsonEvent(Inflow.class, Map.of("amount", 10));
+                EventMessage outflow = jsonEvent(Outflow.class, Map.of("amount", 3));
+
+                // when
+                Account account = testSubject.evolve(
+                        new Account("alice", 0), inflow, StubProcessingContext.forMessage(inflow)
+                );
+                account = testSubject.evolve(account, outflow, StubProcessingContext.forMessage(outflow));
+
+                // then
+                assertThat(testSubject.supportedEvents())
+                        .containsExactlyInAnyOrder(nameOf(Inflow.class), nameOf(Outflow.class));
+                assertThat(account).isEqualTo(new Account("alice", 7));
+            }
+        }
+
+        @Nested
         class Rejecting {
 
             sealed interface Clashing permits First.Created, Second.Created {

@@ -1068,6 +1068,42 @@ class ReflectionUtilsTest {
 
         }
 
+        sealed interface Ledger permits Entry, Note {
+
+        }
+
+        abstract static sealed class Entry implements Ledger permits Debit, Correction {
+
+        }
+
+        static final class Debit extends Entry {
+
+        }
+
+        abstract static sealed class Correction extends Entry permits Reversal {
+
+        }
+
+        static final class Reversal extends Correction {
+
+        }
+
+        record Note() implements Ledger {
+
+        }
+
+        abstract static sealed class Draft permits Sketch, Custom {
+
+        }
+
+        static final class Sketch extends Draft {
+
+        }
+
+        abstract static non-sealed class Custom extends Draft {
+
+        }
+
         @Test
         void returnsConcreteTypesInPermittedOrderRecursingThroughSealedSubtypesAndKeepingEnumsWhole() {
             // when
@@ -1103,6 +1139,33 @@ class ReflectionUtilsTest {
 
             // then
             assertThat(result).containsExactly(Joint.class);
+        }
+
+        @Test
+        void includesAConcreteSealedRootBeforeItsSubclasses() {
+            // when
+            var result = collectConcreteSealedTypes(Vehicle.class);
+
+            // then
+            assertThat(result).containsExactly(Vehicle.class, Car.class);
+        }
+
+        @Test
+        void walksThroughAChainOfAbstractSealedClassesUnderASealedInterface() {
+            // when
+            var result = collectConcreteSealedTypes(Ledger.class);
+
+            // then
+            assertThat(result).containsExactly(Debit.class, Reversal.class, Note.class);
+        }
+
+        @Test
+        void rejectsAnAbstractNonSealedSubclass() {
+            // when / then
+            assertThatThrownBy(() -> collectConcreteSealedTypes(Draft.class))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining(Custom.class.getName())
+                    .hasMessageContaining("Make it sealed or final");
         }
 
         @Test

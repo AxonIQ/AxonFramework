@@ -528,6 +528,35 @@ class SealedEventHandlerTest {
     }
 
     @Nested
+    class GivenAnAbstractSealedClass {
+
+        @Test
+        void subscribesToTheNamesOfItsConcreteSubclassesOnly() {
+            // given
+            var handled = new ArrayList<Movement>();
+            var handler = new Object() {
+                @SuppressWarnings("unused")
+                @EventHandler
+                void on(Movement event) {
+                    handled.add(event);
+                }
+            };
+            var component = componentFor(handler);
+
+            // when
+            handle(component, event(nameOf(Inflow.class), Map.of("amount", 10)));
+
+            // then
+            assertThat(component.supportedEvents()).containsExactlyInAnyOrder(
+                    nameOf(Inflow.class), nameOf(Outflow.class)
+            );
+            assertThat(handled).singleElement().isInstanceOfSatisfying(
+                    Inflow.class, inflow -> assertThat(inflow.amount).isEqualTo(10)
+            );
+        }
+    }
+
+    @Nested
     class GivenAnEventNameNextToTheExpansion {
 
         @Test
@@ -714,6 +743,20 @@ class SealedEventHandlerTest {
 
     record Refunded(int amount) implements Credit, Audited {
 
+    }
+
+    abstract static sealed class Movement permits Inflow, Outflow {
+
+    }
+
+    static final class Inflow extends Movement {
+
+        public int amount;
+    }
+
+    static final class Outflow extends Movement {
+
+        public int amount;
     }
 
     static class AccountHandler {

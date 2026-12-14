@@ -184,6 +184,51 @@ class SealedEntityEvolutionTest {
         }
     }
 
+    abstract static sealed class Movement permits Inflow, Outflow {
+
+    }
+
+    static final class Inflow extends Movement {
+
+        public int amount;
+    }
+
+    static final class Outflow extends Movement {
+
+        public int amount;
+    }
+
+    record Wallet(int balance) {
+
+        @EventHandler
+        Wallet on(Movement event) {
+            return switch (event) {
+                case Inflow in -> new Wallet(balance + in.amount);
+                case Outflow out -> new Wallet(balance - out.amount);
+            };
+        }
+    }
+
+    @Nested
+    class AbstractSealedClass {
+
+        @Test
+        void eachConcreteSubclassEvolvesTheEntityAndTheAbstractClassNameIsIgnored() {
+            // given
+            var metamodel = metamodel(Wallet.class);
+            Wallet wallet = new Wallet(0);
+
+            // when
+            wallet = evolve(metamodel, wallet, jsonEvent(nameOf(Inflow.class), Map.of("amount", 10)));
+            wallet = evolve(metamodel, wallet, jsonEvent(nameOf(Outflow.class), Map.of("amount", 3)));
+            Wallet ignored = evolve(metamodel, wallet, jsonEvent(nameOf(Movement.class), Map.of()));
+
+            // then
+            assertThat(wallet).isEqualTo(new Wallet(7));
+            assertThat(ignored).isEqualTo(new Wallet(7));
+        }
+    }
+
     sealed interface Clashing permits First.Created, Second.Created {
 
     }
