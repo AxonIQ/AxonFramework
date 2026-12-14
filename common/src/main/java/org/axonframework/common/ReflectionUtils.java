@@ -637,15 +637,17 @@ public final class ReflectionUtils {
     }
 
     /**
-     * Collects all concrete types from a sealed hierarchy if the given type is sealed. Returns an empty set if the type
-     * is not sealed.
+     * Collects the leaf types of a sealed hierarchy if the given type is sealed: the permitted subtypes, at any depth,
+     * that are not sealed themselves. Returns an empty set if the type is not sealed.
      * <p>
-     * Unlike {@link #collectConcreteSealedTypes(Class)}, this method accepts open subtypes and does not keep the
-     * permitted order.
+     * A leaf may be a {@code non-sealed} class or interface, as entity polymorphism accepts subclasses that are not
+     * listed in the hierarchy. A sealed class in between is never included, even when it is concrete. Unlike
+     * {@link #collectConcreteSealedTypes(Class)}, this method accepts open subtypes and does not keep the permitted
+     * order.
      *
      * @param rootType The root type to scan for sealed hierarchy.
      * @param <T>      The type parameter.
-     * @return A set of all concrete types in the hierarchy, or an empty set if the type is not sealed.
+     * @return A set of the leaf types of the hierarchy, or an empty set if the type is not sealed.
      */
     public static <T> Set<Class<? extends T>> collectSealedHierarchyIfSealed(Class<T> rootType) {
         if (!rootType.isSealed()) {
@@ -699,9 +701,9 @@ public final class ReflectionUtils {
      *
      * collectConcreteSealedTypes(LedgerEvent.class);   // [Refunded]
      * }</pre>
-     * Unlike {@link #collectSealedHierarchyIfSealed(Class)}, which accepts open subtypes and returns them in no
-     * particular order, this method rejects open subtypes, skips abstract sealed types, keeps enums whole and keeps the
-     * permitted order.
+     * Unlike {@link #collectSealedHierarchyIfSealed(Class)}, which returns the leaves of the hierarchy only, this method
+     * also includes the sealed classes in between that are concrete. It further rejects open subtypes where the other
+     * method accepts them, skips abstract sealed types, keeps enums whole and keeps the permitted order.
      *
      * @param rootType the sealed type to collect the concrete types of
      * @param <T>      the type of the {@code rootType}

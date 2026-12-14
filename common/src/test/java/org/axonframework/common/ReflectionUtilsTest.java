@@ -375,6 +375,14 @@ class ReflectionUtilsTest {
                     Level0.Level1b.Level2b.class
             );
         }
+
+        @Test
+        void returnsANonSealedSubtypeAsALeaf() {
+            assertThat(collectSealedHierarchyIfSealed(CollectConcreteSealedTypes.Open.class)).containsExactlyInAnyOrder(
+                    CollectConcreteSealedTypes.Closed.class,
+                    CollectConcreteSealedTypes.Loose.class
+            );
+        }
     }
 
     @Nested
