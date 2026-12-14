@@ -83,6 +83,9 @@ public class AnnotatedEventHandlingComponent<T> implements EventHandlingComponen
      *                                 {@link EventMessage EventMessages}.
      * @param converter                The converter to use for converting the payload of the event to the type expected
      *                                 by the handling method.
+     * @throws UnsupportedHandlerException when a handler method cannot be used, for example when its sealed parameter
+     *                                     type permits a subtype that is neither sealed, final nor an enum, or when two
+     *                                     of its subtypes resolve to the same name
      */
     public AnnotatedEventHandlingComponent(T annotatedEventHandler,
                                            ParameterResolverFactory parameterResolverFactory,
