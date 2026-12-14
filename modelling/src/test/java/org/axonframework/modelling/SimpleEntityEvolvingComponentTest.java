@@ -233,6 +233,48 @@ class SimpleEntityEvolvingComponentTest {
         }
 
         @Nested
+        class GivenADiamondHierarchy {
+
+            sealed interface LedgerEvent permits Credit, Audited {
+
+            }
+
+            sealed interface Credit extends LedgerEvent permits Refunded {
+
+            }
+
+            sealed interface Audited extends LedgerEvent permits Refunded {
+
+            }
+
+            record Refunded(int amount) implements Credit, Audited {
+
+            }
+
+            @Test
+            void evolvesForATypePermittedThroughTwoSealedBranches() {
+                // given
+                SimpleEntityEvolvingComponent<Account> testSubject = SimpleEntityEvolvingComponent.forSealedType(
+                        LedgerEvent.class,
+                        (Account account, LedgerEvent event) -> switch (event) {
+                            case Refunded refunded -> new Account(account.owner(), account.balance() + refunded.amount());
+                        },
+                        RESOLVER, CONVERTER
+                );
+                EventMessage refunded = jsonEvent(Refunded.class, Map.of("amount", 7));
+
+                // when
+                Account result = testSubject.evolve(
+                        new Account("alice", 0), refunded, StubProcessingContext.forMessage(refunded)
+                );
+
+                // then
+                assertThat(testSubject.supportedEvents()).containsExactly(nameOf(Refunded.class));
+                assertThat(result).isEqualTo(new Account("alice", 7));
+            }
+        }
+
+        @Nested
         class Rejecting {
 
             sealed interface Clashing permits First.Created, Second.Created {

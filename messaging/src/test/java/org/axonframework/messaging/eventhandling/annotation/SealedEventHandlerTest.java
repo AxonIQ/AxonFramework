@@ -503,6 +503,31 @@ class SealedEventHandlerTest {
     }
 
     @Nested
+    class GivenADiamondHierarchy {
+
+        @Test
+        void handlesATypePermittedThroughTwoSealedBranchesOncePerEvent() {
+            // given
+            var handled = new ArrayList<LedgerEvent>();
+            var handler = new Object() {
+                @SuppressWarnings("unused")
+                @EventHandler
+                void on(LedgerEvent event) {
+                    handled.add(event);
+                }
+            };
+            var component = componentFor(handler);
+
+            // when
+            handle(component, event(nameOf(Refunded.class), Map.of("amount", 7)));
+
+            // then
+            assertThat(component.supportedEvents()).containsExactly(nameOf(Refunded.class));
+            assertThat(handled).containsExactly(new Refunded(7));
+        }
+    }
+
+    @Nested
     class GivenAnEventNameNextToTheExpansion {
 
         @Test
@@ -672,6 +697,22 @@ class SealedEventHandlerTest {
     }
 
     static final class Derived extends Base {
+
+    }
+
+    sealed interface LedgerEvent permits Credit, Audited {
+
+    }
+
+    sealed interface Credit extends LedgerEvent permits Refunded {
+
+    }
+
+    sealed interface Audited extends LedgerEvent permits Refunded {
+
+    }
+
+    record Refunded(int amount) implements Credit, Audited {
 
     }
 

@@ -37,6 +37,7 @@ import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
@@ -689,30 +690,41 @@ public final class ReflectionUtils {
      *
      * collectConcreteSealedTypes(PaymentEvent.class);  // throws IllegalArgumentException naming CustomPayment
      * }</pre>
+     * A type permitted through more than one sealed branch is listed once, at its first position:
+     * <pre>{@code
+     * sealed interface LedgerEvent permits Credit, Audited {}
+     * sealed interface Credit extends LedgerEvent permits Refunded {}
+     * sealed interface Audited extends LedgerEvent permits Refunded {}
+     * record Refunded(int amount) implements Credit, Audited {}
+     *
+     * collectConcreteSealedTypes(LedgerEvent.class);   // [Refunded]
+     * }</pre>
      * Unlike {@link #collectSealedHierarchyIfSealed(Class)}, which accepts open subtypes and returns them in no
      * particular order, this method rejects open subtypes, skips abstract sealed types, keeps enums whole and keeps the
      * permitted order.
      *
      * @param rootType the sealed type to collect the concrete types of
      * @param <T>      the type of the {@code rootType}
-     * @return the concrete types of the hierarchy, empty when the {@code rootType} is not sealed or is an enum
+     * @return an unmodifiable list of the concrete types of the hierarchy, each listed once, empty when the
+     * {@code rootType} is not sealed or is an enum
+     * @throws NullPointerException     when the {@code rootType} is {@code null}
      * @throws IllegalArgumentException when a permitted subtype is neither sealed, final nor an enum
      * @since 5.5.0
      */
     public static <T> List<Class<? extends T>> collectConcreteSealedTypes(Class<T> rootType) {
         Objects.requireNonNull(rootType, "The root type cannot be null.");
-        List<Class<? extends T>> concreteTypes = new ArrayList<>();
+        Set<Class<? extends T>> concreteTypes = new LinkedHashSet<>();
         if (rootType.isSealed() && !rootType.isEnum()) {
             addIfConcrete(rootType, rootType, concreteTypes);
             collectConcreteSealedTypes(rootType, rootType, concreteTypes);
         }
-        return concreteTypes;
+        return List.copyOf(concreteTypes);
     }
 
     /**
      * Adds the given {@code type} to the {@code concreteTypes} when it is neither an interface nor abstract.
      */
-    private static <T> void addIfConcrete(Class<?> type, Class<T> rootType, List<Class<? extends T>> concreteTypes) {
+    private static <T> void addIfConcrete(Class<?> type, Class<T> rootType, Set<Class<? extends T>> concreteTypes) {
         if (!type.isInterface() && !Modifier.isAbstract(type.getModifiers())) {
             concreteTypes.add(type.asSubclass(rootType));
         }
@@ -724,7 +736,7 @@ public final class ReflectionUtils {
      */
     private static <T> void collectConcreteSealedTypes(Class<?> sealedType,
                                                        Class<T> rootType,
-                                                       List<Class<? extends T>> concreteTypes) {
+                                                       Set<Class<? extends T>> concreteTypes) {
         for (Class<?> subtype : sealedType.getPermittedSubclasses()) {
             if (subtype.isEnum()) {
                 concreteTypes.add(subtype.asSubclass(rootType));

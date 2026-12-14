@@ -142,6 +142,48 @@ class SealedEntityEvolutionTest {
         }
     }
 
+    sealed interface LedgerEvent permits Credit, Audited {
+
+    }
+
+    sealed interface Credit extends LedgerEvent permits Refunded {
+
+    }
+
+    sealed interface Audited extends LedgerEvent permits Refunded {
+
+    }
+
+    record Refunded(int amount) implements Credit, Audited {
+
+    }
+
+    record Ledger(int balance) {
+
+        @EventHandler
+        Ledger on(LedgerEvent event) {
+            return switch (event) {
+                case Refunded refunded -> new Ledger(balance + refunded.amount());
+            };
+        }
+    }
+
+    @Nested
+    class DiamondHierarchy {
+
+        @Test
+        void aTypePermittedThroughTwoSealedBranchesEvolvesTheEntityOncePerEvent() {
+            // given
+            var metamodel = metamodel(Ledger.class);
+
+            // when
+            Ledger evolved = evolve(metamodel, new Ledger(0), jsonEvent(nameOf(Refunded.class), Map.of("amount", 7)));
+
+            // then
+            assertThat(evolved).isEqualTo(new Ledger(7));
+        }
+    }
+
     sealed interface Clashing permits First.Created, Second.Created {
 
     }

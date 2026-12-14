@@ -1052,6 +1052,22 @@ class ReflectionUtilsTest {
 
         }
 
+        sealed interface Diamond permits Left, Right {
+
+        }
+
+        sealed interface Left extends Diamond permits Joint {
+
+        }
+
+        sealed interface Right extends Diamond permits Joint {
+
+        }
+
+        record Joint() implements Left, Right {
+
+        }
+
         @Test
         void returnsConcreteTypesInPermittedOrderRecursingThroughSealedSubtypesAndKeepingEnumsWhole() {
             // when
@@ -1078,6 +1094,15 @@ class ReflectionUtilsTest {
 
             // then
             assertThat(result).containsExactly(Round.class, Angular.class);
+        }
+
+        @Test
+        void returnsATypePermittedThroughTwoSealedBranchesOnce() {
+            // when
+            var result = collectConcreteSealedTypes(Diamond.class);
+
+            // then
+            assertThat(result).containsExactly(Joint.class);
         }
 
         @Test
