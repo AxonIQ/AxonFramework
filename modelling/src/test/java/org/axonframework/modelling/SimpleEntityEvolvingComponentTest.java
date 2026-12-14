@@ -26,12 +26,14 @@ import org.axonframework.messaging.eventhandling.conversion.EventConverter;
 import org.axonframework.messaging.eventhandling.EventMessage;
 import org.axonframework.messaging.eventhandling.GenericEventMessage;
 import org.axonframework.messaging.core.MessageType;
+import org.axonframework.messaging.core.MessageTypeNotResolvedException;
 import org.axonframework.messaging.core.QualifiedName;
 import org.axonframework.messaging.core.unitofwork.StubProcessingContext;
 import org.junit.jupiter.api.*;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -230,6 +232,19 @@ class SimpleEntityEvolvingComponentTest {
                 assertThat(testSubject.supportedEvents())
                         .containsExactlyInAnyOrder(nameOf(AccountOpened.class), nameOf(MoneyDeposited.class));
             }
+
+            @Test
+            void leavesTheEntityUnchangedForAnEventNamedAfterNoSubtype() {
+                // given
+                Account account = new Account("alice", 40);
+                EventMessage other = jsonEvent(Account.class, Map.of("owner", "bob", "balance", 0));
+
+                // when
+                Account result = testSubject.evolve(account, other, StubProcessingContext.forMessage(other));
+
+                // then
+                assertThat(result).isSameAs(account);
+            }
         }
 
         @Nested
@@ -397,6 +412,14 @@ class SimpleEntityEvolvingComponentTest {
                 )).isInstanceOf(AxonConfigurationException.class)
                   .hasMessageContaining(nameOf(First.Created.class).fullName())
                   .hasMessageContaining("@Event(name = ...)");
+            }
+
+            @Test
+            void aSubtypeTheResolverCannotName() {
+                // when / then
+                assertThatThrownBy(() -> SimpleEntityEvolvingComponent.<Account, AccountEvent>forSealedType(
+                        AccountEvent.class, Account::evolve, type -> Optional.empty(), CONVERTER
+                )).isInstanceOf(MessageTypeNotResolvedException.class);
             }
 
             @Test

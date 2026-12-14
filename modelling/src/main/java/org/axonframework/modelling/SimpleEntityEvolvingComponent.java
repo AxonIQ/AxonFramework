@@ -20,6 +20,7 @@ import org.axonframework.common.AxonConfigurationException;
 import org.axonframework.common.ReflectionUtils;
 import org.axonframework.common.infra.ComponentDescriptor;
 import org.axonframework.common.infra.DescribableComponent;
+import org.axonframework.messaging.core.MessageTypeNotResolvedException;
 import org.axonframework.messaging.core.MessageTypeResolver;
 import org.axonframework.messaging.core.QualifiedName;
 import org.axonframework.messaging.core.unitofwork.ProcessingContext;
@@ -75,8 +76,8 @@ public class SimpleEntityEvolvingComponent<E> implements EntityEvolvingComponent
      * The component registers one {@link EntityEvolver} per concrete subtype, under the name the given
      * {@code messageTypeResolver} resolves for that subtype. An event is routed by its name alone: its payload,
      * for example a JSON map, is converted to the subtype registered for that name through the given
-     * {@code eventConverter} before the {@code evolver} is invoked. The hierarchy is read from the Java type once, when
-     * this method is called.
+     * {@code eventConverter} before the {@code evolver} is invoked. An event whose name is none of the subtype names
+     * leaves the entity unchanged. The hierarchy is read from the Java type once, when this method is called.
      * <p>
      * Example usage:
      * <pre>{@code
@@ -100,9 +101,11 @@ public class SimpleEntityEvolvingComponent<E> implements EntityEvolvingComponent
      * @param <E>                 the entity type to evolve
      * @param <S>                 the sealed event type
      * @return a component evolving the entity for every concrete subtype of {@code sealedType}
-     * @throws IllegalArgumentException   when {@code sealedType} is not sealed, or permits a subtype that is
-     *                                    neither sealed, final nor an enum
-     * @throws AxonConfigurationException when two subtypes resolve to the same name
+     * @throws NullPointerException             when any of the arguments is {@code null}
+     * @throws IllegalArgumentException         when {@code sealedType} is not sealed, or permits a subtype that is
+     *                                          neither sealed, final nor an enum
+     * @throws MessageTypeNotResolvedException  when the {@code messageTypeResolver} cannot name one of the subtypes
+     * @throws AxonConfigurationException       when two subtypes resolve to the same name
      * @since 5.5.0
      */
     public static <E, S> SimpleEntityEvolvingComponent<E> forSealedType(
