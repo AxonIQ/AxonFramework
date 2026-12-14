@@ -218,17 +218,22 @@ public class SpringComponentRegistry implements
     }
 
     @Override
-    public ComponentRegistry registerEnhancer(ConfigurationEnhancer enhancer) {
-        logger.debug("Registering enhancer [{}].", enhancer.getClass().getSimpleName());
-        doRegisterEnhancer(enhancer.getClass().getName(), enhancer);
+    public ComponentRegistry registerEnhancer(String name, ConfigurationEnhancer enhancer) {
+        //noinspection ConstantValue
+        if (name == null || name.isEmpty()) {
+            throw new IllegalArgumentException("The enhancer name must not be null or empty.");
+        }
+        Objects.requireNonNull(enhancer, "The ConfigurationEnhancer must not be null.");
+        logger.debug("Registering enhancer [{}] under name [{}].", enhancer.getClass().getSimpleName(), name);
+        doRegisterEnhancer(name, enhancer);
         return this;
     }
 
     private void doRegisterEnhancer(String name, ConfigurationEnhancer enhancer) {
         ConfigurationEnhancer previous = this.enhancers.put(name, enhancer);
         if (previous != null) {
-            logger.warn("Duplicate Configuration Enhancer registration detected. Replaced enhancer of type [{}].",
-                        enhancer.getClass().getSimpleName());
+            logger.warn("Duplicate Configuration Enhancer registration detected. Replaced enhancer under name [{}].",
+                        name);
         }
     }
 
@@ -525,7 +530,12 @@ public class SpringComponentRegistry implements
         enhancerLoader.stream()
                       .map(ServiceLoader.Provider::get)
                       .filter(enhancer -> !disabledEnhancers.contains(enhancer.getClass()))
+                      .filter(this::isNotYetRegistered)
                       .forEach(this::registerEnhancer);
+    }
+
+    private boolean isNotYetRegistered(ConfigurationEnhancer enhancer) {
+        return !enhancers.containsKey(enhancer.getClass().getName());
     }
 
     /**
