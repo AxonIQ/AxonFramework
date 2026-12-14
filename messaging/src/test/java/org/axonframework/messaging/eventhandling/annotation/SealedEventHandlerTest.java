@@ -16,6 +16,8 @@
 
 package org.axonframework.messaging.eventhandling.annotation;
 
+import com.fasterxml.jackson.annotation.JsonSubTypes;
+import com.fasterxml.jackson.annotation.JsonTypeInfo;
 import org.axonframework.conversion.PassThroughConverter;
 import org.axonframework.conversion.jackson.JacksonConverter;
 import org.axonframework.messaging.commandhandling.annotation.AnnotatedCommandHandlingComponent;
@@ -163,6 +165,47 @@ class SealedEventHandlerTest {
 
             // then
             assertThat(component.supportedEvents()).containsExactly(new QualifiedName("legacy", "AccountChanged"));
+        }
+
+        @Test
+        void keepsTheNamespaceOfTheSealedTypeWhenOnlyALocalNameIsDeclared() {
+            // given
+            var handler = new Object() {
+                @SuppressWarnings("unused")
+                @EventHandler(name = "AccountChanged")
+                void on(AccountEvent event) {
+                    // Unimportant
+                }
+            };
+
+            // when
+            var component = componentFor(handler);
+
+            // then
+            assertThat(component.supportedEvents()).containsExactly(
+                    new QualifiedName(AccountEvent.class.getPackageName(), "AccountChanged")
+            );
+        }
+
+        @Test
+        void convertsAPayloadUnderADeclaredNameToTheSubtypeItsTypeInformationNames() {
+            // given
+            var handled = new ArrayList<TypedPaymentEvent>();
+            var handler = new Object() {
+                @SuppressWarnings("unused")
+                @EventHandler(eventName = "legacy.PaymentChanged")
+                void on(TypedPaymentEvent event) {
+                    handled.add(event);
+                }
+            };
+            var component = componentFor(handler);
+
+            // when
+            handle(component, event(new QualifiedName("legacy.PaymentChanged"),
+                                    Map.of("type", "refunded", "id", "p1")));
+
+            // then
+            assertThat(handled).containsExactly(new PaymentRefunded("p1"));
         }
 
         @Test
@@ -756,6 +799,23 @@ class SealedEventHandlerTest {
     }
 
     static final class Derived extends Base {
+
+    }
+
+    @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "type")
+    @JsonSubTypes({
+            @JsonSubTypes.Type(value = PaymentRefunded.class, name = "refunded"),
+            @JsonSubTypes.Type(value = PaymentVoided.class, name = "voided")
+    })
+    sealed interface TypedPaymentEvent permits PaymentRefunded, PaymentVoided {
+
+    }
+
+    record PaymentRefunded(String id) implements TypedPaymentEvent {
+
+    }
+
+    record PaymentVoided(String id) implements TypedPaymentEvent {
 
     }
 

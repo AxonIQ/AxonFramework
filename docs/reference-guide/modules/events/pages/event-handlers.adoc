@@ -205,12 +205,17 @@ Use them when an entity evolves from an event published under a name that differ
 == Handling a sealed event type
 
 An `@EventHandler` whose payload parameter is a sealed type handles every concrete subtype.
-Axon Framework subscribes the handler to the name of each subtype and converts the payload to the subtype registered for that name, so a `switch` on the parameter receives the subtype:
+Axon Framework subscribes the handler to the name of each subtype and converts the payload to the subtype registered for that name, so a `switch` on the parameter receives the subtype.
+
+Take a sealed `AccountEvent` with two subtypes.
+`AccountOpened` has an `@Event` and `MoneyDeposited` has none, to show both ways a subtype gets its name:
 
 [source,java]
 ----
 include::example$events/eventhandlers/sealed/SealedEventHandlers.java[tag=sealed-events,indent=0]
 ----
+
+One handler takes the sealed type and switches over the subtypes:
 
 [source,java]
 ----
@@ -234,8 +239,10 @@ The attributes of the handler decide which names it handles:
 |Both sets of names.
 
 |`@EventHandler(name = "...")` or `@EventHandler(eventName = "...")`
-|Only that name. The payload is converted to the sealed type itself, so the configured converter must be able to produce that type, for example from a payload that already is a subtype instance.
+|One name, not one per subtype. With `name`, the namespace is still that of the sealed type. The payload is converted to the sealed type itself, see below.
 |===
+
+The handlers below show each row of the table:
 
 [source,java]
 ----
@@ -246,9 +253,11 @@ Subtypes are named like any other event (see <<annotated_event_handler_name_reso
 
 * `@Event` on the subtype sets its name.
 * Without `@Event`, the name is the class name, with the package as namespace.
-* `@Namespace` on the package applies to every subtype in it.
+* `@Namespace` on the package applies to the subtypes in it that have `@Event`.
 * `@Namespace` on the sealed interface applies to nested subtypes that have `@Event`.
 * `@Event` on the sealed interface is not inherited.
+
+Here the subtypes are nested in the sealed interface, and both take its `bank` namespace through their `@Event`:
 
 [source,java]
 ----
@@ -262,6 +271,17 @@ A nested subtype without `@Event` gets a class-based name without its enclosing 
 Give such subtypes an `@Event` with distinct names.
 ====
 
+A handler that declares one name with `name` or `eventName` receives every event under that name as the sealed type itself.
+The converter then has to pick the subtype from the payload.
+With Jackson, put the type information in the payload:
+
+[source,java]
+----
+include::example$events/eventhandlers/sealed/SealedEventHandlers.java[tag=sealed-type-info,indent=0]
+----
+
+Some hierarchies need care:
+
 [cols="3,2",options="header"]
 |===
 |Case
@@ -270,17 +290,20 @@ Give such subtypes an `@Event` with distinct names.
 |A permitted subtype is neither sealed nor final, for example a `non-sealed` interface
 |Startup fails, because its subclasses cannot be listed.
 
-|Two subtypes of one handler resolve to the same name
+|Two subtypes of the handler's sealed parameter type resolve to the same name
 |Startup fails.
 
 |The sealed type is a concrete class
 |The class is handled under its own name, next to its subclasses.
 
+|The sealed type is an abstract class
+|Only its concrete subclasses are handled, each under its own name. The abstract class has no instances, so it gets no name.
+
 |The parameter is an enum
 |Handled under the name of the enum itself, as before.
 
 |Command handlers, query handlers and event handler interceptors
-|Not expanded. Interceptors match payloads by type when invoked, so they cover open branches as well.
+|Not expanded. Command and query handlers subscribe to the name of the sealed type itself, as before. Interceptors subscribe to no name: they match payloads by type when invoked, so they cover open branches as well.
 |===
 
 Events stored under the old local name of a subtype do not reach the sealed handler.
@@ -292,7 +315,7 @@ include::example$events/eventhandlers/sealed/SealedEventHandlers.java[tag=sealed
 ----
 
 ifdef::advanced-framework[]
-In Axoniq Framework, a rename in xref:message-transformation:index.adoc[event transformation] does the same without the extra method.
+In Axoniq Framework, a xref:message-transformation:defining-transformations.adoc#_renaming_an_event[rename] in event transformation reads every event stored under the old name back under the subtype's current name, so the sealed handler receives it without the extra method.
 endif::[]
 
 [[handler-resolution]]

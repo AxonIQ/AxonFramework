@@ -15,6 +15,8 @@
  */
 package events.eventhandlers.sealed;
 
+import com.fasterxml.jackson.annotation.JsonSubTypes;
+import com.fasterxml.jackson.annotation.JsonTypeInfo;
 import org.axonframework.messaging.core.annotation.Namespace;
 import org.axonframework.messaging.eventhandling.annotation.Event;
 import org.axonframework.messaging.eventhandling.annotation.EventHandler;
@@ -30,6 +32,30 @@ record AccountOpened(String accountId) implements AccountEvent {
 record MoneyDeposited(String accountId, int amount) implements AccountEvent {
 }
 // end::sealed-events[]
+
+// tag::sealed-type-info[]
+@JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "type")
+@JsonSubTypes({
+        @JsonSubTypes.Type(value = PaymentRefunded.class, name = "refunded"),
+        @JsonSubTypes.Type(value = PaymentVoided.class, name = "voided")
+})
+sealed interface PaymentEvent permits PaymentRefunded, PaymentVoided {
+}
+
+record PaymentRefunded(String paymentId) implements PaymentEvent {
+}
+
+record PaymentVoided(String paymentId) implements PaymentEvent {
+}
+
+class PaymentHandlers {
+
+    @EventHandler(eventName = "legacy.PaymentChanged")
+    public void on(PaymentEvent event) {
+        // A payload {"type": "refunded", "paymentId": "p1"} arrives as PaymentRefunded
+    }
+}
+// end::sealed-type-info[]
 
 // tag::sealed-nested-events[]
 @Namespace("bank")
@@ -60,7 +86,7 @@ class SealedEventHandlers {
     // tag::sealed-handler-forms[]
     @EventHandler
     public void onEach(AccountEvent event) {
-        // "bank.AccountOpened" and the class-based name of MoneyDeposited
+        // "bank.AccountOpened" and "<package>.MoneyDeposited"
     }
 
     @EventHandler(namespace = "legacy")
