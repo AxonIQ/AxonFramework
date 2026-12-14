@@ -383,7 +383,8 @@ class TimeoutUnitOfWorkFactoryTest {
                             return MessageStream.empty();
                         }).first().asCompletableFuture()
                 );
-        await().atMost(2, TimeUnit.SECONDS).until(next::isDone);
+        // The next command can finish on the thread that ends the first unit of work, before that one's result is in.
+        await().atMost(2, TimeUnit.SECONDS).until(() -> inProgress.isDone() && next.isDone());
 
         assertTrue(inProgress.isCompletedExceptionally());
         assertInstanceOf(AxonTimeoutException.class, inProgress.exceptionNow());
