@@ -32,7 +32,7 @@ description: >-
   `@AfterEach` tear-down when `SagaTestFixture` is used. Rewrites interceptor
   lambdas registered on the fixture to the Axon Framework 5 signature, and
   leaves a `TODO(axon4to5)` marker on fixture calls the ported fixture no longer
-  supports, such as the scheduled event assertions. Replaces static
+  supports, such as the no-op `withTransienceCheckDisabled()`. Replaces static
   `SagaLifecycle` calls with an injected `SagaLifecycle` handler parameter, a
   closing `SagaLifecycle.end()` of a `@DeadlineHandler` without an early
   `return` with `@EndSaga`, the other static `SagaLifecycle` calls of a
