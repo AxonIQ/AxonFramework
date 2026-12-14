@@ -21,12 +21,15 @@ import org.axonframework.conversion.jackson.JacksonConverter;
 import org.axonframework.messaging.commandhandling.annotation.AnnotatedCommandHandlingComponent;
 import org.axonframework.messaging.commandhandling.annotation.CommandHandler;
 import org.axonframework.messaging.core.GenericMessage;
+import org.axonframework.messaging.core.MessageStream;
 import org.axonframework.messaging.core.MessageType;
 import org.axonframework.messaging.core.QualifiedName;
+import org.axonframework.messaging.core.annotation.AnnotatedMessageHandlingMemberDefinition;
 import org.axonframework.messaging.core.annotation.AnnotationMessageTypeResolver;
 import org.axonframework.messaging.core.annotation.ClasspathHandlerDefinition;
 import org.axonframework.messaging.core.annotation.ClasspathParameterResolverFactory;
 import org.axonframework.messaging.core.annotation.MessageHandler;
+import org.axonframework.messaging.core.annotation.MessageHandlingMember;
 import org.axonframework.messaging.core.annotation.UnsupportedHandlerException;
 import org.axonframework.messaging.core.conversion.DelegatingMessageConverter;
 import org.axonframework.messaging.core.unitofwork.StubProcessingContext;
@@ -41,6 +44,7 @@ import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
+import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -578,6 +582,32 @@ class SealedEventHandlerTest {
             assertThat(component.supportedEvents()).containsExactlyInAnyOrder(
                     nameOf(PaymentAuthorized.class), nameOf(PaymentCaptured.class), new QualifiedName("x.Old")
             );
+        }
+    }
+
+    @Nested
+    class GivenTheSingleMemberFactoryMethod {
+
+        @Test
+        void createHandlerReturnsOnlyTheMemberOfTheFirstSubtype() throws NoSuchMethodException {
+            // given
+            var definition = new AnnotatedMessageHandlingMemberDefinition();
+            Method method = AccountHandler.class.getDeclaredMethod("on", AccountEvent.class);
+            var parameterResolverFactory = ClasspathParameterResolverFactory.forClass(AccountHandler.class);
+
+            // when
+            var single = definition.createHandler(
+                    AccountHandler.class, method, parameterResolverFactory, result -> MessageStream.empty()
+            );
+            var all = definition.createHandlers(
+                    AccountHandler.class, method, parameterResolverFactory, result -> MessageStream.empty()
+            );
+
+            // then
+            assertThat(all).extracting(MessageHandlingMember::payloadType).containsExactly(
+                    AccountOpened.class, MoneyDeposited.class, FeeCharged.class, InterestPaid.class
+            );
+            assertThat(single).map(MessageHandlingMember::payloadType).contains(AccountOpened.class);
         }
     }
 

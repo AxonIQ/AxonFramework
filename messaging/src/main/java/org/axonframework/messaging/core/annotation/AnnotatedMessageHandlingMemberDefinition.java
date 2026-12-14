@@ -56,6 +56,13 @@ import static org.axonframework.common.annotation.AnnotationUtils.findAnnotation
  */
 public class AnnotatedMessageHandlingMemberDefinition implements HandlerDefinition {
 
+    /**
+     * {@inheritDoc}
+     * <p>
+     * Returns the first member {@link #createHandlers(Class, Method, ParameterResolverFactory, Function)} creates. A
+     * method with a repeated handler annotation, or an event handler whose parameter is a sealed type, results in
+     * several members, of which only the first is returned. Use {@code createHandlers} to get all of them.
+     */
     @Override
     public <T> Optional<MessageHandlingMember<T>> createHandler(
             Class<T> declaringType,
