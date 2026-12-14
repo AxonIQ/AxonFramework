@@ -211,4 +211,40 @@ class MigrateAxonTestFixtureFluentApiSagaTest implements RewriteTest {
                 )
         );
     }
+
+    @Test
+    void leavesSagaTestFixtureChainsAloneAfterAnotherSourceFileWithMethodCalls() {
+        // Whether a file uses the Saga fixture is decided per file: a file visited before it, here one with method
+        // calls but no Saga fixture types, must not decide it for the Saga test.
+        rewriteRun(
+                java(
+                        """
+                        package com.example;
+
+                        class Reminders {
+                            String remind() {
+                                return String.valueOf(42);
+                            }
+                        }
+                        """
+                ),
+                java(
+                        """
+                        package com.example;
+
+                        import org.axonframework.test.saga.SagaTestFixture;
+
+                        class ReminderSagaTest {
+                            private final SagaTestFixture<Object> fixture = new SagaTestFixture<>(Object.class);
+
+                            void startsOnReminder() {
+                                fixture.givenNoPriorActivity()
+                                       .whenPublishingA("reminder")
+                                       .expectActiveSagas(1);
+                            }
+                        }
+                        """
+                )
+        );
+    }
 }
