@@ -44,6 +44,11 @@ import java.util.concurrent.TimeUnit;
  * Once the {@code timeout} is reached, a message will be logged with the current stack trace of every currently bound
  * thread, and each of them will be interrupted. If the task is completed before the timeout, the task should be marked
  * as completed.
+ * <p>
+ * An interrupt only reaches work that holds a thread. Work that returned a result that is still pending holds none, so
+ * the {@link #onTimeout(Runnable) timeout listeners} are invoked once the {@code timeout} is reached, to end that work
+ * as well. They are invoked also when something else interrupted the task before. A listener registered after the
+ * {@code timeout} was reached is invoked right away, and none is invoked when the task is completed in time.
  *
  * @author Mitchell Herrijgers
  * @since 4.11.0
@@ -418,19 +423,23 @@ class AxonTimeLimitedTask {
             currentScheduledFuture = scheduledExecutorService.schedule(() -> {
                 List<Runnable> listeners = List.of();
                 synchronized (lock) {
-                    if (!completed && !interrupted) {
-                        List<Thread> threads = List.copyOf(activeThreads);
-                        if (threads.isEmpty()) {
-                            logger.error("{} has exceeded its timeout of [{}ms]. No thread is processing it, as it "
-                                                 + "is waiting for an asynchronous result. It fails with a timeout "
-                                                 + "without waiting for that result.",
-                                         taskName, timeout);
-                        } else {
-                            logger.error("{} has exceeded its timeout of [{}ms]. Interrupting thread(s).\n{}",
-                                         taskName, timeout, describeThreads(threads));
+                    if (!completed && !timeoutReached) {
+                        // An external interrupt detected by ensureNoInterruptionWasSwallowed() sets interrupted as
+                        // well. The listeners still run then, since no interrupt reaches a pending result.
+                        if (!interrupted) {
+                            List<Thread> threads = List.copyOf(activeThreads);
+                            if (threads.isEmpty()) {
+                                logger.error("{} has exceeded its timeout of [{}ms]. No thread is processing it, as "
+                                                     + "it is waiting for an asynchronous result. It fails with a "
+                                                     + "timeout without waiting for that result.",
+                                             taskName, timeout);
+                            } else {
+                                logger.error("{} has exceeded its timeout of [{}ms]. Interrupting thread(s).\n{}",
+                                             taskName, timeout, describeThreads(threads));
+                            }
+                            interrupted = true;
+                            activeThreads.forEach(Thread::interrupt);
                         }
-                        interrupted = true;
-                        activeThreads.forEach(Thread::interrupt);
                         timeoutReached = true;
                         listeners = List.copyOf(timeoutListeners);
                     }
