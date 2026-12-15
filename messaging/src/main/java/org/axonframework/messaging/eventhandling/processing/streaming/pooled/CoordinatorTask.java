@@ -43,9 +43,12 @@ abstract class CoordinatorTask {
      * The block stops the {@code Coordinator} running the task from claiming a segment while that segment's token is
      * being deleted and re-initialized. Both blocks are lifted once the task's {@link #task()} completes, whether it
      * succeeded, failed, or threw before its completion handler was attached, and the {@code Coordinator} also lifts
-     * its block when it abandons the task on shutdown, so this ceiling is only reached by a task whose future never
-     * completes at all. Even then it is not permanent: the {@code Coordinator} ignores a block whose deadline has
-     * passed.
+     * its block when it abandons the task on shutdown.
+     * <p>
+     * The ceiling is reached in two cases: by a task whose future never completes at all, and by the block the
+     * {@code Coordinator} put on a segment it released for a task that still waits for the release of another segment
+     * once the ceiling has passed. Neither is permanent, as the {@code Coordinator} ignores a block whose deadline has
+     * passed. In the second case it may claim the segment again, and releases it once more before the task runs.
      * <p>
      * The block is scoped to a single {@code Coordinator}: it stops <em>this</em> processor instance from re-claiming
      * the segment, and does not stop another instance from claiming it mid-split or mid-merge.

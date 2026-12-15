@@ -16,6 +16,7 @@
 
 package org.axonframework.messaging.eventhandling.processing.streaming.pooled;
 
+import org.axonframework.common.ClockUtils;
 import org.axonframework.common.FutureUtils;
 import org.axonframework.common.configuration.AxonConfiguration;
 import org.axonframework.messaging.core.configuration.MessagingConfigurer;
@@ -34,7 +35,11 @@ import org.axonframework.messaging.eventhandling.processing.streaming.token.stor
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.*;
 
+import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.OptionalLong;
@@ -43,6 +48,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -69,12 +75,16 @@ class PooledStreamingEventProcessorSegmentReleaseTest {
     private static final String RELEASED = "released";
 
     private final List<String> segmentLog = new CopyOnWriteArrayList<>();
+    private final List<Integer> releasedClaims = new CopyOnWriteArrayList<>();
     private final List<SegmentChange> segmentChanges = new CopyOnWriteArrayList<>();
     private final CompletableFuture<Void> releaseListenerGate = new CompletableFuture<>();
     private final Map<Integer, CompletableFuture<Void>> segmentReleaseListenerGates = new ConcurrentHashMap<>();
     private final CompletableFuture<Void> finalProgressGate = new CompletableFuture<>();
+    private final Map<Integer, CompletableFuture<Void>> segmentFinalProgressGates = new ConcurrentHashMap<>();
     private final AtomicBoolean firstFinalProgressFails = new AtomicBoolean();
     private final AtomicBoolean failNextEvent = new AtomicBoolean(true);
+    private final AtomicInteger maxClaimedSegments = new AtomicInteger(Short.MAX_VALUE);
+    private final AtomicReference<Duration> clockOffset = new AtomicReference<>(Duration.ZERO);
     private final AtomicReference<@Nullable Runnable> handlerAction = new AtomicReference<>();
     private final AtomicReference<@Nullable Throwable> releaseListenerFailure = new AtomicReference<>();
     private final AsyncInMemoryStreamableEventSource eventSource = new AsyncInMemoryStreamableEventSource(false, false);
@@ -82,9 +92,11 @@ class PooledStreamingEventProcessorSegmentReleaseTest {
 
     @AfterEach
     void tearDown() {
+        ClockUtils.reset();
         releaseListenerGate.complete(null);
         segmentReleaseListenerGates.values().forEach(gate -> gate.complete(null));
         finalProgressGate.complete(null);
+        segmentFinalProgressGates.values().forEach(gate -> gate.complete(null));
         if (configuration != null) {
             configuration.shutdown();
         }
@@ -687,6 +699,76 @@ class PooledStreamingEventProcessorSegmentReleaseTest {
     }
 
     @Nested
+    class WhenTheReclaimBlockOfAWaitingTaskExpires {
+
+        private final CompletableFuture<Void> finalProgressOfSegmentZero = new CompletableFuture<>();
+
+        @BeforeEach
+        void setUp() {
+            failNextEvent.set(false);
+            releaseListenerGate.complete(null);
+            finalProgressGate.complete(null);
+            segmentFinalProgressGates.put(0, finalProgressOfSegmentZero);
+            ClockUtils.set(new OffsetClock());
+        }
+
+        @Test
+        void aSegmentReleasedForAWaitingMergeIsClaimedAgainOnceItsReclaimBlockExpires() {
+            // given
+            startProcessor(2);
+            await().atMost(TIMEOUT).until(() -> processor().processingStatus().size() == 2);
+            CompletableFuture<Boolean> merge = processor().mergeSegment(0);
+            await().atMost(TIMEOUT).until(
+                    () -> segmentChanges.contains(new SegmentChange(RELEASED, new Segment(1, 1)))
+            );
+            await().during(Duration.ofMillis(TOKEN_CLAIM_INTERVAL * 4))
+                   .atMost(TIMEOUT)
+                   .untilAsserted(() -> assertThat(processor().processingStatus()).doesNotContainKey(1));
+
+            // when
+            clockOffset.set(CoordinatorTask.RECLAIM_BLOCK_TIMEOUT.plusSeconds(1));
+
+            // then
+            await().atMost(TIMEOUT).untilAsserted(
+                    () -> assertThat(processor().processingStatus()).containsKey(1)
+            );
+            assertThat(merge).isNotDone();
+
+            // when
+            finalProgressOfSegmentZero.complete(null);
+
+            // then
+            assertThat(merge).succeedsWithin(TIMEOUT).isEqualTo(true);
+            await().atMost(TIMEOUT).untilAsserted(
+                    () -> assertThat(processor().processingStatus()).containsOnlyKeys(0)
+            );
+        }
+
+        @Test
+        void shutdownStillReleasesTheKeptClaimAfterItsReclaimBlockExpired() {
+            // given
+            startProcessor(2);
+            await().atMost(TIMEOUT).until(() -> processor().processingStatus().size() == 2);
+            CompletableFuture<Boolean> merge = processor().mergeSegment(0);
+            await().atMost(TIMEOUT).until(
+                    () -> segmentChanges.contains(new SegmentChange(RELEASED, new Segment(1, 1)))
+            );
+            maxClaimedSegments.set(0);
+            clockOffset.set(CoordinatorTask.RECLAIM_BLOCK_TIMEOUT.plusSeconds(1));
+            await().pollDelay(Duration.ofMillis(TOKEN_CLAIM_INTERVAL * 4)).until(() -> true);
+
+            // when
+            CompletableFuture<Void> shutdown = processor().shutdown();
+            finalProgressOfSegmentZero.complete(null);
+
+            // then
+            assertThat(shutdown).succeedsWithin(TIMEOUT);
+            assertThat(merge).succeedsWithin(TIMEOUT).isEqualTo(false);
+            assertThat(releasedClaims).containsExactlyInAnyOrder(0, 1);
+        }
+    }
+
+    @Nested
     class WhenAHandlerGivesAnInstruction {
 
         @BeforeEach
@@ -754,6 +836,9 @@ class PooledStreamingEventProcessorSegmentReleaseTest {
                                          .customized((cfg, c) -> c.eventSource(eventSource)
                                                                   .tokenStore(new RecordingTokenStore())
                                                                   .initialSegmentCount(segmentCount)
+                                                                  .maxSegmentProvider(
+                                                                          processorName -> maxClaimedSegments.get()
+                                                                  )
                                                                   .tokenClaimInterval(TOKEN_CLAIM_INTERVAL)
                                                                   .claimExtensionThreshold(TIMEOUT.toMillis())
                                                                   .progressStrategyFactoryBuilder(
@@ -798,7 +883,10 @@ class PooledStreamingEventProcessorSegmentReleaseTest {
         @Override
         public CompletableFuture<Void> onSegmentReleased(ProcessingContext processingContext) {
             segmentLog.add(STORING_FINAL_PROGRESS);
-            return finalProgressGate.thenCompose(ignored -> {
+            CompletableFuture<Void> gate = segmentFinalProgressGates.getOrDefault(
+                    context.segment().getSegmentId(), finalProgressGate
+            );
+            return gate.thenCompose(ignored -> {
                 if (firstFinalProgressFails.compareAndSet(true, false)) {
                     return CompletableFuture.failedFuture(new IllegalStateException("final store failed"));
                 }
@@ -819,7 +907,26 @@ class PooledStreamingEventProcessorSegmentReleaseTest {
                                                     int segment,
                                                     @Nullable ProcessingContext context) {
             segmentLog.add(CLAIM_RELEASED);
+            releasedClaims.add(segment);
             return super.releaseClaim(processorName, segment, context);
+        }
+    }
+
+    private class OffsetClock extends Clock {
+
+        @Override
+        public ZoneId getZone() {
+            return ZoneOffset.UTC;
+        }
+
+        @Override
+        public Clock withZone(ZoneId zone) {
+            return this;
+        }
+
+        @Override
+        public Instant instant() {
+            return Clock.systemUTC().instant().plus(clockOffset.get());
         }
     }
 
