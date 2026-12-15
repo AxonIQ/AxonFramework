@@ -662,24 +662,50 @@ class SealedEventHandlerTest {
     class GivenTheSingleMemberFactoryMethod {
 
         @Test
-        void createHandlerReturnsOnlyTheMemberOfTheFirstSubtype() throws NoSuchMethodException {
+        void createHandlerRejectsAMethodWithASealedParameter() throws NoSuchMethodException {
             // given
             var definition = new AnnotatedMessageHandlingMemberDefinition();
             Method method = AccountHandler.class.getDeclaredMethod("on", AccountEvent.class);
             var parameterResolverFactory = ClasspathParameterResolverFactory.forClass(AccountHandler.class);
 
+            // when / then
+            assertThatThrownBy(() -> definition.createHandler(
+                    AccountHandler.class, method, parameterResolverFactory, result -> MessageStream.empty()
+            )).isInstanceOf(UnsupportedHandlerException.class)
+              .hasMessageContaining(method.toGenericString())
+              .hasMessageContaining("4 members")
+              .hasMessageContaining("createHandlers");
+        }
+
+        @Test
+        void createHandlerRejectsAMethodWithARepeatedAnnotation() throws NoSuchMethodException {
+            // given
+            var definition = new AnnotatedMessageHandlingMemberDefinition();
+            Method method = SingleMemberHandler.class.getDeclaredMethod("deposited", MoneyDeposited.class);
+            var parameterResolverFactory = ClasspathParameterResolverFactory.forClass(SingleMemberHandler.class);
+
+            // when / then
+            assertThatThrownBy(() -> definition.createHandler(
+                    SingleMemberHandler.class, method, parameterResolverFactory, result -> MessageStream.empty()
+            )).isInstanceOf(UnsupportedHandlerException.class)
+              .hasMessageContaining(method.toGenericString())
+              .hasMessageContaining("2 members")
+              .hasMessageContaining("createHandlers");
+        }
+
+        @Test
+        void createHandlerReturnsTheOnlyMemberOfASingleAnnotationWithAPlainParameter() throws NoSuchMethodException {
+            // given
+            var definition = new AnnotatedMessageHandlingMemberDefinition();
+            Method method = SingleMemberHandler.class.getDeclaredMethod("opened", AccountOpened.class);
+            var parameterResolverFactory = ClasspathParameterResolverFactory.forClass(SingleMemberHandler.class);
+
             // when
             var single = definition.createHandler(
-                    AccountHandler.class, method, parameterResolverFactory, result -> MessageStream.empty()
-            );
-            var all = definition.createHandlers(
-                    AccountHandler.class, method, parameterResolverFactory, result -> MessageStream.empty()
+                    SingleMemberHandler.class, method, parameterResolverFactory, result -> MessageStream.empty()
             );
 
             // then
-            assertThat(all).extracting(MessageHandlingMember::payloadType).containsExactly(
-                    AccountOpened.class, MoneyDeposited.class, FeeCharged.class, InterestPaid.class
-            );
             assertThat(single).map(MessageHandlingMember::payloadType).contains(AccountOpened.class);
         }
     }
@@ -901,6 +927,20 @@ class SealedEventHandlerTest {
         @EventHandler
         void on(AccountOpened event) {
             handled.add(event);
+        }
+    }
+
+    static class SingleMemberHandler {
+
+        @EventHandler
+        void opened(AccountOpened event) {
+            // Unimportant
+        }
+
+        @EventHandler
+        @EventHandler(namespace = "legacy")
+        void deposited(MoneyDeposited event) {
+            // Unimportant
         }
     }
 

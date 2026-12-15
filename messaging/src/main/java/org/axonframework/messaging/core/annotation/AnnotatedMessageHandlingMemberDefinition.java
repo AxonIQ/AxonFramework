@@ -59,9 +59,12 @@ public class AnnotatedMessageHandlingMemberDefinition implements HandlerDefiniti
     /**
      * {@inheritDoc}
      * <p>
-     * Returns the first member {@link #createHandlers(Class, Method, ParameterResolverFactory, Function)} creates. A
+     * Returns the only member {@link #createHandlers(Class, Method, ParameterResolverFactory, Function)} creates. A
      * method with a repeated handler annotation, or an event handler whose parameter is a sealed type, results in
-     * several members, of which only the first is returned. Use {@code createHandlers} to get all of them.
+     * several members, which this method rejects rather than dropping all but one. Use {@code createHandlers} to get
+     * all of them.
+     *
+     * @throws UnsupportedHandlerException when the method results in more than one member
      */
     @Override
     public <T> Optional<MessageHandlingMember<T>> createHandler(
@@ -70,9 +73,17 @@ public class AnnotatedMessageHandlingMemberDefinition implements HandlerDefiniti
             ParameterResolverFactory parameterResolverFactory,
             Function<Object, MessageStream<?>> messageStreamResolver
     ) {
-        return createHandlers(declaringType, method, parameterResolverFactory, messageStreamResolver)
-                .stream()
-                .findFirst();
+        List<MessageHandlingMember<T>> handlers =
+                createHandlers(declaringType, method, parameterResolverFactory, messageStreamResolver);
+        if (handlers.size() > 1) {
+            throw new UnsupportedHandlerException(
+                    "Handler " + method.toGenericString() + " results in " + handlers.size()
+                            + " members, as it repeats its handler annotation or handles a sealed type."
+                            + " Use createHandlers to create all of them.",
+                    method
+            );
+        }
+        return handlers.stream().findFirst();
     }
 
     /**
