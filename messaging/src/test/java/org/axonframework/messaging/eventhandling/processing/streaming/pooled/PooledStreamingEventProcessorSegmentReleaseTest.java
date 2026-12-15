@@ -84,6 +84,7 @@ class PooledStreamingEventProcessorSegmentReleaseTest {
     private final AtomicBoolean firstFinalProgressFails = new AtomicBoolean();
     private final AtomicBoolean failNextEvent = new AtomicBoolean(true);
     private final AtomicInteger maxClaimedSegments = new AtomicInteger(Short.MAX_VALUE);
+    private final AtomicInteger segmentFetches = new AtomicInteger();
     private final AtomicReference<Duration> clockOffset = new AtomicReference<>(Duration.ZERO);
     private final AtomicReference<@Nullable Runnable> handlerAction = new AtomicReference<>();
     private final AtomicReference<@Nullable Throwable> releaseListenerFailure = new AtomicReference<>();
@@ -755,7 +756,8 @@ class PooledStreamingEventProcessorSegmentReleaseTest {
             );
             maxClaimedSegments.set(0);
             clockOffset.set(CoordinatorTask.RECLAIM_BLOCK_TIMEOUT.plusSeconds(1));
-            await().pollDelay(Duration.ofMillis(TOKEN_CLAIM_INTERVAL * 4)).until(() -> true);
+            int fetchesAtExpiry = segmentFetches.get();
+            await().atMost(TIMEOUT).until(() -> segmentFetches.get() >= fetchesAtExpiry + 2);
 
             // when
             CompletableFuture<Void> shutdown = processor().shutdown();
@@ -901,6 +903,13 @@ class PooledStreamingEventProcessorSegmentReleaseTest {
     }
 
     private class RecordingTokenStore extends InMemoryTokenStore {
+
+        @Override
+        public CompletableFuture<List<Segment>> fetchAvailableSegments(String processorName,
+                                                                      ProcessingContext context) {
+            segmentFetches.incrementAndGet();
+            return super.fetchAvailableSegments(processorName, context);
+        }
 
         @Override
         public CompletableFuture<Void> releaseClaim(String processorName,
