@@ -296,6 +296,9 @@ Some hierarchies need care:
 |The sealed parameter has a type argument other than `?`, for example `GenericEvent<String>`
 |Startup fails, because a subtype may implement the sealed type with another type argument. Use `GenericEvent<?>` or separate handlers.
 
+|The parameter is a type variable declared by the class, such as `on(E event)` in `Base<E extends AccountEvent>`, or a method type variable with several bounds or a bound with a type argument
+|Startup fails, because a subclass or the extra bound may accept only some subtypes. A method type variable bound only to the sealed type, such as `<E extends AccountEvent> void on(E event)`, handles every subtype.
+
 |The sealed type is a concrete class
 |The class is handled under its own name, next to its subclasses.
 

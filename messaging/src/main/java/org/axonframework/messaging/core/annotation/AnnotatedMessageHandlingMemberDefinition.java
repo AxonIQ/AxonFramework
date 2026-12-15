@@ -30,6 +30,7 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Parameter;
 import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.Type;
+import java.lang.reflect.TypeVariable;
 import java.lang.reflect.WildcardType;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -103,11 +104,14 @@ public class AnnotatedMessageHandlingMemberDefinition implements HandlerDefiniti
      * either, as it casts every payload to the parameter type of the handler it forwards to.
      * <p>
      * A sealed parameter with a type argument other than an unbounded wildcard, such as {@code GenericEvent<String>},
-     * is rejected, as a permitted subtype may implement the sealed type with another type argument.
+     * is rejected, as a permitted subtype may implement the sealed type with another type argument. A parameter typed
+     * by a type variable is rejected when the variable is declared by the class, as a subclass may narrow it, when it
+     * has several bounds, or when its bound is rejected by these rules. A type variable of the method with the sealed
+     * type as its only bound, such as {@code <E extends AccountEvent> void on(E event)}, is expanded.
      *
      * @throws UnsupportedHandlerException when the sealed type permits a subtype that is neither sealed, final nor an
-     *                                     enum, or when the sealed parameter has a type argument other than an
-     *                                     unbounded wildcard
+     *                                     enum, or when the sealed parameter may accept fewer types than every
+     *                                     subtype, through a type argument or a type variable
      */
     @SuppressWarnings("unchecked")
     @Override
@@ -162,12 +166,12 @@ public class AnnotatedMessageHandlingMemberDefinition implements HandlerDefiniti
         if (!expandable) {
             return List.of();
         }
-        if (hasTypeArgumentOtherThanUnboundedWildcard(method, payloadType)) {
+        if (mayNarrowTheSealedType(method, payloadType)) {
             throw new UnsupportedHandlerException(
                     "The event handler " + method.toGenericString() + " cannot handle the sealed type "
-                            + payloadType.getName() + " with a type argument, as its subtypes may implement it with"
-                            + " another one. Declare unbounded wildcards only, or handle the types of this family in"
-                            + " separate handlers.",
+                            + payloadType.getName() + " with a type argument or through a type variable that may"
+                            + " narrow it, as its subtypes may not match. Declare the sealed type with unbounded"
+                            + " wildcards only, or handle the types of this family in separate handlers.",
                     method
             );
         }
@@ -184,19 +188,28 @@ public class AnnotatedMessageHandlingMemberDefinition implements HandlerDefiniti
     }
 
     /**
-     * Tells whether the parameter of the given {@code method} that declares the {@code payloadType} has a type
-     * argument other than an unbounded wildcard {@code ?}.
+     * Tells whether the parameter of the given {@code method} that declares the {@code payloadType} may accept fewer
+     * types than every subtype of it: when it has a type argument other than an unbounded wildcard {@code ?}, or is a
+     * type variable that a subclass can narrow, that has several bounds, or whose bound may narrow it in turn.
      */
-    private static boolean hasTypeArgumentOtherThanUnboundedWildcard(Method method, Class<?> payloadType) {
+    private static boolean mayNarrowTheSealedType(Method method, Class<?> payloadType) {
         return Arrays.stream(method.getParameters())
                      .filter(parameter -> parameter.getType() == payloadType)
                      .map(Parameter::getParameterizedType)
-                     .flatMap(type -> type instanceof ParameterizedType generic
-                             ? Arrays.stream(generic.getActualTypeArguments())
-                             : Stream.empty())
-                     .anyMatch(argument -> !(argument instanceof WildcardType wildcard)
-                             || wildcard.getLowerBounds().length > 0
-                             || !Arrays.equals(wildcard.getUpperBounds(), new Type[]{Object.class}));
+                     .anyMatch(type -> mayNarrow(method, type));
+    }
+
+    private static boolean mayNarrow(Method method, Type type) {
+        if (type instanceof TypeVariable<?> variable) {
+            return !method.equals(variable.getGenericDeclaration())
+                    || variable.getBounds().length > 1
+                    || mayNarrow(method, variable.getBounds()[0]);
+        }
+        return type instanceof ParameterizedType generic
+                && Arrays.stream(generic.getActualTypeArguments())
+                         .anyMatch(argument -> !(argument instanceof WildcardType wildcard)
+                                 || wildcard.getLowerBounds().length > 0
+                                 || !Arrays.equals(wildcard.getUpperBounds(), new Type[]{Object.class}));
     }
 
     private static Optional<Map<String, Object>> messageHandlerAttributesOf(AnnotatedElement element) {

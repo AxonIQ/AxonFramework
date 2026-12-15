@@ -729,6 +729,76 @@ class SealedEventHandlerTest {
     }
 
     @Nested
+    class GivenATypeVariableBoundToASealedType {
+
+        @Test
+        void rejectsAMethodTypeVariableWhoseBoundHasATypeArgument() {
+            // given
+            var handler = new Object() {
+                @SuppressWarnings("unused")
+                @EventHandler
+                <E extends GenericValue<String>> void on(E event) {
+                    // Unimportant
+                }
+            };
+
+            // when / then
+            assertThatThrownBy(() -> componentFor(handler))
+                    .isInstanceOf(UnsupportedHandlerException.class)
+                    .hasMessageContaining(".on(E)");
+        }
+
+        @Test
+        void rejectsAMethodTypeVariableWithSeveralBounds() {
+            // given
+            var handler = new Object() {
+                @SuppressWarnings("unused")
+                @EventHandler
+                <E extends AccountEvent & Runnable> void on(E event) {
+                    event.run();
+                }
+            };
+
+            // when / then
+            assertThatThrownBy(() -> componentFor(handler))
+                    .isInstanceOf(UnsupportedHandlerException.class)
+                    .hasMessageContaining(".on(E)");
+        }
+
+        @Test
+        void rejectsAClassTypeVariableASubclassCanNarrow() {
+            // when / then
+            assertThatThrownBy(() -> componentFor(new OpenedOnlyProjection()))
+                    .isInstanceOf(UnsupportedHandlerException.class)
+                    .hasMessageContaining(".on(E)");
+        }
+
+        @Test
+        void handlesEverySubtypeThroughAMethodTypeVariableBoundToTheSealedType() {
+            // given
+            var handled = new ArrayList<AccountEvent>();
+            var handler = new Object() {
+                @SuppressWarnings("unused")
+                @EventHandler
+                <E extends AccountEvent> void on(E event) {
+                    handled.add(event);
+                }
+            };
+            var component = componentFor(handler);
+
+            // when
+            handle(component, event(ACCOUNT_OPENED, Map.of("id", "a1")));
+            handle(component, event(MONEY_DEPOSITED, Map.of("id", "a1", "amount", 5)));
+
+            // then
+            assertThat(component.supportedEvents()).containsExactlyInAnyOrder(
+                    ACCOUNT_OPENED, MONEY_DEPOSITED, FEE_CHARGED, INTEREST_PAID
+            );
+            assertThat(handled).containsExactly(new AccountOpened("a1"), new MoneyDeposited("a1", 5));
+        }
+    }
+
+    @Nested
     class GivenTheSingleMemberFactoryMethod {
 
         @Test
@@ -1010,6 +1080,24 @@ class SealedEventHandlerTest {
         @EventHandler
         void on(AccountOpened event) {
             handled.add(event);
+        }
+    }
+
+    abstract static class TypedProjection<E extends AccountEvent> {
+
+        @EventHandler
+        void on(E event) {
+            project(event);
+        }
+
+        abstract void project(E event);
+    }
+
+    static class OpenedOnlyProjection extends TypedProjection<AccountOpened> {
+
+        @Override
+        void project(AccountOpened event) {
+            // Unimportant
         }
     }
 
