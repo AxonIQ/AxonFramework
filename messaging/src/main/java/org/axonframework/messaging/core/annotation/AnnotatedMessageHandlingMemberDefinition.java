@@ -38,6 +38,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.Function;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 import static org.axonframework.common.annotation.AnnotationUtils.findAnnotationAttributes;
@@ -104,10 +105,13 @@ public class AnnotatedMessageHandlingMemberDefinition implements HandlerDefiniti
      * either, as it casts every payload to the parameter type of the handler it forwards to.
      * <p>
      * A sealed parameter with a type argument other than an unbounded wildcard, such as {@code GenericEvent<String>},
-     * is rejected, as a permitted subtype may implement the sealed type with another type argument. A parameter typed
-     * by a type variable is rejected when the variable is declared by the class, as a subclass may narrow it, when it
-     * has several bounds, or when its bound is rejected by these rules. A type variable of the method with the sealed
-     * type as its only bound, such as {@code <E extends AccountEvent> void on(E event)}, is expanded.
+     * is rejected, as a permitted subtype may implement the sealed type with another type argument. A wildcard equal to
+     * the declared bound of its type parameter, such as {@code BoundedEvent<? extends Number>} for
+     * {@code BoundedEvent<T extends Number>}, is accepted when that bound is a single class without type arguments,
+     * as every subtype fits it. A parameter typed by a type variable is rejected when the variable is declared by the
+     * class, as a subclass may narrow it, when it has several bounds, or when its bound is rejected by these rules. A
+     * type variable of the method with the sealed type as its only bound, such as
+     * {@code <E extends AccountEvent> void on(E event)}, is expanded.
      *
      * @throws UnsupportedHandlerException when the sealed type permits a subtype that is neither sealed, final nor an
      *                                     enum, or when the sealed parameter may accept fewer types than every
@@ -189,8 +193,9 @@ public class AnnotatedMessageHandlingMemberDefinition implements HandlerDefiniti
 
     /**
      * Tells whether the parameter of the given {@code method} that declares the {@code payloadType} may accept fewer
-     * types than every subtype of it: when it has a type argument other than an unbounded wildcard {@code ?}, or is a
-     * type variable that a subclass can narrow, that has several bounds, or whose bound may narrow it in turn.
+     * types than every subtype of it: when it has a type argument other than an unbounded wildcard {@code ?} or a
+     * wildcard equal to the declared bound of its type parameter, or is a type variable that a subclass can narrow,
+     * that has several bounds, or whose bound may narrow it in turn.
      */
     private static boolean mayNarrowTheSealedType(Method method, Class<?> payloadType) {
         return Arrays.stream(method.getParameters())
@@ -205,11 +210,26 @@ public class AnnotatedMessageHandlingMemberDefinition implements HandlerDefiniti
                     || variable.getBounds().length > 1
                     || mayNarrow(method, variable.getBounds()[0]);
         }
-        return type instanceof ParameterizedType generic
-                && Arrays.stream(generic.getActualTypeArguments())
-                         .anyMatch(argument -> !(argument instanceof WildcardType wildcard)
-                                 || wildcard.getLowerBounds().length > 0
-                                 || !Arrays.equals(wildcard.getUpperBounds(), new Type[]{Object.class}));
+        if (!(type instanceof ParameterizedType generic)) {
+            return false;
+        }
+        Type[] arguments = generic.getActualTypeArguments();
+        TypeVariable<?>[] parameters = ((Class<?>) generic.getRawType()).getTypeParameters();
+        return IntStream.range(0, arguments.length)
+                        .anyMatch(i -> !(arguments[i] instanceof WildcardType wildcard)
+                                || wildcard.getLowerBounds().length > 0
+                                || !isUnboundedOrDeclaredBound(wildcard.getUpperBounds(),
+                                                               parameters[i].getBounds()));
+    }
+
+    /**
+     * Tells whether the given wildcard {@code upperBounds} accept every type the type parameter with the given
+     * {@code declaredBounds} accepts: when they are {@link Object}, or equal to a single declared bound that is a
+     * class without type arguments, such as {@code ? extends Number} for {@code T extends Number}.
+     */
+    private static boolean isUnboundedOrDeclaredBound(Type[] upperBounds, Type[] declaredBounds) {
+        return Arrays.equals(upperBounds, new Type[]{Object.class})
+                || (declaredBounds[0] instanceof Class && Arrays.equals(upperBounds, declaredBounds));
     }
 
     private static Optional<Map<String, Object>> messageHandlerAttributesOf(AnnotatedElement element) {

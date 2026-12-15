@@ -729,6 +729,68 @@ class SealedEventHandlerTest {
     }
 
     @Nested
+    class GivenAGenericSealedTypeWithABoundedTypeParameter {
+
+        @Test
+        void handlesEverySubtypeThroughAWildcardEqualToTheDeclaredBound() {
+            // given
+            var handled = new ArrayList<Number>();
+            var handler = new Object() {
+                @SuppressWarnings("unused")
+                @EventHandler
+                void on(BoundedValue<? extends Number> event) {
+                    handled.add(event.value());
+                }
+            };
+            var component = componentFor(handler);
+
+            // when
+            handle(component, event(nameOf(IntegerValue.class), Map.of("value", 1)));
+            handle(component, event(nameOf(LongValue.class), Map.of("value", 2L)));
+
+            // then
+            assertThat(component.supportedEvents()).containsExactlyInAnyOrder(
+                    nameOf(IntegerValue.class), nameOf(LongValue.class)
+            );
+            assertThat(handled).containsExactly(1, 2L);
+        }
+
+        @Test
+        void rejectsAWildcardNarrowerThanTheDeclaredBound() {
+            // given
+            var handler = new Object() {
+                @SuppressWarnings("unused")
+                @EventHandler
+                void on(BoundedValue<? extends Integer> event) {
+                    // Unimportant
+                }
+            };
+
+            // when / then
+            assertThatThrownBy(() -> componentFor(handler))
+                    .isInstanceOf(UnsupportedHandlerException.class)
+                    .hasMessageContaining("on(" + BoundedValue.class.getName() + "<? extends java.lang.Integer>)");
+        }
+
+        @Test
+        void rejectsAWildcardEqualToADeclaredBoundWithATypeArgument() {
+            // given
+            var handler = new Object() {
+                @SuppressWarnings("unused")
+                @EventHandler
+                void on(GenericallyBoundedValue<? extends Comparable<String>> event) {
+                    // Unimportant
+                }
+            };
+
+            // when / then
+            assertThatThrownBy(() -> componentFor(handler))
+                    .isInstanceOf(UnsupportedHandlerException.class)
+                    .hasMessageContaining("on(" + GenericallyBoundedValue.class.getName());
+        }
+    }
+
+    @Nested
     class GivenATypeVariableBoundToASealedType {
 
         @Test
@@ -1055,6 +1117,27 @@ class SealedEventHandlerTest {
     }
 
     record NumberValue(Integer value) implements GenericValue<Integer> {
+
+    }
+
+    sealed interface BoundedValue<T extends Number> permits IntegerValue, LongValue {
+
+        T value();
+    }
+
+    record IntegerValue(Integer value) implements BoundedValue<Integer> {
+
+    }
+
+    record LongValue(Long value) implements BoundedValue<Long> {
+
+    }
+
+    sealed interface GenericallyBoundedValue<T extends Comparable<String>> permits StringValue {
+
+    }
+
+    record StringValue(String value) implements GenericallyBoundedValue<String> {
 
     }
 

@@ -294,7 +294,7 @@ Some hierarchies need care:
 |Startup fails.
 
 |The sealed parameter has a type argument other than `?`, for example `GenericEvent<String>`
-|Startup fails, because a subtype may implement the sealed type with another type argument. Use `GenericEvent<?>` or separate handlers.
+|Startup fails, because a subtype may implement the sealed type with another type argument. Use `GenericEvent<?>` or separate handlers. A wildcard equal to a declared bound that is one class without type arguments, such as `BoundedEvent<? extends Number>` for `BoundedEvent<T extends Number>`, handles every subtype.
 
 |The parameter is a type variable declared by the class, such as `on(E event)` in `Base<E extends AccountEvent>`, or a method type variable with several bounds or a bound with a type argument
 |Startup fails, because a subclass or the extra bound may accept only some subtypes. A method type variable bound only to the sealed type, such as `<E extends AccountEvent> void on(E event)`, handles every subtype.
