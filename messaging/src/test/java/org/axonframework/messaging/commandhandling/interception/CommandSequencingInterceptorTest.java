@@ -347,6 +347,8 @@ class CommandSequencingInterceptorTest {
                 await().atMost(5, TimeUnit.SECONDS).until(() -> second.result.isDone());
                 assertThat(second.result).isCompletedExceptionally();
                 assertThat(second.handlerThread).hasValue(null);
+                // the interrupt is kept for the code that called the waiting command
+                assertThat(second.interruptedWhenDone).isTrue();
                 // the command behind the interrupted one still waits for the command in progress
                 await().during(Duration.ofMillis(300)).untilAsserted(() -> assertThat(third.handlerThread).hasValue(null));
                 first.release();
@@ -400,6 +402,7 @@ class CommandSequencingInterceptorTest {
                                 return MessageStream.empty();
                             }).first().asCompletableFuture()
                     ).whenComplete((result, error) -> {
+                        command.interruptedWhenDone = Thread.currentThread().isInterrupted();
                         if (error != null) {
                             command.result.completeExceptionally(error);
                         } else {
@@ -496,6 +499,7 @@ class CommandSequencingInterceptorTest {
             final AtomicReference<String> handlerThread = new AtomicReference<>();
             volatile Thread thread;
             volatile boolean transactionBoundOnHandlerThread;
+            volatile boolean interruptedWhenDone;
 
             Command(String name, boolean blocking) {
                 this.name = name;
