@@ -23,6 +23,7 @@ import org.axonframework.messaging.core.QualifiedName;
 import org.axonframework.messaging.core.annotation.AnnotationMessageTypeResolver;
 import org.axonframework.messaging.core.annotation.ClasspathHandlerDefinition;
 import org.axonframework.messaging.core.annotation.ClasspathParameterResolverFactory;
+import org.axonframework.messaging.core.annotation.UnsupportedHandlerException;
 import org.axonframework.messaging.core.unitofwork.StubProcessingContext;
 import org.axonframework.messaging.eventhandling.EventMessage;
 import org.axonframework.messaging.eventhandling.annotation.Event;
@@ -36,6 +37,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.axonframework.messaging.eventhandling.EventTestUtils.asEventMessage;
 
 /**
@@ -90,6 +92,25 @@ class SealedEventSourcingHandlerTest {
         }
     }
 
+    @Nested
+    class GivenTwoSubtypesWithTheSameName {
+
+        @Test
+        void rejectsTheHandlerAtConstructionInsteadOfApplyingEveryEventAsOneSubtype() {
+            // when / then
+            assertThatThrownBy(() -> new AnnotationBasedEntityEvolvingComponent<>(
+                    Ledger.class,
+                    new DelegatingEventConverter(new JacksonConverter()),
+                    TYPE_RESOLVER,
+                    ClasspathParameterResolverFactory.forClass(Ledger.class),
+                    ClasspathHandlerDefinition.forClass(Ledger.class)
+            )).isInstanceOf(UnsupportedHandlerException.class)
+              .hasMessageContaining("[ledger.Entry]")
+              .hasMessageContaining(Credited.class.getName())
+              .hasMessageContaining(Debited.class.getName());
+        }
+    }
+
     private static QualifiedName nameOf(Class<?> type) {
         return TYPE_RESOLVER.resolveOrThrow(type).qualifiedName();
     }
@@ -109,6 +130,28 @@ class SealedEventSourcingHandlerTest {
 
     record MoneyDeposited(String id, int amount) implements AccountEvent {
 
+    }
+
+    sealed interface LedgerEvent permits Credited, Debited {
+
+    }
+
+    @Event(namespace = "ledger", name = "Entry")
+    record Credited(int amount) implements LedgerEvent {
+
+    }
+
+    @Event(namespace = "ledger", name = "Entry")
+    record Debited(int amount) implements LedgerEvent {
+
+    }
+
+    static class Ledger {
+
+        @EventSourcingHandler
+        void on(LedgerEvent event) {
+            // Unimportant
+        }
     }
 
     static class Account {

@@ -263,7 +263,7 @@ class SealedEntityEvolutionTest {
             // when / then
             assertThatThrownBy(() -> metamodel(DuplicateNames.class))
                     .isInstanceOf(AxonConfigurationException.class)
-                    .hasMessageContaining("different payload types");
+                    .hasMessageContaining("cannot tell which type to convert them to");
         }
     }
 }
