@@ -659,6 +659,76 @@ class SealedEventHandlerTest {
     }
 
     @Nested
+    class GivenAGenericSealedType {
+
+        @Test
+        void rejectsAParameterWithATypeArgumentAtStartupNamingTheMethod() {
+            // given
+            var handler = new Object() {
+                @SuppressWarnings("unused")
+                @EventHandler
+                void on(GenericValue<String> event) {
+                    // Unimportant
+                }
+            };
+
+            // when / then
+            assertThatThrownBy(() -> componentFor(handler))
+                    .isInstanceOf(UnsupportedHandlerException.class)
+                    .hasMessageContaining("on(" + GenericValue.class.getName() + "<java.lang.String>)")
+                    .hasMessageContaining("unbounded wildcards");
+        }
+
+        @Test
+        void handlesEverySubtypeThroughAnUnboundedWildcardParameter() {
+            // given
+            var handled = new ArrayList<Object>();
+            var handler = new Object() {
+                @SuppressWarnings("unused")
+                @EventHandler
+                void on(GenericValue<?> event) {
+                    handled.add(event.value());
+                }
+            };
+            var component = componentFor(handler);
+
+            // when
+            handle(component, event(nameOf(TextValue.class), Map.of("value", "text")));
+            handle(component, event(nameOf(NumberValue.class), Map.of("value", 42)));
+
+            // then
+            assertThat(component.supportedEvents()).containsExactlyInAnyOrder(
+                    nameOf(TextValue.class), nameOf(NumberValue.class)
+            );
+            assertThat(handled).containsExactly("text", 42);
+        }
+
+        @Test
+        void handlesEverySubtypeThroughARawParameter() {
+            // given
+            var handled = new ArrayList<Object>();
+            var handler = new Object() {
+                @SuppressWarnings({"unused", "rawtypes"})
+                @EventHandler
+                void on(GenericValue event) {
+                    handled.add(event.value());
+                }
+            };
+            var component = componentFor(handler);
+
+            // when
+            handle(component, event(nameOf(TextValue.class), Map.of("value", "text")));
+            handle(component, event(nameOf(NumberValue.class), Map.of("value", 42)));
+
+            // then
+            assertThat(component.supportedEvents()).containsExactlyInAnyOrder(
+                    nameOf(TextValue.class), nameOf(NumberValue.class)
+            );
+            assertThat(handled).containsExactly("text", 42);
+        }
+    }
+
+    @Nested
     class GivenTheSingleMemberFactoryMethod {
 
         @Test
@@ -903,6 +973,19 @@ class SealedEventHandlerTest {
     static final class Outflow extends Movement {
 
         public int amount;
+    }
+
+    sealed interface GenericValue<T> permits TextValue, NumberValue {
+
+        T value();
+    }
+
+    record TextValue(String value) implements GenericValue<String> {
+
+    }
+
+    record NumberValue(Integer value) implements GenericValue<Integer> {
+
     }
 
     static class AccountHandler {

@@ -293,6 +293,9 @@ Some hierarchies need care:
 |Two subtypes of the handler's sealed parameter type resolve to the same name
 |Startup fails.
 
+|The sealed parameter has a type argument other than `?`, for example `GenericEvent<String>`
+|Startup fails, because a subtype may implement the sealed type with another type argument. Use `GenericEvent<?>` or separate handlers.
+
 |The sealed type is a concrete class
 |The class is handled under its own name, next to its subclasses.
 

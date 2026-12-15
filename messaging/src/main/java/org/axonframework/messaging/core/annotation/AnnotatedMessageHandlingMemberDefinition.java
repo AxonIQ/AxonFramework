@@ -27,7 +27,12 @@ import org.jspecify.annotations.Nullable;
 
 import java.lang.reflect.AnnotatedElement;
 import java.lang.reflect.Method;
+import java.lang.reflect.Parameter;
+import java.lang.reflect.ParameterizedType;
+import java.lang.reflect.Type;
+import java.lang.reflect.WildcardType;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -96,9 +101,13 @@ public class AnnotatedMessageHandlingMemberDefinition implements HandlerDefiniti
      * Event handler interceptors are not expanded, as they match payloads by type when invoked and subscribe to no
      * name. A bridge method the compiler generates for a handler that overrides a generic method is not expanded
      * either, as it casts every payload to the parameter type of the handler it forwards to.
+     * <p>
+     * A sealed parameter with a type argument other than an unbounded wildcard, such as {@code GenericEvent<String>},
+     * is rejected, as a permitted subtype may implement the sealed type with another type argument.
      *
      * @throws UnsupportedHandlerException when the sealed type permits a subtype that is neither sealed, final nor an
-     *                                     enum
+     *                                     enum, or when the sealed parameter has a type argument other than an
+     *                                     unbounded wildcard
      */
     @SuppressWarnings("unchecked")
     @Override
@@ -153,6 +162,15 @@ public class AnnotatedMessageHandlingMemberDefinition implements HandlerDefiniti
         if (!expandable) {
             return List.of();
         }
+        if (hasTypeArgumentOtherThanUnboundedWildcard(method, payloadType)) {
+            throw new UnsupportedHandlerException(
+                    "The event handler " + method.toGenericString() + " cannot handle the sealed type "
+                            + payloadType.getName() + " with a type argument, as its subtypes may implement it with"
+                            + " another one. Declare unbounded wildcards only, or handle the types of this family in"
+                            + " separate handlers.",
+                    method
+            );
+        }
         try {
             return ReflectionUtils.collectConcreteSealedTypes(payloadType);
         } catch (IllegalArgumentException e) {
@@ -163,6 +181,22 @@ public class AnnotatedMessageHandlingMemberDefinition implements HandlerDefiniti
                     method
             );
         }
+    }
+
+    /**
+     * Tells whether the parameter of the given {@code method} that declares the {@code payloadType} has a type
+     * argument other than an unbounded wildcard {@code ?}.
+     */
+    private static boolean hasTypeArgumentOtherThanUnboundedWildcard(Method method, Class<?> payloadType) {
+        return Arrays.stream(method.getParameters())
+                     .filter(parameter -> parameter.getType() == payloadType)
+                     .map(Parameter::getParameterizedType)
+                     .flatMap(type -> type instanceof ParameterizedType generic
+                             ? Arrays.stream(generic.getActualTypeArguments())
+                             : Stream.empty())
+                     .anyMatch(argument -> !(argument instanceof WildcardType wildcard)
+                             || wildcard.getLowerBounds().length > 0
+                             || !Arrays.equals(wildcard.getUpperBounds(), new Type[]{Object.class}));
     }
 
     private static Optional<Map<String, Object>> messageHandlerAttributesOf(AnnotatedElement element) {
