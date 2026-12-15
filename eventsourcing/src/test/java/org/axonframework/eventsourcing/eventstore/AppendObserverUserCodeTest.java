@@ -1,0 +1,243 @@
+/*
+ * Copyright (c) 2010-2026. Axon Framework
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *    http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package org.axonframework.eventsourcing.eventstore;
+
+import org.axonframework.common.configuration.Configuration;
+import org.axonframework.eventsourcing.configuration.EventSourcingConfigurer;
+import org.axonframework.eventsourcing.eventstore.AppendObservation.Outcome;
+import org.axonframework.eventsourcing.eventstore.EventStorageEngine.AppendTransaction;
+import org.axonframework.messaging.eventhandling.EventTestUtils;
+import org.axonframework.messaging.eventstreaming.EventCriteria;
+import org.axonframework.messaging.eventstreaming.Tag;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.LongAdder;
+import java.util.function.Consumer;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+/**
+ * Probes of what a user has to write to observe appends: the wiring, a rejection counter, metrics per outcome and a
+ * conflict log by tag, run through {@link EventSourcingConfigurer} with the default in-memory engine.
+ */
+class AppendObserverUserCodeTest {
+
+    private static final Duration TIMEOUT = Duration.ofSeconds(5);
+    private static final Tag COURSE = Tag.of("courseId", "42");
+
+    private final List<AppendObservation> observations = new CopyOnWriteArrayList<>();
+
+    @Nested
+    class Wiring {
+
+        @Test
+        void registeringOnlyAnAppendObserverObservesNothing() {
+            // given
+            Configuration configuration = EventSourcingConfigurer.create().componentRegistry(
+                    registry -> registry.registerComponent(AppendObserver.class, config -> observations::add)
+            ).build();
+
+            // when
+            publish(configuration);
+
+            // then
+            assertThat(configuration.getComponent(EventStorageEngine.class))
+                    .isNotInstanceOf(AppendObservingEventStorageEngine.class);
+            assertThat(observations).isEmpty();
+        }
+
+        @Test
+        void registeringTheObserverAndTheDecoratorDefinitionObservesTheAppend() {
+            // given
+            Configuration configuration = EventSourcingConfigurer.create().componentRegistry(
+                    registry -> registry.registerComponent(AppendObserver.class, config -> observations::add)
+                                        .registerDecorator(AppendObservingEventStorageEngine.decoratorDefinition())
+            ).build();
+
+            // when
+            publish(configuration);
+
+            // then
+            assertThat(observations).singleElement()
+                                    .extracting(AppendObservation::outcome)
+                                    .isInstanceOf(Outcome.Committed.class);
+        }
+    }
+
+    @Nested
+    class CommonTasks {
+
+        @Test
+        void countRejectionsAndMetricsPerOutcome() {
+            // given
+            LongAdder rejected = new LongAdder();
+            Map<String, LongAdder> perOutcome = new ConcurrentHashMap<>();
+            AppendObserver metrics = observation -> {
+                String name = switch (observation.outcome()) {
+                    case Outcome.Committed committed -> "committed";
+                    case Outcome.Rejected rejection -> "rejected";
+                    case Outcome.Failed failed -> "failed";
+                    case Outcome.RolledBack rolledBack -> "rolled-back";
+                };
+                perOutcome.computeIfAbsent(name, n -> new LongAdder()).increment();
+                if (observation.outcome() instanceof Outcome.Rejected) {
+                    rejected.increment();
+                }
+            };
+            EventStorageEngine engine = observedEngine(metrics, registry -> {
+            });
+
+            // when
+            appendTaggedEvent(engine, AppendCondition.none());
+            appendTaggedEvent(engine, AppendCondition.withCriteria(EventCriteria.havingTags(COURSE)));
+
+            // then
+            assertThat(rejected.sum()).isEqualTo(1);
+            assertThat(perOutcome).containsOnlyKeys("committed", "rejected");
+        }
+
+        @Test
+        void conflictTagsAreOnTheRejectionForTheInMemoryEngineAndAlwaysOnTheCondition() {
+            // given
+            EventStorageEngine engine = observedEngine(observations::add, registry -> {
+            });
+
+            // when
+            appendTaggedEvent(engine, AppendCondition.none());
+            appendTaggedEvent(engine, AppendCondition.withCriteria(EventCriteria.havingTags(COURSE)));
+
+            // then
+            AppendObservation rejection = observations.get(1);
+            assertThat(((Outcome.Rejected) rejection.outcome()).exception().tags()).containsExactly(COURSE);
+            assertThat(rejection.condition().criteria().flatten())
+                    .flatExtracting(criterion -> criterion.tags())
+                    .containsExactly(COURSE);
+        }
+
+        @Test
+        void aggregateBasedEnginesRejectWithoutTags() {
+            // given
+            AppendCondition condition = AppendCondition.withCriteria(EventCriteria.havingTags(COURSE));
+
+            // when
+            Throwable rejection = AggregateBasedEventStorageEngineUtils.translateConflictException(
+                    condition.consistencyMarker(), new IllegalStateException("duplicate key"), failure -> true
+            );
+
+            // then
+            assertThat(rejection).isInstanceOfSatisfying(
+                    AppendEventsTransactionRejectedException.class,
+                    exception -> assertThat(exception.tags()).isEmpty()
+            );
+        }
+    }
+
+    @Nested
+    class ConflictingEvent {
+
+        @Test
+        void isUnknownWithTheDocumentedWiring() {
+            // given
+            EventStorageEngine engine = observedEngine(observations::add, registry -> {
+            });
+
+            // when
+            appendTaggedEvent(engine, AppendCondition.none());
+            appendTaggedEvent(engine, AppendCondition.withCriteria(EventCriteria.havingTags(COURSE)));
+
+            // then
+            assertThat(conflictingEventOf(observations.get(1))).isEmpty();
+        }
+
+        @Test
+        void isKnownWhenConflictDiagnosingDecoratesInsideTheObserver() {
+            // given
+            EventStorageEngine engine = observedEngine(observations::add, registry -> registry.registerDecorator(
+                    EventStorageEngine.class,
+                    AppendObservingEventStorageEngine.DECORATION_ORDER - 1,
+                    (config, name, delegate) -> new ConflictDiagnosingEventStorageEngine(delegate)
+            ));
+
+            // when
+            appendTaggedEvent(engine, AppendCondition.none());
+            appendTaggedEvent(engine, AppendCondition.withCriteria(EventCriteria.havingTags(COURSE)));
+
+            // then
+            assertThat(conflictingEventOf(observations.get(1))).isPresent();
+        }
+
+        @Test
+        void isUnknownWhenConflictDiagnosingDecoratesOutsideTheObserver() {
+            // given
+            EventStorageEngine engine = observedEngine(observations::add, registry -> registry.registerDecorator(
+                    EventStorageEngine.class,
+                    AppendObservingEventStorageEngine.DECORATION_ORDER + 1,
+                    (config, name, delegate) -> new ConflictDiagnosingEventStorageEngine(delegate)
+            ));
+
+            // when
+            appendTaggedEvent(engine, AppendCondition.none());
+            appendTaggedEvent(engine, AppendCondition.withCriteria(EventCriteria.havingTags(COURSE)));
+
+            // then
+            assertThat(conflictingEventOf(observations.get(1))).isEmpty();
+        }
+    }
+
+    private static EventStorageEngine observedEngine(
+            AppendObserver observer,
+            Consumer<org.axonframework.common.configuration.ComponentRegistry> extra
+    ) {
+        return EventSourcingConfigurer.create().componentRegistry(registry -> {
+            registry.registerComponent(AppendObserver.class, config -> observer)
+                    .registerDecorator(AppendObservingEventStorageEngine.decoratorDefinition());
+            extra.accept(registry);
+        }).build().getComponent(EventStorageEngine.class);
+    }
+
+    private static void publish(Configuration configuration) {
+        configuration.getComponent(EventStore.class)
+                     .publish(null, EventTestUtils.createEvent(0))
+                     .orTimeout(TIMEOUT.toMillis(), TimeUnit.MILLISECONDS)
+                     .join();
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void appendTaggedEvent(EventStorageEngine engine, AppendCondition condition) {
+        TaggedEventMessage<?> event = new GenericTaggedEventMessage<>(EventTestUtils.createEvent(0), Set.of(COURSE));
+        engine.appendEvents(condition, null, List.of(event))
+              .thenCompose(tx -> ((AppendTransaction<Object>) tx).commit()
+                                                                  .thenCompose(((AppendTransaction<Object>) tx)::afterCommit))
+              .exceptionally(failure -> null)
+              .orTimeout(TIMEOUT.toMillis(), TimeUnit.MILLISECONDS)
+              .join();
+    }
+
+    private static Optional<?> conflictingEventOf(AppendObservation observation) {
+        assertThat(observation.outcome()).isInstanceOf(Outcome.Rejected.class);
+        return ((Outcome.Rejected) observation.outcome()).exception().conflictingEvent();
+    }
+}
