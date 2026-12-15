@@ -24,6 +24,7 @@ import org.axonframework.eventsourcing.eventstore.EventStorageEngine;
 import org.axonframework.eventsourcing.eventstore.EventStore;
 import org.axonframework.messaging.eventhandling.EventTestUtils;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.NoUniqueBeanDefinitionException;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Bean;
@@ -79,6 +80,33 @@ class AppendObserverAutoConfigurationTest {
                                     .extracting(AppendObservation::outcome)
                                     .isInstanceOf(AppendObservation.Outcome.Committed.class);
         });
+    }
+
+    @Test
+    void twoAppendObserverBeansFailTheStartup() {
+        testContext.withUserConfiguration(TwoObserversContext.class).run(context -> assertThat(
+                context.getStartupFailure()
+        ).hasRootCauseInstanceOf(NoUniqueBeanDefinitionException.class));
+    }
+
+    @Configuration
+    @EnableAutoConfiguration
+    static class TwoObserversContext {
+
+        @Bean
+        DecoratorDefinition<EventStorageEngine, AppendObservingEventStorageEngine> appendObservation() {
+            return AppendObservingEventStorageEngine.decoratorDefinition();
+        }
+
+        @Bean
+        AppendObserver metricsObserver() {
+            return OBSERVATIONS::add;
+        }
+
+        @Bean
+        AppendObserver loggingObserver() {
+            return OBSERVATIONS::add;
+        }
     }
 
     @Configuration
