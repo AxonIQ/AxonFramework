@@ -629,6 +629,36 @@ class SealedEventHandlerTest {
     }
 
     @Nested
+    class GivenAGenericBaseClassTypedOnTheSealedType {
+
+        @Test
+        void invokesTheHandlerOnceForTheSubtypeItDeclares() {
+            // given
+            var handler = new OpenedProjection();
+            var component = componentFor(handler);
+
+            // when
+            handle(component, event(ACCOUNT_OPENED, Map.of("id", "a1")));
+
+            // then
+            assertThat(handler.handled).containsExactly(new AccountOpened("a1"));
+        }
+
+        @Test
+        void doesNotSubscribeToTheOtherSubtypesThroughTheBridgeMethod() {
+            // given
+            var handler = new OpenedProjection();
+
+            // when
+            var component = componentFor(handler);
+
+            // then
+            assertThat(component.supportedEvents()).contains(ACCOUNT_OPENED)
+                                                   .doesNotContain(MONEY_DEPOSITED, FEE_CHARGED, INTEREST_PAID);
+        }
+    }
+
+    @Nested
     class GivenTheSingleMemberFactoryMethod {
 
         @Test
@@ -855,6 +885,21 @@ class SealedEventHandlerTest {
 
         @EventHandler
         void on(AccountEvent event) {
+            handled.add(event);
+        }
+    }
+
+    abstract static class BaseProjection<E extends AccountEvent> {
+
+        abstract void on(E event);
+    }
+
+    static class OpenedProjection extends BaseProjection<AccountOpened> {
+
+        final List<AccountOpened> handled = new ArrayList<>();
+
+        @EventHandler
+        void on(AccountOpened event) {
             handled.add(event);
         }
     }

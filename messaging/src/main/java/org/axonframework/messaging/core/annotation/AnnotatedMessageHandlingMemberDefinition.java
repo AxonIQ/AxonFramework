@@ -83,7 +83,8 @@ public class AnnotatedMessageHandlingMemberDefinition implements HandlerDefiniti
      * yields one handler per concrete subtype of that sealed type, each with the subtype as its payload type. Every
      * occurrence of a repeated handler annotation is expanded on its own. An enum parameter is not expanded.
      * Event handler interceptors are not expanded, as they match payloads by type when invoked and subscribe to no
-     * name.
+     * name. A bridge method the compiler generates for a handler that overrides a generic method is not expanded
+     * either, as it casts every payload to the parameter type of the handler it forwards to.
      *
      * @throws UnsupportedHandlerException when the sealed type permits a subtype that is neither sealed, final nor an
      *                                     enum
@@ -122,13 +123,15 @@ public class AnnotatedMessageHandlingMemberDefinition implements HandlerDefiniti
      * {@link HandlerAttributes#EVENT_NAME event name} attribute, as only those members are subscribed by name. Event
      * handler interceptors, and handlers of other {@link EventMessage} types such as deadline handlers, match payloads
      * by type and stay one member. A member also stays one when its payload type is not sealed or is an enum, when its
-     * annotation declares a {@code payloadType}, or when it declares an event name or local name, which fixes one name.
+     * annotation declares a {@code payloadType}, when it declares an event name or local name, which fixes one name,
+     * or when the method is a bridge method, which forwards to a handler with a narrower parameter type.
      */
     private static List<? extends Class<?>> sealedEventSubtypesOf(Method method,
                                                                   Map<String, Object> attributes,
                                                                   MessageHandlingMember<?> member) {
         Class<?> payloadType = member.payloadType();
-        boolean expandable = EventMessage.class.isAssignableFrom(messageTypeOf(attributes))
+        boolean expandable = !method.isBridge()
+                && EventMessage.class.isAssignableFrom(messageTypeOf(attributes))
                 && declaredPayloadTypeOf(attributes) == Object.class
                 && payloadType.isSealed()
                 && !payloadType.isEnum()
