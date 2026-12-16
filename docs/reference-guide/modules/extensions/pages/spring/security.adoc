@@ -1,0 +1,107 @@
+= Spring Security
+:navtitle: Security
+
+The Spring extension carries the authorities of the current Spring Security `Authentication` along with every message, and lets handlers declare which authorities they require.
+This works for distributed and asynchronous handling too, because the authorities travel in the message's metadata instead of in the thread-bound `SecurityContextHolder`.
+
+This page assumes the Spring extension, either through `axon-spring` or the `axon-spring-boot-starter`.
+Both declare Spring Security as an optional dependency, so add `spring-security-core` to your project yourself.
+The components are only available, and the secured handler definition only registered, when it is on the classpath.
+
+Three components make this work.
+Only the first is registered automatically:
+
+[cols="2,3",options="header"]
+|===
+|Component |Purpose
+
+|`SecuredMessageHandlerDefinition`
+|Enforces `@Secured` on message handlers.
+Registered automatically when Spring Security's `@Secured` annotation is on the classpath.
+
+|`MessageAuthorizationDispatchInterceptor`
+|Adds the `username` and `authorities` of the current `Authentication` to the metadata of every dispatched message.
+Declare it as a bean to have it registered with the dispatch interceptor registry.
+
+|`MessageAuthorizationHandlerInterceptor`
+|Enforces `@Secured` on the payload class of handled messages.
+Declare it as a bean to have it registered with the handler interceptor registry.
+|===
+
+== Propagating the authentication
+
+The `MessageAuthorizationDispatchInterceptor` stores the following in the metadata of each message, when an `Authentication` is present:
+
+* `username`: the result of `Authentication#getName()`.
+* `authorities`: the comma-separated authorities of the `Authentication`.
+
+The principal itself is never serialized.
+A principal, such as a `Jwt` or an `OidcUser`, can contain a bearer token or personal data, which should not end up in message metadata, and from there in an event store.
+
+TIP: If you correlate the `username` metadata onto events, for example with a `SimpleCorrelationDataProvider("username")`, you store the name of the authentication in each event.
+
+[source,java]
+----
+@Bean
+public MessageAuthorizationDispatchInterceptor<Message> authorizationDispatchInterceptor() {
+    return new MessageAuthorizationDispatchInterceptor<>();
+}
+----
+
+== Securing message handlers
+
+Annotate a message handler with `@Secured` to require at least one of the listed authorities in the `authorities` metadata of the handled message.
+A message that has none of the required authorities, or no `authorities` metadata at all, is rejected with an `UnauthorizedMessageException` and the handler is not invoked.
+
+[source,java]
+----
+@Secured("ROLE_ADMIN")
+@CommandHandler
+public void handle(DeleteAccount command) {
+    // ...
+}
+----
+
+The annotation can be placed on the handler method or on the class declaring it.
+The first one found is used, in this order:
+
+. The handler method, including the methods it overrides or implements in super classes and interfaces.
+. The class declaring the handler, including its super classes and interfaces.
+
+An annotation on the method therefore replaces the one on the class instead of adding to it.
+This also applies to entities, which Axon instantiates itself and Spring therefore cannot proxy.
+
+[source,java]
+----
+@Secured("ROLE_USER")
+@EventSourcedEntity
+public class Account {
+
+    @CommandHandler // requires ROLE_USER
+    public void handle(Deposit command) {
+        // ...
+    }
+
+    @Secured("ROLE_ADMIN")
+    @CommandHandler // requires ROLE_ADMIN, ROLE_USER is not sufficient
+    public void handle(CloseAccount command) {
+        // ...
+    }
+}
+----
+
+To secure every handler of a message regardless of where it is handled, annotate the payload class instead and declare the `MessageAuthorizationHandlerInterceptor`.
+
+== Trust model
+
+The `authorities` metadata is trusted as-is.
+Axon does not verify that it was set by the `MessageAuthorizationDispatchInterceptor`, or that it matches an `Authentication` that was ever validated.
+Any component that can dispatch a message with arbitrary metadata can therefore claim any authority.
+
+Treat `@Secured` as a way to propagate and enforce the caller's authorities between trusted components, not as a boundary against untrusted message senders.
+Authenticate and authorize at the edge of your system, for example in your HTTP layer, and only dispatch messages over buses and connections that are themselves secured.
+
+== Testing
+
+Tests that run with the Spring Boot test support start your application with its Spring configuration, including the security components described above.
+See xref:testing:advanced-testing.adoc#testing-with-spring-boot[Testing with Spring Boot] for how to set up such tests, and xref:configuration:spring.adoc[Spring Boot integration] for how Spring and Axon share their components.
