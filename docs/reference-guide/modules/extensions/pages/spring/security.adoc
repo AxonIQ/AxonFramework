@@ -36,6 +36,9 @@ The `MessageAuthorizationDispatchInterceptor` stores the following in the metada
 * `authorities`: the comma-separated authorities of the `Authentication`.
 
 The principal itself is never serialized.
+Spring Security takes the name from a `UserDetails`, `AuthenticatedPrincipal` or `java.security.Principal` principal.
+For any other principal, `getName()` returns the `toString()` of the principal, which may include a token.
+If you use a custom principal, implement `java.security.Principal` or `AuthenticatedPrincipal` so only its name is stored.
 A principal, such as a `Jwt` or an `OidcUser`, can contain a bearer token or personal data, which should not end up in message metadata, and from there in an event store.
 
 TIP: If you correlate the `username` metadata onto events, for example with a `SimpleCorrelationDataProvider("username")`, you store the name of the authentication in each event.

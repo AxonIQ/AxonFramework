@@ -24,6 +24,7 @@ import org.junit.jupiter.api.*;
 import org.springframework.security.authentication.TestingAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 
+import java.security.Principal;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -97,10 +98,10 @@ class MessageAuthorizationDispatchInterceptorTest {
         return proceeded.get();
     }
 
-    private record RichPrincipal(String username, String tokenValue) {
+    private record RichPrincipal(String username, String tokenValue) implements Principal {
 
         @Override
-        public String toString() {
+        public String getName() {
             return username;
         }
     }

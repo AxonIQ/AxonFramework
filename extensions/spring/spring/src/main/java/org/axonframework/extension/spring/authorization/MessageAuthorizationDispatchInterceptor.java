@@ -42,6 +42,11 @@ import static org.axonframework.extension.spring.authorization.MessageAuthorizat
  * The {@code username} is the {@link Authentication#getName() name} of the authentication. The {@code authorities} are
  * the comma-separated {@link GrantedAuthority#getAuthority() authorities} of the authentication.
  * <p>
+ * Spring Security resolves the name from a {@link org.springframework.security.core.userdetails.UserDetails},
+ * {@link org.springframework.security.core.AuthenticatedPrincipal} or {@link java.security.Principal} principal. For
+ * any other principal it falls back to the {@code toString()} of the principal, which may contain a token. Custom
+ * principals should therefore implement one of those interfaces.
+ * <p>
  * Note that the {@code authorities} metadata is trusted as-is by {@link SecuredMessageHandlerDefinition} and
  * {@link MessageAuthorizationHandlerInterceptor}. Only dispatch messages over a bus that is itself trusted.
  *
