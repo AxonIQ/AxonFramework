@@ -36,13 +36,17 @@ package org.axonframework.eventsourcing.eventstore;
  * Register an observer as a component, so that {@link AppendObservingEventStorageEngine#decoratorDefinition()} picks it
  * up:
  * <pre>{@code
+ * AppendObserver observer = observation -> {
+ *     switch (observation.outcome()) {
+ *         case AppendObservation.Outcome.Committed committed -> committedAppends.increment();
+ *         case AppendObservation.Outcome.Rejected rejected -> rejectedAppends.increment();
+ *         case AppendObservation.Outcome.Failed failed -> failedAppends.increment();
+ *         case AppendObservation.Outcome.RolledBack rolledBack -> rolledBackAppends.increment();
+ *     }
+ * };
  * EventSourcingConfigurer.create()
  *                        .componentRegistry(registry -> registry
- *                                .registerComponent(AppendObserver.class, config -> observation -> {
- *                                    if (observation.outcome() instanceof AppendObservation.Outcome.Rejected) {
- *                                        rejectionCounter.increment();
- *                                    }
- *                                })
+ *                                .registerComponent(AppendObserver.class, config -> observer)
  *                                .registerDecorator(AppendObservingEventStorageEngine.decoratorDefinition()));
  * }</pre>
  *

@@ -17,7 +17,7 @@ package events.infrastructure.observing.configapi;
 
 // tag::observing-appends-configapi[]
 import org.axonframework.eventsourcing.configuration.EventSourcingConfigurer;
-import org.axonframework.eventsourcing.eventstore.AppendObservation;
+import org.axonframework.eventsourcing.eventstore.AppendObservation.Outcome;
 import org.axonframework.eventsourcing.eventstore.AppendObserver;
 import org.axonframework.eventsourcing.eventstore.AppendObservingEventStorageEngine;
 
@@ -25,13 +25,19 @@ import java.util.concurrent.atomic.LongAdder;
 
 public class AxonConfig {
 
+    private final LongAdder committedAppends = new LongAdder();
     private final LongAdder rejectedAppends = new LongAdder();
+    private final LongAdder failedAppends = new LongAdder();
+    private final LongAdder rolledBackAppends = new LongAdder();
 
     public void configureAppendObservation(EventSourcingConfigurer configurer) {
         configurer.componentRegistry(registry -> registry
                 .registerComponent(AppendObserver.class, config -> observation -> {
-                    if (observation.outcome() instanceof AppendObservation.Outcome.Rejected) {
-                        rejectedAppends.increment();
+                    switch (observation.outcome()) {
+                        case Outcome.Committed committed -> committedAppends.increment();
+                        case Outcome.Rejected rejected -> rejectedAppends.increment();
+                        case Outcome.Failed failed -> failedAppends.increment();
+                        case Outcome.RolledBack rolledBack -> rolledBackAppends.increment();
                     }
                 })
                 .registerDecorator(AppendObservingEventStorageEngine.decoratorDefinition())

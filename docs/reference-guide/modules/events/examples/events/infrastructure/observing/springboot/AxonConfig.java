@@ -17,7 +17,7 @@ package events.infrastructure.observing.springboot;
 
 // tag::observing-appends-springboot[]
 import org.axonframework.common.configuration.DecoratorDefinition;
-import org.axonframework.eventsourcing.eventstore.AppendObservation;
+import org.axonframework.eventsourcing.eventstore.AppendObservation.Outcome;
 import org.axonframework.eventsourcing.eventstore.AppendObserver;
 import org.axonframework.eventsourcing.eventstore.AppendObservingEventStorageEngine;
 import org.axonframework.eventsourcing.eventstore.EventStorageEngine;
@@ -29,7 +29,10 @@ import java.util.concurrent.atomic.LongAdder;
 @Configuration
 public class AxonConfig {
 
+    private final LongAdder committedAppends = new LongAdder();
     private final LongAdder rejectedAppends = new LongAdder();
+    private final LongAdder failedAppends = new LongAdder();
+    private final LongAdder rolledBackAppends = new LongAdder();
 
     @Bean
     public DecoratorDefinition<EventStorageEngine, AppendObservingEventStorageEngine> appendObservation() {
@@ -37,10 +40,13 @@ public class AxonConfig {
     }
 
     @Bean
-    public AppendObserver rejectedAppendCounter() {
+    public AppendObserver appendOutcomeCounter() {
         return observation -> {
-            if (observation.outcome() instanceof AppendObservation.Outcome.Rejected) {
-                rejectedAppends.increment();
+            switch (observation.outcome()) {
+                case Outcome.Committed committed -> committedAppends.increment();
+                case Outcome.Rejected rejected -> rejectedAppends.increment();
+                case Outcome.Failed failed -> failedAppends.increment();
+                case Outcome.RolledBack rolledBack -> rolledBackAppends.increment();
             }
         };
     }
