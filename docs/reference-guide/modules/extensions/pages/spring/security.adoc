@@ -42,10 +42,7 @@ TIP: If you correlate the `username` metadata onto events, for example with a `S
 
 [source,java]
 ----
-@Bean
-public MessageAuthorizationDispatchInterceptor<Message> authorizationDispatchInterceptor() {
-    return new MessageAuthorizationDispatchInterceptor<>();
-}
+include::example$extensions/spring/security/SecurityConfiguration.java[tag=dispatch-interceptor-bean,indent=0]
 ----
 
 == Securing message handlers
@@ -55,11 +52,7 @@ A message that has none of the required authorities, or no `authorities` metadat
 
 [source,java]
 ----
-@Secured("ROLE_ADMIN")
-@CommandHandler
-public void handle(DeleteAccount command) {
-    // ...
-}
+include::example$extensions/spring/security/AccountCommandHandler.java[tag=method-level,indent=0]
 ----
 
 The annotation can be placed on the handler method or on the class declaring it.
@@ -73,21 +66,7 @@ This also applies to entities, which Axon instantiates itself and Spring therefo
 
 [source,java]
 ----
-@Secured("ROLE_USER")
-@EventSourcedEntity
-public class Account {
-
-    @CommandHandler // requires ROLE_USER
-    public void handle(Deposit command) {
-        // ...
-    }
-
-    @Secured("ROLE_ADMIN")
-    @CommandHandler // requires ROLE_ADMIN, ROLE_USER is not sufficient
-    public void handle(CloseAccount command) {
-        // ...
-    }
-}
+include::example$extensions/spring/security/Account.java[tag=class-level,indent=0]
 ----
 
 To secure every handler of a message regardless of where it is handled, annotate the payload class instead and declare the `MessageAuthorizationHandlerInterceptor`.
