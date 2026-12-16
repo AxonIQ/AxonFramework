@@ -16,14 +16,14 @@
 
 package org.axonframework.extension.spring.authorization;
 
-import org.jspecify.annotations.Nullable;
+import org.axonframework.conversion.Converter;
 import org.axonframework.messaging.core.Message;
 import org.axonframework.messaging.core.MessageDispatchInterceptor;
 import org.axonframework.messaging.core.MessageDispatchInterceptorChain;
 import org.axonframework.messaging.core.MessageStream;
 import org.axonframework.messaging.core.Metadata;
 import org.axonframework.messaging.core.unitofwork.ProcessingContext;
-import org.axonframework.conversion.Converter;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.security.core.Authentication;
@@ -31,14 +31,21 @@ import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 
 import java.util.Map;
-import java.util.Objects;
 import java.util.stream.Collectors;
 
+import static org.axonframework.extension.spring.authorization.MessageAuthorizationHandlerInterceptor.METADATA_AUTHORITIES_KEY;
+
 /**
- * A {@link MessageDispatchInterceptor} that adds the {$code username} and {$code authorities} from the authorized
- * principle.
+ * A {@link MessageDispatchInterceptor} that adds the {@code username} and {@code authorities} of the current
+ * {@link Authentication} to the {@link Metadata} of outgoing {@link Message Messages}.
+ * <p>
+ * The {@code username} is the {@link Authentication#getName() name} of the authentication. The {@code authorities} are
+ * the comma-separated {@link GrantedAuthority#getAuthority() authorities} of the authentication.
+ * <p>
+ * Note that the {@code authorities} metadata is trusted as-is by {@link SecuredMessageHandlerDefinition} and
+ * {@link MessageAuthorizationHandlerInterceptor}. Only dispatch messages over a bus that is itself trusted.
  *
- * @param <T> The message type this interceptor can process
+ * @param <T> the message type this interceptor can process
  * @author Roald Bankras
  * @since 4.11.0
  */
@@ -46,19 +53,31 @@ public class MessageAuthorizationDispatchInterceptor<T extends Message> implemen
 
     private static final Logger logger = LoggerFactory.getLogger(MessageAuthorizationDispatchInterceptor.class);
 
-    private final Converter converter;
+    /**
+     * Metadata key under which the {@link Authentication#getName() name} of the authentication is stored.
+     */
+    public static final String METADATA_USERNAME_KEY = "username";
 
     /**
-     * Construct a {@code MessageAuthorizationDispatchInterceptor} using the given {@code converter} to convert the
-     * {@link Authentication#getPrincipal() principal} and {@link Authentication#getAuthorities()} before they are
-     * stored in the {@link Metadata} of the outgoing {@link Message} of type {@code T}.
+     * Construct a {@code MessageAuthorizationDispatchInterceptor}.
      *
-     * @param converter The {@code Converter} converting the {@link Authentication#getPrincipal() principal} and
-     *                  {@link Authentication#getAuthorities()} before they go into the
-     *                  {@link Metadata} of the outgoing {@link Message} of type {@code T}.
+     * @since 5.5.0
      */
+    public MessageAuthorizationDispatchInterceptor() {
+        // Nothing to initialize.
+    }
+
+    /**
+     * Construct a {@code MessageAuthorizationDispatchInterceptor}.
+     *
+     * @param converter ignored, as the {@link Authentication#getName() name} of the authentication is a {@code String}
+     *                  and requires no conversion
+     * @deprecated in favor of {@link #MessageAuthorizationDispatchInterceptor()}, as the {@link Converter} is no longer
+     * required
+     */
+    @Deprecated(since = "5.5.0", forRemoval = true)
     public MessageAuthorizationDispatchInterceptor(Converter converter) {
-        this.converter = Objects.requireNonNull(converter, "Converter must not be null.");
+        this();
     }
 
     @Override
@@ -73,12 +92,12 @@ public class MessageAuthorizationDispatchInterceptor<T extends Message> implemen
 
         logger.debug("Adding message metadata for username & authorities.");
         Map<String, String> authenticationDetails = new java.util.HashMap<>();
-        authenticationDetails.put("username", converter.convert(authentication.getPrincipal(), String.class));
+        authenticationDetails.put(METADATA_USERNAME_KEY, authentication.getName());
         String authorities = authentication.getAuthorities()
                                            .stream()
                                            .map(GrantedAuthority::getAuthority)
                                            .collect(Collectors.joining(","));
-        authenticationDetails.put("authorities", authorities);
+        authenticationDetails.put(METADATA_AUTHORITIES_KEY, authorities);
         //noinspection unchecked
         return interceptorChain.proceed((T) message.andMetadata(authenticationDetails), context);
     }
