@@ -62,6 +62,9 @@ The first one found is used, in this order:
 . The class declaring the handler, including its super classes and interfaces.
 
 An annotation on the method therefore replaces the one on the class instead of adding to it.
+The annotation on the class only applies to command and query handlers.
+Event handlers, including event sourcing handlers, handle events that already happened and carry the authorities of whoever published them.
+To restrict an event handler, place `@Secured` on the event handler method itself.
 This also applies to entities, which Axon instantiates itself and Spring therefore cannot proxy.
 
 [source,java]

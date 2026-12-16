@@ -25,6 +25,7 @@ import org.axonframework.messaging.core.annotation.AnnotatedMessageHandlingMembe
 import org.axonframework.messaging.core.annotation.ClasspathParameterResolverFactory;
 import org.axonframework.messaging.core.annotation.MessageHandlingMember;
 import org.axonframework.messaging.core.unitofwork.StubProcessingContext;
+import org.axonframework.messaging.eventhandling.annotation.EventHandler;
 import org.junit.jupiter.api.*;
 import org.springframework.security.access.annotation.Secured;
 
@@ -118,6 +119,40 @@ class SecuredMessageHandlerDefinitionTest {
             assertThatThrownBy(() -> handler.handle(message("ROLE_CLASS"), new StubProcessingContext(), target))
                     .isInstanceOf(UnauthorizedMessageException.class);
         }
+
+        @Test
+        void doesNotGuardEventHandlersOfSecuredClass() throws NoSuchMethodException {
+            // given
+            var original = handler(ClassSecuredWithEventHandler.class, "on");
+
+            // when
+            var result = testSubject.wrapHandler(original);
+
+            // then events carry the authorities of their publisher, so the class-level annotation does not apply
+            assertThat(result).isSameAs(original);
+        }
+
+        @Test
+        void stillGuardsCommandHandlersOfClassWithEventHandlers() throws NoSuchMethodException {
+            // given
+            var handler = testSubject.wrapHandler(handler(ClassSecuredWithEventHandler.class, "handle"));
+
+            // when / then
+            assertThatThrownBy(() -> handler.handle(message("ROLE_USER"), new StubProcessingContext(),
+                                                    new ClassSecuredWithEventHandler()))
+                    .isInstanceOf(UnauthorizedMessageException.class);
+        }
+
+        @Test
+        void methodLevelAnnotationStillGuardsEventHandler() throws NoSuchMethodException {
+            // given
+            var handler = testSubject.wrapHandler(handler(MethodSecuredEventHandler.class, "on"));
+
+            // when / then
+            assertThatThrownBy(() -> handler.handle(message("ROLE_USER"), new StubProcessingContext(),
+                                                    new MethodSecuredEventHandler()))
+                    .isInstanceOf(UnauthorizedMessageException.class);
+        }
     }
 
     @Nested
@@ -193,6 +228,26 @@ class SecuredMessageHandlerDefinitionTest {
 
         @CommandHandler
         public void handle(String command) {
+        }
+    }
+
+    @Secured("ROLE_ADMIN")
+    static class ClassSecuredWithEventHandler {
+
+        @CommandHandler
+        public void handle(String command) {
+        }
+
+        @EventHandler
+        public void on(String event) {
+        }
+    }
+
+    static class MethodSecuredEventHandler {
+
+        @Secured("ROLE_ADMIN")
+        @EventHandler
+        public void on(String event) {
         }
     }
 
