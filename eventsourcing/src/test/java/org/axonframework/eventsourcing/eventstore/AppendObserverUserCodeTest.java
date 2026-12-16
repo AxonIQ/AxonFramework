@@ -31,6 +31,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
@@ -204,6 +206,38 @@ class AppendObserverUserCodeTest {
 
             // then
             assertThat(conflictingEventOf(observations.get(1))).isEmpty();
+        }
+    }
+
+    @Nested
+    class ObserverError {
+
+        @Test
+        void anErrorThrownWhileReportingARejectionOnlyEndsUpSuppressed() {
+            // given
+            AssertionError observerError = new AssertionError("observer assertion failed");
+            EventStorageEngine engine = observedEngine(observation -> {
+                if (observation.outcome() instanceof Outcome.Rejected) {
+                    throw observerError;
+                }
+            }, registry -> {
+            });
+            appendTaggedEvent(engine, AppendCondition.none());
+            TaggedEventMessage<?> event =
+                    new GenericTaggedEventMessage<>(EventTestUtils.createEvent(1), Set.of(COURSE));
+
+            // when
+            CompletableFuture<?> append = engine.appendEvents(
+                    AppendCondition.withCriteria(EventCriteria.havingTags(COURSE)), null, List.of(event)
+            );
+
+            // then the caller sees the rejection, and the observer's Error only as a suppressed exception
+            Throwable failure = append.handle((result, thrown) -> thrown)
+                                      .orTimeout(TIMEOUT.toMillis(), TimeUnit.MILLISECONDS)
+                                      .join();
+            Throwable cause = failure instanceof CompletionException ? failure.getCause() : failure;
+            assertThat(cause).isInstanceOf(AppendEventsTransactionRejectedException.class);
+            assertThat(cause.getSuppressed()).containsExactly(observerError);
         }
     }
 
