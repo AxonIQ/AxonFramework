@@ -41,6 +41,7 @@ import org.mockito.junit.jupiter.*;
 import org.mockito.stubbing.*;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
@@ -347,12 +348,58 @@ class CommandSequencingInterceptorTest {
                 await().atMost(5, TimeUnit.SECONDS).until(() -> second.result.isDone());
                 assertThat(second.result).isCompletedExceptionally();
                 assertThat(second.handlerThread).hasValue(null);
+                // the interrupt is kept for the code that called the waiting command
+                assertThat(second.interruptedWhenDone).isTrue();
                 // the command behind the interrupted one still waits for the command in progress
                 await().during(Duration.ofMillis(300)).untilAsserted(() -> assertThat(third.handlerThread).hasValue(null));
                 first.release();
                 await().atMost(5, TimeUnit.SECONDS).until(() -> third.result.isDone());
                 assertThat(third.result).isCompleted();
                 assertThat(third.handlerThread).hasValue("third");
+            }
+
+            @Test
+            void longRunOfInterruptedWaitsStillPassesTheTurnToTheCommandAfterThem() throws InterruptedException {
+                // given
+                CountDownLatch firstStarted = new CountDownLatch(1);
+                CountDownLatch releaseFirst = new CountDownLatch(1);
+                // the first command completes on a thread with a small stack, which a recursive hand-over of the
+                // turn through every interrupted wait below would overflow
+                Thread first = new Thread(null, () -> unitOfWorkFactory.create("first").executeWithResult(
+                        context -> sequencingInterceptor.interceptOnHandle(COMMAND, context, (message, ctx) -> {
+                            firstStarted.countDown();
+                            awaitUninterruptibly(releaseFirst);
+                            return MessageStream.empty();
+                        }).first().asCompletableFuture()
+                ), "first", 256 * 1024);
+                first.start();
+                assertThat(firstStarted.await(5, TimeUnit.SECONDS)).isTrue();
+                List<Thread> interruptedWaits = new ArrayList<>();
+                for (int i = 0; i < 2_000; i++) {
+                    Thread waiting = Thread.ofVirtual().start(() -> unitOfWorkFactory.create().executeWithResult(
+                            context -> sequencingInterceptor.interceptOnHandle(
+                                    COMMAND, context, (message, ctx) -> MessageStream.empty()
+                            ).first().asCompletableFuture()
+                    ));
+                    interruptedWaits.add(waiting);
+                }
+                await().atMost(10, TimeUnit.SECONDS).until(() -> interruptedWaits.stream().allMatch(
+                        waiting -> waiting.getState() == Thread.State.WAITING
+                ));
+                for (Thread waiting : interruptedWaits) {
+                    waiting.interrupt();
+                    assertThat(waiting.join(Duration.ofSeconds(5))).isTrue();
+                }
+                Command last = startCommand("last");
+                awaitWaiting(last);
+
+                // when
+                releaseFirst.countDown();
+
+                // then
+                await().atMost(5, TimeUnit.SECONDS).until(() -> last.result.isDone());
+                assertThat(last.result).isCompleted();
+                assertThat(last.handlerThread).hasValue("last");
             }
 
             @Test
@@ -400,6 +447,7 @@ class CommandSequencingInterceptorTest {
                                 return MessageStream.empty();
                             }).first().asCompletableFuture()
                     ).whenComplete((result, error) -> {
+                        command.interruptedWhenDone = Thread.currentThread().isInterrupted();
                         if (error != null) {
                             command.result.completeExceptionally(error);
                         } else {
@@ -412,6 +460,14 @@ class CommandSequencingInterceptorTest {
             private void awaitRelease(Command command) {
                 try {
                     command.released.await();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+
+            private void awaitUninterruptibly(CountDownLatch latch) {
+                try {
+                    latch.await();
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                 }
@@ -496,6 +552,7 @@ class CommandSequencingInterceptorTest {
             final AtomicReference<String> handlerThread = new AtomicReference<>();
             volatile Thread thread;
             volatile boolean transactionBoundOnHandlerThread;
+            volatile boolean interruptedWhenDone;
 
             Command(String name, boolean blocking) {
                 this.name = name;
