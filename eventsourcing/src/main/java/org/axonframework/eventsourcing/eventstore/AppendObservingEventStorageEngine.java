@@ -20,6 +20,7 @@ import org.axonframework.common.ExceptionUtils;
 import org.axonframework.common.FutureUtils;
 import org.axonframework.common.configuration.DecoratingComponent;
 import org.axonframework.common.configuration.DecoratorDefinition;
+import org.axonframework.common.configuration.DecoratorOrder;
 import org.axonframework.common.infra.ComponentDescriptor;
 import org.axonframework.eventsourcing.eventstore.AppendObservation.Outcome;
 import org.axonframework.messaging.core.MessageStream;
@@ -71,7 +72,7 @@ public final class AppendObservingEventStorageEngine implements EventStorageEngi
      * {@link EventStorageEngine}: outside the decorator adding snapshot support and inside the tracing decorators, so a
      * traced append also covers the time spent in the {@link AppendObserver}.
      */
-    public static final int DECORATION_ORDER = 100;
+    public static final int DECORATION_ORDER = DecoratorOrder.DEFAULT + 100;
 
     private static final Logger logger = LoggerFactory.getLogger(AppendObservingEventStorageEngine.class);
 
