@@ -24,6 +24,7 @@ import org.axonframework.common.ClockUtils;
 import org.axonframework.common.annotation.Internal;
 import org.axonframework.common.function.ThrowingConsumer;
 import org.axonframework.common.function.ThrowingFunction;
+import org.axonframework.common.infra.ComponentDescriptor;
 import org.axonframework.common.jpa.JpaCompatibility;
 import org.axonframework.common.tx.TransactionalExecutor;
 import org.axonframework.conversion.Converter;
@@ -532,5 +533,14 @@ public class JpaTokenStore implements TokenStore {
     @Internal
     public Converter converter() {
         return converter;
+    }
+
+    @Override
+    public void describeTo(ComponentDescriptor descriptor) {
+        descriptor.describeProperty("transactionalExecutorProvider", transactionalExecutorProvider);
+        descriptor.describeProperty("converter", converter);
+        descriptor.describeProperty("loadingLockMode", loadingLockMode);
+        descriptor.describeProperty("claimTimeout", claimTimeout);
+        descriptor.describeProperty("nodeId", nodeId);
     }
 }
