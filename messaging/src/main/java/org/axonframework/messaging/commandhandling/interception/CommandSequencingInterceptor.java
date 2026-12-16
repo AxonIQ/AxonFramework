@@ -124,6 +124,10 @@ public class CommandSequencingInterceptor<M extends CommandMessage> implements M
      * A command waits without occupying a thread, unless it has to wait because
      * {@link UnitOfWorkUtils#sameThreadProcessingRequiredFor(ProcessingContext) same-thread processing is required} for
      * its {@link ProcessingContext}. In that case, it waits on its own thread.
+     * <p>
+     * When that wait is interrupted, the command fails without being handled, and it passes its turn on once the
+     * previous command completed. It does so asynchronously, as a long run of interrupted waits would otherwise pass
+     * the turn on recursively, on the stack of the thread that completes the first of them.
      */
     private MessageStream<?> awaitPreviousAndProceed(M message,
                                                      ProcessingContext context,
@@ -138,13 +142,11 @@ public class CommandSequencingInterceptor<M extends CommandMessage> implements M
                              seqId, context);
             }
 
-            context.doFinally(ctx -> previousLock.whenComplete(
-                    (result, error) -> completeProcessing(seqId, currentLock, ctx))
-            );
             try {
                 previousLock.get();
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
+                previousLock.whenCompleteAsync((result, error) -> completeProcessing(seqId, currentLock, context));
                 return MessageStream.failed(e);
             } catch (ExecutionException e) {
                 // The lock of a command is only ever completed normally.
@@ -152,6 +154,7 @@ public class CommandSequencingInterceptor<M extends CommandMessage> implements M
                 logger.debug("The previous command for [{}] completed exceptionally. Proceeding in {}.",
                              seqId, context, e);
             }
+            context.doFinally(ctx -> completeProcessing(seqId, currentLock, ctx));
             return logAndProceed(message, context, interceptorChain, seqId);
         }
 
