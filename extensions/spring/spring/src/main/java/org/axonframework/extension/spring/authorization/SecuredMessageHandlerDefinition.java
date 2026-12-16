@@ -17,24 +17,32 @@
 package org.axonframework.extension.spring.authorization;
 
 import org.jspecify.annotations.Nullable;
-import org.axonframework.common.annotation.AnnotationUtils;
 import org.axonframework.messaging.core.Message;
 import org.axonframework.messaging.core.MessageStream;
 import org.axonframework.messaging.core.annotation.HandlerEnhancerDefinition;
 import org.axonframework.messaging.core.annotation.MessageHandlingMember;
 import org.axonframework.messaging.core.annotation.WrappedMessageHandlingMember;
 import org.axonframework.messaging.core.unitofwork.ProcessingContext;
+import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.security.access.annotation.Secured;
 
 import java.lang.reflect.Executable;
 import java.util.Arrays;
 import java.util.HashSet;
-import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 /**
- * MessageHandlerDefinition that verifies authorization based on
- * {@link org.springframework.security.access.annotation.Secured} annotation on the message handler.
+ * A {@link HandlerEnhancerDefinition} that verifies authorization based on the {@link Secured} annotation of a message
+ * handler.
+ * <p>
+ * The annotation is resolved from the most specific to the least specific location. First the handler method itself
+ * is inspected, including the methods it overrides or implements in super types. When none of those carry the
+ * annotation, the class declaring the handler is inspected, including its super classes and interfaces. The first
+ * annotation found wins, so a method-level {@code @Secured} replaces, rather than adds to, a class-level one.
+ * <p>
+ * The required authorities are matched against the {@code authorities} metadata of the handled message, which is
+ * trusted as-is. See {@link MessageAuthorizationDispatchInterceptor} for how it is populated.
  *
  * @author Roald Bankras
  * @since 4.11.0
@@ -44,14 +52,18 @@ public class SecuredMessageHandlerDefinition implements HandlerEnhancerDefinitio
     @Override
     public <T> MessageHandlingMember<T> wrapHandler(MessageHandlingMember<T> original) {
         return original.unwrap(Executable.class)
-                       .map(executable -> AnnotationUtils.findAnnotationAttributes(executable, Secured.class)
-                                                         .orElse(Map.of()))
-                       .filter(attributes -> attributes.containsKey("secured"))
-                       .map(attributes -> (String[]) attributes.get("secured"))
-                       .map(securityConfiguration -> (MessageHandlingMember<T>) new SecuredMessageHandlingMember<>(
-                               original, securityConfiguration
+                       .flatMap(executable -> findSecured(executable, original.declaringClass()))
+                       .map(secured -> (MessageHandlingMember<T>) new SecuredMessageHandlingMember<>(
+                               original, secured.value()
                        ))
                        .orElse(original);
+    }
+
+    private static Optional<Secured> findSecured(Executable executable, Class<?> declaringClass) {
+        return Optional.ofNullable(AnnotatedElementUtils.findMergedAnnotation(executable, Secured.class))
+                       .or(() -> Optional.ofNullable(
+                               AnnotatedElementUtils.findMergedAnnotation(declaringClass, Secured.class)
+                       ));
     }
 
     private static class SecuredMessageHandlingMember<T> extends WrappedMessageHandlingMember<T> {
