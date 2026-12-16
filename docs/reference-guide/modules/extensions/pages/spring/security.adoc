@@ -77,7 +77,8 @@ This also applies to entities, which Axon instantiates itself and Spring therefo
 include::example$extensions/spring/security/Account.java[tag=class-level,indent=0]
 ----
 
-To secure every handler of a message regardless of where it is handled, annotate the payload class instead and declare the `MessageAuthorizationHandlerInterceptor`.
+To secure a message regardless of which handler handles it, annotate the payload class instead and declare the `MessageAuthorizationHandlerInterceptor`.
+The interceptor checks the payload type of the handled message, so a message whose payload is still serialized, for example a `byte[]`, is not checked.
 
 == Trust model
 
