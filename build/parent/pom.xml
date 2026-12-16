@@ -47,8 +47,8 @@
         <atomikos.version>6.0.1</atomikos.version>
         <hikari.version>7.1.0</hikari.version>
         <hsqldb.version>2.7.4</hsqldb.version>
-        <hibernate-core.version>7.4.17.Final</hibernate-core.version>
-        <mongo.driver.version>5.15.0</mongo.driver.version>
+        <hibernate-core.version>7.4.18.Final</hibernate-core.version>
+        <mongo.driver.version>5.17.0</mongo.driver.version>
         <mysql-connector-java.version>26.10.0</mysql-connector-java.version>
         <postgresql.version>42.7.15</postgresql.version>
         <ojdbc.version>23.26.4.0.0</ojdbc.version>
