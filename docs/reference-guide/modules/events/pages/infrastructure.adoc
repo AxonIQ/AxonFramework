@@ -244,7 +244,7 @@ Axon Framework then wraps every `EventStorageEngine` in an `AppendObservingEvent
 * `Committed`, with the `ConsistencyMarker` of the committed events.
 * `Rejected`, with the `AppendEventsTransactionRejectedException`, whether the conflict was detected when the append started or on commit.
 * `Failed`, with the cause of any other failure. The events may still be stored, for example when the storage did not confirm the commit.
-* `RolledBack`, when the transaction is rolled back before any other outcome was reported.
+* `RolledBack`, when the transaction is rolled back before any other outcome was reported. The events may still be stored, for example when the engine commits on its own, such as the in-memory one, and a later commit step of the same unit of work fails.
 
 The decorator only observes: an exception thrown by the observer is logged at `WARN` level and never changes the result or failure of an append, while an `Error` is not caught.
 The observer runs before the caller of the append continues, so keep it fast and non-blocking.
