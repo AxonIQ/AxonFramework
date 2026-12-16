@@ -38,14 +38,13 @@ import java.util.stream.Collectors;
  * sanitizing.
  * <p>
  * Nothing is rendered unless {@code DEBUG} is enabled for the {@code LoggingAppendObserver} logger, so the observer
- * itself does no work when that level is off. It is the observer
- * {@link AppendObservingEventStorageEngine#decoratorDefinition()} falls back to when no {@link AppendObserver}
- * component is registered, so enabling observation of appends only requires registering that decorator and turning on
- * {@code DEBUG} logging for {@code org.axonframework.eventsourcing.eventstore.LoggingAppendObserver}:
+ * itself does no work when that level is off. To log every append, register it as the {@link AppendObserver}
+ * component and turn on {@code DEBUG} logging for
+ * {@code org.axonframework.eventsourcing.eventstore.LoggingAppendObserver}:
  * <pre>{@code
  * EventSourcingConfigurer.create()
- *                        .componentRegistry(registry -> registry.registerDecorator(
- *                                AppendObservingEventStorageEngine.decoratorDefinition()
+ *                        .componentRegistry(registry -> registry.registerComponent(
+ *                                AppendObserver.class, config -> new LoggingAppendObserver()
  *                        ));
  * }</pre>
  *

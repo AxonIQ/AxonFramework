@@ -33,8 +33,8 @@ package org.axonframework.eventsourcing.eventstore;
  * observer is logged and otherwise ignored: it never changes the outcome of the append. An {@link Error} is not
  * caught.
  * <p>
- * Register an observer as a component, so that {@link AppendObservingEventStorageEngine#decoratorDefinition()} picks it
- * up:
+ * Register an observer as a component, and every {@link EventStorageEngine} is decorated with an
+ * {@link AppendObservingEventStorageEngine} reporting to it:
  * <pre>{@code
  * AppendObserver observer = observation -> {
  *     switch (observation.outcome()) {
@@ -46,8 +46,7 @@ package org.axonframework.eventsourcing.eventstore;
  * };
  * EventSourcingConfigurer.create()
  *                        .componentRegistry(registry -> registry
- *                                .registerComponent(AppendObserver.class, config -> observer)
- *                                .registerDecorator(AppendObservingEventStorageEngine.decoratorDefinition()));
+ *                                .registerComponent(AppendObserver.class, config -> observer));
  * }</pre>
  *
  * @author Alexey Afanasyev

@@ -57,7 +57,9 @@ import java.util.List;
  * It also registers the {@link SnapshotSourcingConfigurationEnhancer}, which decorates the
  * {@link EventStorageEngine} to support the {@link org.axonframework.eventsourcing.eventstore.SourcingStrategy.Snapshot
  * snapshot sourcing strategy}. Registering it here rather than through the {@link java.util.ServiceLoader} means
- * applications registering {@code this} enhancer manually receive it as well.
+ * applications registering {@code this} enhancer manually receive it as well. For the same reason it registers the
+ * {@link AppendObservingConfigurationEnhancer}, which observes appends once an
+ * {@link org.axonframework.eventsourcing.eventstore.AppendObserver} component is registered.
  *
  * @author Steven van Beelen
  * @author John Hendrikx
@@ -85,6 +87,7 @@ public class EventSourcingConfigurationDefaults implements ConfigurationEnhancer
                                       EventSourcingConfigurationDefaults::defaultEventStorageEngine)
                 .registerIfNotPresent(EventStore.class, EventSourcingConfigurationDefaults::simpleEventStore);
         registry.registerEnhancer(new SnapshotSourcingConfigurationEnhancer());
+        registry.registerEnhancer(new AppendObservingConfigurationEnhancer());
         registry.registerDecorator(
                 EventStore.class,
                 DecoratorOrder.INTERCEPTING - 50,

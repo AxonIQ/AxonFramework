@@ -19,7 +19,6 @@ package events.infrastructure.observing.configapi;
 import org.axonframework.eventsourcing.configuration.EventSourcingConfigurer;
 import org.axonframework.eventsourcing.eventstore.AppendObservation.Outcome;
 import org.axonframework.eventsourcing.eventstore.AppendObserver;
-import org.axonframework.eventsourcing.eventstore.AppendObservingEventStorageEngine;
 
 import java.util.concurrent.atomic.LongAdder;
 
@@ -40,7 +39,6 @@ public class AxonConfig {
                         case Outcome.RolledBack rolledBack -> rolledBackAppends.increment();
                     }
                 })
-                .registerDecorator(AppendObservingEventStorageEngine.decoratorDefinition())
         );
     }
 }

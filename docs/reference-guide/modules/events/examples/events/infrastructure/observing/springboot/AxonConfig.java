@@ -16,11 +16,8 @@
 package events.infrastructure.observing.springboot;
 
 // tag::observing-appends-springboot[]
-import org.axonframework.common.configuration.DecoratorDefinition;
 import org.axonframework.eventsourcing.eventstore.AppendObservation.Outcome;
 import org.axonframework.eventsourcing.eventstore.AppendObserver;
-import org.axonframework.eventsourcing.eventstore.AppendObservingEventStorageEngine;
-import org.axonframework.eventsourcing.eventstore.EventStorageEngine;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -33,11 +30,6 @@ public class AxonConfig {
     private final LongAdder rejectedAppends = new LongAdder();
     private final LongAdder failedAppends = new LongAdder();
     private final LongAdder rolledBackAppends = new LongAdder();
-
-    @Bean
-    public DecoratorDefinition<EventStorageEngine, AppendObservingEventStorageEngine> appendObservation() {
-        return AppendObservingEventStorageEngine.decoratorDefinition();
-    }
 
     @Bean
     public AppendObserver appendOutcomeCounter() {
