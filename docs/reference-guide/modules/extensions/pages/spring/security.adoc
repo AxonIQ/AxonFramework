@@ -41,7 +41,8 @@ For any other principal, `getName()` returns the `toString()` of the principal, 
 If you use a custom principal, implement `java.security.Principal` or `AuthenticatedPrincipal` so only its name is stored.
 A principal, such as a `Jwt` or an `OidcUser`, can contain a bearer token or personal data, which should not end up in message metadata, and from there in an event store.
 
-TIP: If you correlate the `username` metadata onto events, for example with a `SimpleCorrelationDataProvider("username")`, you store the name of the authentication in each event.
+NOTE: An interceptor declared for `Message`, as in the sample below, also applies to events.
+Events published while an `Authentication` is present therefore store the `username` and `authorities` in the event store, without any correlation data provider.
 
 [source,java]
 ----

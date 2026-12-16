@@ -28,6 +28,8 @@ import org.axonframework.extension.spring.authorization.MessageAuthorizationDisp
 import org.axonframework.messaging.commandhandling.annotation.CommandHandler;
 import org.axonframework.messaging.commandhandling.gateway.CommandGateway;
 import org.axonframework.messaging.core.Message;
+import org.axonframework.messaging.core.Metadata;
+import org.axonframework.messaging.eventhandling.annotation.EventHandler;
 import org.axonframework.messaging.eventhandling.gateway.EventAppender;
 import org.axonframework.messaging.eventhandling.gateway.EventGateway;
 import org.axonframework.modelling.annotation.TargetEntityId;
@@ -42,10 +44,14 @@ import org.springframework.security.authentication.TestingAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.context.ContextConfiguration;
 
+import java.time.Duration;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.awaitility.Awaitility.await;
 
 /**
  * Test class validating that a class-level {@link Secured} annotation on an {@link EventSourcedEntity} restricts who
@@ -113,6 +119,23 @@ class SecuredEventSourcedEntityTest {
         });
     }
 
+    @Test
+    void documentedDispatchInterceptorBeanStoresUsernameAndAuthoritiesInEvents() {
+        testApplicationContext.run(context -> {
+            // given
+            authenticate("alice", "ROLE_USER");
+
+            // when
+            context.getBean(CommandGateway.class).sendAndWait(new OpenAccount("account-1"));
+
+            // then no correlation data provider is configured, yet the stored event carries both keys
+            RecordingEventHandler recorder = context.getBean(RecordingEventHandler.class);
+            await().atMost(Duration.ofSeconds(5)).until(() -> !recorder.metadata.isEmpty());
+            assertThat(recorder.metadata.getFirst()).containsEntry("username", "alice")
+                                                    .containsEntry("authorities", "ROLE_USER");
+        });
+    }
+
     private static void authenticate(String name, String... authorities) {
         SecurityContextHolder.getContext()
                              .setAuthentication(new TestingAuthenticationToken(name, "credentials", authorities));
@@ -134,8 +157,23 @@ class SecuredEventSourcedEntityTest {
         }
 
         @Bean
+        public RecordingEventHandler recordingEventHandler() {
+            return new RecordingEventHandler();
+        }
+
+        @Bean
         public Module accountEntityModule() {
             return EventSourcedEntityModule.autodetected(String.class, Account.class);
+        }
+    }
+
+    static class RecordingEventHandler {
+
+        private final List<Metadata> metadata = new CopyOnWriteArrayList<>();
+
+        @EventHandler
+        public void on(AccountOpened event, Metadata eventMetadata) {
+            metadata.add(eventMetadata);
         }
     }
 
