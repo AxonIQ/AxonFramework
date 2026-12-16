@@ -27,7 +27,7 @@ import org.axonframework.messaging.core.Context;
  * nothing but the {@code ProcessingContext}.
  *
  * @author Steven van Beelen
- * @since 5.5.0
+ * @since 5.4.4
  */
 @Internal
 public abstract class UnitOfWorkUtils {
@@ -46,8 +46,7 @@ public abstract class UnitOfWorkUtils {
      * Such a {@code UnitOfWork} invokes all its processing on the invoking thread. This allows for thread-bound
      * resources, such as most transactional solutions, to be started on that thread. A component that waits for another
      * process to complete within the {@code context} can in these cases not hand its continuation over to another
-     * thread, as that would invoke it outside of those resources. Instead, tt should wait on the current thread
-     * instead.
+     * thread, as that would invoke it outside of those resources. Instead, it should wait on the current thread.
      *
      * @param context the {@link ProcessingContext} to resolve whether same-thread processing is required for
      * @return {@code true} if same-thread processing is required for the {@code context}, {@code false} otherwise
