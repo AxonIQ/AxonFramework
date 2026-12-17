@@ -75,4 +75,16 @@ class KotlinReflectPropertyAccessStrategyTest {
         assertThatCode { PropertySequencingPolicy<RuntimeException, String>(payloadType, "message") }
             .doesNotThrowAnyException()
     }
+
+    @Test
+    fun `returns null when the kotlin property holds null`() {
+        // given
+        data class Enrollment(val studentName: String?)
+
+        // when
+        val property = PropertyAccessStrategy.getProperty(Enrollment::class.java, "studentName")
+
+        // then
+        assertThat(property?.getValue<String>(Enrollment(null))).isNull()
+    }
 }

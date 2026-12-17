@@ -44,7 +44,7 @@ class KotlinReflectPropertyAccessStrategy : PropertyAccessStrategy() {
         data class KotlinReflectProperty<T : Any>(val kProperty: KProperty1<out T, *>) : Property<T> {
 
             @Suppress("UNCHECKED_CAST")
-            override fun <V : Any> getValue(target: T): V {
+            override fun <V : Any> getValue(target: T): V? {
                 val value = kProperty.call(target)
                 val returnClass = kProperty.returnType.classifier as? kotlin.reflect.KClass<*>
 
@@ -55,7 +55,7 @@ class KotlinReflectPropertyAccessStrategy : PropertyAccessStrategy() {
                     }
                 }
 
-                return value as V
+                return value as V?
             }
         }
     }
