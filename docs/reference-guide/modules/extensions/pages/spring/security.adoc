@@ -68,6 +68,8 @@ The first one found is used, in this order:
 . The class declaring the handler, including its super classes and interfaces.
 
 An annotation on the method therefore replaces the one on the class instead of adding to it.
+When several interfaces or super types at the same level declare `@Secured` with different authorities, registering the handler fails with an `AxonConfigurationException`.
+Declare `@Secured` on the handler method or class itself to resolve the conflict.
 Entities, which Axon instantiates itself and Spring therefore cannot proxy, are secured the same way.
 
 Note that `@EventSourcingHandlers` are never secured, whether the annotation is on the class or on the method.

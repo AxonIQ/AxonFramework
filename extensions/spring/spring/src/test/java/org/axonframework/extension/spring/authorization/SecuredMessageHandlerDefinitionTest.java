@@ -15,6 +15,7 @@
  */
 package org.axonframework.extension.spring.authorization;
 
+import org.axonframework.common.AxonConfigurationException;
 import org.axonframework.eventsourcing.annotation.EventSourcingHandler;
 import org.axonframework.messaging.commandhandling.GenericCommandMessage;
 import org.axonframework.messaging.commandhandling.annotation.CommandHandler;
@@ -201,6 +202,37 @@ class SecuredMessageHandlerDefinitionTest {
         }
 
         @Test
+        void rejectsCompetingClassLevelAnnotationsOnInterfaces() throws NoSuchMethodException {
+            // given
+            var original = handler(ImplementsCompetingSecuredInterfaces.class, "handle");
+
+            // when / then
+            assertThatThrownBy(() -> testSubject.wrapHandler(original))
+                    .isInstanceOf(AxonConfigurationException.class);
+        }
+
+        @Test
+        void rejectsCompetingMethodLevelAnnotationsOnInterfaces() throws NoSuchMethodException {
+            // given
+            var original = handler(ImplementsCompetingSecuredMethodInterfaces.class, "handle");
+
+            // when / then
+            assertThatThrownBy(() -> testSubject.wrapHandler(original))
+                    .isInstanceOf(AxonConfigurationException.class);
+        }
+
+        @Test
+        void acceptsIdenticalAnnotationsOnMultipleInterfaces() throws NoSuchMethodException {
+            // given
+            var handler = testSubject.wrapHandler(handler(ImplementsAgreeingSecuredInterfaces.class, "handle"));
+
+            // when / then
+            assertThatThrownBy(() -> handler.handle(message("ROLE_USER"), new StubProcessingContext(),
+                                                    new ImplementsAgreeingSecuredInterfaces()))
+                    .isInstanceOf(UnauthorizedMessageException.class);
+        }
+
+        @Test
         void enforcesAnnotationOnOverriddenInterfaceMethod() throws NoSuchMethodException {
             // given
             var handler = testSubject.wrapHandler(handler(ImplementsSecuredMethodInterface.class, "handle"));
@@ -319,6 +351,56 @@ class SecuredMessageHandlerDefinitionTest {
     }
 
     static class ImplementsSecuredMethodInterface implements SecuredMethodInterface {
+
+        @Override
+        @CommandHandler
+        public void handle(String command) {
+        }
+    }
+
+    @Secured("ROLE_A")
+    interface SecuredInterfaceA {
+
+    }
+
+    @Secured("ROLE_B")
+    interface SecuredInterfaceB {
+
+    }
+
+    @Secured("ROLE_A")
+    interface SecuredInterfaceAgain {
+
+    }
+
+    static class ImplementsCompetingSecuredInterfaces implements SecuredInterfaceA, SecuredInterfaceB {
+
+        @CommandHandler
+        public void handle(String command) {
+        }
+    }
+
+    static class ImplementsAgreeingSecuredInterfaces implements SecuredInterfaceA, SecuredInterfaceAgain {
+
+        @CommandHandler
+        public void handle(String command) {
+        }
+    }
+
+    interface SecuredMethodInterfaceA {
+
+        @Secured("ROLE_A")
+        void handle(String command);
+    }
+
+    interface SecuredMethodInterfaceB {
+
+        @Secured("ROLE_B")
+        void handle(String command);
+    }
+
+    static class ImplementsCompetingSecuredMethodInterfaces
+            implements SecuredMethodInterfaceA, SecuredMethodInterfaceB {
 
         @Override
         @CommandHandler

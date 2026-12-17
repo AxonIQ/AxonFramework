@@ -17,6 +17,7 @@
 package org.axonframework.extension.spring.authorization;
 
 import org.jspecify.annotations.Nullable;
+import org.axonframework.common.AxonConfigurationException;
 import org.axonframework.common.annotation.AnnotationUtils;
 import org.axonframework.eventsourcing.annotation.EventSourcingHandler;
 import org.axonframework.messaging.core.Message;
@@ -25,10 +26,14 @@ import org.axonframework.messaging.core.annotation.HandlerEnhancerDefinition;
 import org.axonframework.messaging.core.annotation.MessageHandlingMember;
 import org.axonframework.messaging.core.annotation.WrappedMessageHandlingMember;
 import org.axonframework.messaging.core.unitofwork.ProcessingContext;
-import org.springframework.core.annotation.AnnotatedElementUtils;
+import org.springframework.core.annotation.MergedAnnotation;
+import org.springframework.core.annotation.MergedAnnotationPredicates;
+import org.springframework.core.annotation.MergedAnnotations;
 import org.springframework.security.access.annotation.Secured;
 
+import java.lang.reflect.AnnotatedElement;
 import java.lang.reflect.Executable;
+import java.util.List;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.Optional;
@@ -42,6 +47,10 @@ import java.util.Set;
  * is inspected, including the methods it overrides or implements in super types. When none of those carry the
  * annotation, the class declaring the handler is inspected, including its super classes and interfaces. The first
  * annotation found wins, so a method-level {@code @Secured} replaces, rather than adds to, a class-level one.
+ * <p>
+ * Like Spring Security, competing annotations are rejected: when several interfaces or super types at the same level
+ * declare {@code @Secured} with different authorities, wrapping the handler fails with an
+ * {@link AxonConfigurationException}.
  * <p>
  * Event sourcing handlers are never guarded, regardless of where the annotation is placed. They evolve an entity from
  * events that already happened, carrying the authorities of whoever published them, so guarding them would reject
@@ -69,10 +78,25 @@ public class SecuredMessageHandlerDefinition implements HandlerEnhancerDefinitio
     }
 
     private static Optional<Secured> findSecured(Executable executable, Class<?> declaringClass) {
-        return Optional.ofNullable(AnnotatedElementUtils.findMergedAnnotation(executable, Secured.class))
-                       .or(() -> Optional.ofNullable(
-                               AnnotatedElementUtils.findMergedAnnotation(declaringClass, Secured.class)
-                       ));
+        return findUniqueSecured(executable).or(() -> findUniqueSecured(declaringClass));
+    }
+
+    private static Optional<Secured> findUniqueSecured(AnnotatedElement element) {
+        List<Secured> closest = MergedAnnotations.from(element, MergedAnnotations.SearchStrategy.TYPE_HIERARCHY)
+                                                 .stream(Secured.class)
+                                                 .filter(MergedAnnotationPredicates.firstRunOf(
+                                                         MergedAnnotation::getDistance
+                                                 ))
+                                                 .map(MergedAnnotation::synthesize)
+                                                 .distinct()
+                                                 .toList();
+        if (closest.size() > 1) {
+            throw new AxonConfigurationException(
+                    "Found competing @Secured annotations " + closest + " on [" + element + "]. "
+                            + "Declare a single @Secured annotation on the element itself to resolve the conflict."
+            );
+        }
+        return closest.stream().findFirst();
     }
 
     private static class SecuredMessageHandlingMember<T> extends WrappedMessageHandlingMember<T> {
