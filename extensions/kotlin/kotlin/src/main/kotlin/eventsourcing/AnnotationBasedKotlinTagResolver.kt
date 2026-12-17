@@ -24,6 +24,9 @@ import java.lang.reflect.Member
 import java.lang.reflect.Method
 import java.util.Optional
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.metadata.MemberKind
+import kotlin.metadata.jvm.KotlinClassMetadata
+import kotlin.metadata.kind
 import kotlin.reflect.KClass
 import kotlin.reflect.full.companionObject
 import kotlin.reflect.full.memberProperties
@@ -63,7 +66,14 @@ class AnnotationBasedKotlinTagResolver : AnnotationBasedTagResolver() {
         val box = valueClass.declaredMethods.single { it.name == "box-impl" }
         val holdsUnderlying = !member.name.endsWith("\$delegate") &&
             ReflectionUtils.getMemberValueType(member) == box.parameterTypes.single()
-        return if (holdsUnderlying) ReflectionUtils.ensureAccessible(box) else null
+        return if (holdsUnderlying && declaresToString(valueClass)) ReflectionUtils.ensureAccessible(box) else null
+    }
+
+    /** Whether the value class declares its own toString, as opposed to the one the compiler generates. */
+    private fun declaresToString(valueClass: Class<*>): Boolean {
+        val metadata = valueClass.getAnnotation(Metadata::class.java) ?: return false
+        val kmClass = (KotlinClassMetadata.readLenient(metadata) as? KotlinClassMetadata.Class)?.kmClass ?: return false
+        return kmClass.functions.any { it.name == "toString" && it.valueParameters.isEmpty() && it.kind == MemberKind.DECLARATION }
     }
 
     private fun valueClassOf(member: Member): Class<*>? {
