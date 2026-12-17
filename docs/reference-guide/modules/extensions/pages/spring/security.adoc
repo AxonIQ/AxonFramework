@@ -30,13 +30,16 @@ Declare it as a bean to have it registered with the handler interceptor registry
 
 == Propagating the authentication
 
-The `MessageAuthorizationDispatchInterceptor` stores the following in the metadata of each message, when an `Authentication` is present:
+The `MessageAuthorizationDispatchInterceptor` by default stores the following in the metadata of each message, when an `Authentication` is present:
 
 * `username`: the result of `Authentication#getName()`.
 * `authorities`: the comma-separated authorities of the `Authentication`.
 
-The principal itself is never serialized.
-A principal, such as a `Jwt` or an `OidcUser`, can contain a bearer token or personal data, which should not end up in message metadata, and from there in an event store.
+Note that Spring Security will have the `Authentication#getName()` as the username for a `UserDetails`, `AuthenticatedPrincipal` or `java.security.Principal` principal.
+For any other principal, `getName()` tends to default to the `toString()` of the principal, which may include a token.
+Adding the token to your `Metadata` is in mostly any case  not desired, of course.
+Thus, when using a custom principal, implement `java.security.Principal` or `AuthenticatedPrincipal` so only its name is stored.
+Or, disable attaching the `username`/`Authentication#getName()` entirely, by constructing the `MessageAuthorizationDispatchInterceptor` with `false` for the `includeUsername` parameter.
 
 TIP: If you correlate the `username` metadata onto events, for example with a `SimpleCorrelationDataProvider("username")`, you store the name of the authentication in each event.
 
