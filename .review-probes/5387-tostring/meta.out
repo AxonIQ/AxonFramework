@@ -1,0 +1,11 @@
+PROBE| NoOverride | kotlin-metadata-jvm toString kind = SYNTHESIZED
+PROBE| WithOverride | kotlin-metadata-jvm toString kind = DECLARATION
+PROBE| GenericNo | kotlin-metadata-jvm toString kind = SYNTHESIZED
+PROBE| GenericWith | kotlin-metadata-jvm toString kind = DECLARATION
+PROBE| NestedNo | kotlin-metadata-jvm toString kind = SYNTHESIZED
+PROBE| NestedWith | kotlin-metadata-jvm toString kind = DECLARATION
+PROBE| AbstractInIface | kotlin-metadata-jvm toString kind = SYNTHESIZED
+PROBE| SameTextOverride | kotlin-metadata-jvm toString kind = DECLARATION
+PROBE| OverrideViaSuper | kotlin-metadata-jvm toString kind = DECLARATION
+PROBE| Inner | kotlin-metadata-jvm toString kind = SYNTHESIZED
+PROBE| UInt | kotlin-metadata-jvm toString kind = DECLARATION
