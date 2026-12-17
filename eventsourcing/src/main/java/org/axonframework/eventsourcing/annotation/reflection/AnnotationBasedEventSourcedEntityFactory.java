@@ -50,7 +50,6 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
@@ -440,7 +439,7 @@ public class AnnotationBasedEventSourcedEntityFactory<E, ID> implements EventSou
         }
 
         private @Nullable E invoke(ID id, @Nullable EventMessage firstEventMessage, ProcessingContext context) {
-            if (noOp || (!forced && !isCreateIfMissing(id, context)
+            if (noOp || (!forced && !EntityMetamodel.isMarkedCreateIfMissing(entityType, id, context)
                     && isNoArgOrIdBasedCreatorWithoutFirstEvent(firstEventMessage))) {
                 return null;
             }
@@ -476,11 +475,6 @@ public class AnnotationBasedEventSourcedEntityFactory<E, ID> implements EventSou
             } catch (Exception e) {
                 return CompletableFuture.failedFuture(e);
             }
-        }
-
-        private boolean isCreateIfMissing(ID id, ProcessingContext context) {
-            Set<Map.Entry<Class<?>, Object>> marked = context.getResource(EntityMetamodel.CREATE_IF_MISSING);
-            return marked != null && marked.contains(Map.entry(entityType, id));
         }
 
         /**

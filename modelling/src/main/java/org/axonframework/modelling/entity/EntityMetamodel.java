@@ -103,6 +103,23 @@ public interface EntityMetamodel<E> extends EntityEvolver<E>, DescribableCompone
     }
 
     /**
+     * Checks whether the entity of the given {@code type} and {@code id} is being loaded for a
+     * {@link org.axonframework.modelling.annotation.CreateIfMissing} command handler, as marked by
+     * {@link #loadCreatingIfMissing(Class, Object, ProcessingContext, Supplier)}.
+     *
+     * @param type    the entity type
+     * @param id      the entity identifier
+     * @param context the context of the load
+     * @return whether the entity may be constructed in the given {@code context} when it has no events
+     * @since 5.5.0
+     */
+    @Internal
+    static boolean isMarkedCreateIfMissing(Class<?> type, Object id, ProcessingContext context) {
+        Set<Map.Entry<Class<?>, Object>> marked = context.getResource(CREATE_IF_MISSING);
+        return marked != null && marked.contains(Map.entry(type, id));
+    }
+
+    /**
      * Starts a new {@link EntityMetamodelBuilder} for the given entity type. The builder can be used to add command
      * handlers and child entities to the metamodel.
      *

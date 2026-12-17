@@ -33,7 +33,6 @@ import org.axonframework.modelling.repository.Repository;
 import org.jspecify.annotations.Nullable;
 
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
@@ -181,7 +180,7 @@ public class EventSourcingRepository<ID, E> implements Repository.LifecycleManag
                                                            boolean create,
                                                            ProcessingContext context) {
         var managedEntities = context.computeResourceIfAbsent(managedEntitiesKey, ConcurrentHashMap::new);
-        boolean marked = create && isMarkedCreateIfMissing(identifier, context);
+        boolean marked = create && EntityMetamodel.isMarkedCreateIfMissing(entityType, identifier, context);
         var start = new CompletableFuture<Void>();
         var sourcing = start.thenCompose(ignored -> lifecycleHandler.source(identifier, context))
                             .thenApply(entity -> create && !marked && entity == null
@@ -249,11 +248,6 @@ public class EventSourcingRepository<ID, E> implements Repository.LifecycleManag
         } catch (EntityNotFoundException e) {
             return null;
         }
-    }
-
-    private boolean isMarkedCreateIfMissing(ID identifier, ProcessingContext context) {
-        Set<Map.Entry<Class<?>, Object>> marked = context.getResource(EntityMetamodel.CREATE_IF_MISSING);
-        return marked != null && marked.contains(Map.entry(entityType, identifier));
     }
 
     @Override
