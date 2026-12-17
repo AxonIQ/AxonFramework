@@ -336,6 +336,29 @@ class TimeoutUnitOfWorkFactoryTest {
         assertNotNull(finallyThread.get(), "The doFinally handlers must run once the timeout ends the unit of work");
         assertFalse(finallyThread.get().getName().startsWith("axon-janitor"),
                     "The janitor thread fires every timeout, so it must not run what waits for the unit of work");
+        assertTrue(finallyThread.get().isVirtual(), "By default, a pending phase result is failed on a virtual thread");
+    }
+
+    @Test
+    void failsAPendingPhaseResultOnTheGivenTimeoutFailureExecutor() {
+        try (ExecutorService timeoutFailureExecutor =
+                     Executors.newSingleThreadExecutor(runnable -> new Thread(runnable, "timeout-failure"))) {
+            TimeoutUnitOfWorkFactory factory = new TimeoutUnitOfWorkFactory(
+                    UnitOfWorkTestUtils.SIMPLE_FACTORY, "TestComponent", 100, 500, 10, executor, timeoutFailureExecutor
+            );
+            UnitOfWork uow = factory.create(UUID.randomUUID().toString());
+            AtomicReference<Thread> finallyThread = new AtomicReference<>();
+            uow.onInvocation(context -> new CompletableFuture<>());
+            uow.doFinally(context -> finallyThread.set(Thread.currentThread()));
+
+            CompletableFuture<Void> result = uow.execute();
+            await().atMost(2, TimeUnit.SECONDS).until(result::isDone);
+
+            assertTrue(result.isCompletedExceptionally());
+            assertInstanceOf(AxonTimeoutException.class, result.exceptionNow());
+            assertNotNull(finallyThread.get(), "The doFinally handlers must run once the timeout ends the unit of work");
+            assertEquals("timeout-failure", finallyThread.get().getName());
+        }
     }
 
     @Test
