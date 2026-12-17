@@ -81,7 +81,9 @@ import java.lang.annotation.Target;
  * <p>
  * Only the entities loaded for the annotated handler are constructed. Other command handlers, {@link InjectEntity}
  * parameters of event and query handlers, and entities of other identifiers or types loaded while the annotated
- * handler runs keep seeing a missing entity as missing. An entity the handler appended no event for has still no
+ * handler runs keep seeing a missing entity as missing. That includes other loads of the same entity in the same
+ * unit of work, such as a subscribing event handler of an event the annotated handler appended: they see the entity
+ * only once an event of that entity is applied to it. An entity the handler appended no event for has still no
  * events, so the next command finds it missing again.
  * <p>
  * The annotation is rejected at startup with an {@link org.axonframework.common.AxonConfigurationException} where it

@@ -611,6 +611,115 @@ class CreateIfMissingTest {
     }
 
     @Nested
+    class EventHandlerInTheSameUnitOfWork {
+
+        private final List<String> seenByEventHandler = new CopyOnWriteArrayList<>();
+        private AxonConfiguration configuration;
+
+        @BeforeEach
+        void setUp() {
+            configuration = EventSourcingConfigurer
+                    .create()
+                    .messaging(m -> m.eventProcessing(ep -> ep.subscribing(subscribing -> subscribing.processor(
+                            "create-if-missing-same-unit-of-work",
+                            phase -> phase.eventHandlingComponents(
+                                    components -> components.autodetected("observer", c -> new Observer())
+                            ).notCustomized()
+                    ))))
+                    .registerEntity(EventSourcedEntityModule.autodetected(String.class, NoticingCard.class))
+                    .start();
+        }
+
+        @AfterEach
+        void tearDown() {
+            configuration.shutdown();
+        }
+
+        @Test
+        void seesTheEntityAsMissingWhenTheMarkedHandlerAppliedNoEventToIt() {
+            // when
+            var result = send(configuration, new NoticeInside("card-1"));
+
+            // then
+            assertThat(result).succeedsWithin(TIMEOUT);
+            assertThat(seenByEventHandler).containsExactly("noticed card-1: null");
+        }
+
+        @Test
+        void seesTheEntityOnceTheMarkedHandlerAppliedItsEvent() {
+            // when
+            var result = send(configuration, new IssueInside("card-1"));
+
+            // then
+            // the appended event evolves the entity the handler runs on, as for any instance command handler
+            assertThat(result).succeedsWithin(TIMEOUT).isEqualTo("issued after appending: true");
+            assertThat(seenByEventHandler).containsExactly("issued card-1: NoticingCard(issued=true)");
+        }
+
+        record NoticeInside(@TargetEntityId String cardId) {
+
+        }
+
+        record IssueInside(@TargetEntityId String cardId) {
+
+        }
+
+        record NoticedInside(@TargetEntityId @EventTag(key = "createIfMissingNotice") String cardId) {
+
+        }
+
+        record IssuedInside(@TargetEntityId @EventTag(key = "createIfMissingNoticingCard") String cardId) {
+
+        }
+
+        @EventSourcedEntity(tagKey = "createIfMissingNoticingCard")
+        static class NoticingCard {
+
+            private boolean issued;
+
+            @EntityCreator
+            NoticingCard() {
+            }
+
+            @CommandHandler
+            @CreateIfMissing
+            void handle(NoticeInside command, EventAppender appender) {
+                appender.append(new NoticedInside(command.cardId()));
+            }
+
+            @CommandHandler
+            @CreateIfMissing
+            String handle(IssueInside command, EventAppender appender) {
+                appender.append(new IssuedInside(command.cardId()));
+                return "issued after appending: " + issued;
+            }
+
+            @EventSourcingHandler
+            void on(IssuedInside event) {
+                issued = true;
+            }
+
+            @Override
+            public String toString() {
+                return "NoticingCard(issued=" + issued + ")";
+            }
+        }
+
+        class Observer {
+
+            @EventHandler
+            void on(NoticedInside event, @InjectEntity @Nullable NoticingCard card) {
+                seenByEventHandler.add("noticed " + event.cardId() + ": " + card);
+            }
+
+            @EventHandler
+            void on(IssuedInside event, @InjectEntity @Nullable NoticingCard card) {
+                seenByEventHandler.add("issued " + event.cardId() + ": " + card);
+            }
+        }
+    }
+
+    @Nested
     class MisplacedMarker {
 
         private static final String WHERE_IT_BELONGS =

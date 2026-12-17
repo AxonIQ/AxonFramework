@@ -26,15 +26,18 @@ import org.axonframework.messaging.core.Context.ResourceKey;
 import org.axonframework.messaging.core.unitofwork.ProcessingContext;
 import org.axonframework.messaging.eventstreaming.EventCriteria;
 import org.axonframework.modelling.EntityEvolver;
+import org.axonframework.modelling.entity.EntityMetamodel;
 import org.axonframework.modelling.repository.EntityNotFoundException;
 import org.axonframework.modelling.repository.ManagedEntity;
 import org.axonframework.modelling.repository.Repository;
 import org.jspecify.annotations.Nullable;
 
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 
 import static java.util.Objects.requireNonNull;
@@ -178,9 +181,10 @@ public class EventSourcingRepository<ID, E> implements Repository.LifecycleManag
                                                            boolean create,
                                                            ProcessingContext context) {
         var managedEntities = context.computeResourceIfAbsent(managedEntitiesKey, ConcurrentHashMap::new);
+        boolean marked = create && isMarkedCreateIfMissing(identifier, context);
         var start = new CompletableFuture<Void>();
         var sourcing = start.thenCompose(ignored -> lifecycleHandler.source(identifier, context))
-                            .thenApply(entity -> create && entity == null
+                            .thenApply(entity -> create && !marked && entity == null
                                     ? initializeQuietly(identifier, context)
                                     : entity)
                             .thenApply(e -> new EventSourcedEntity<>(identifier, e))
@@ -192,6 +196,10 @@ public class EventSourcingRepository<ID, E> implements Repository.LifecycleManag
         }
         return managedEntity.thenApply(
                 entity -> {
+                    if (marked) {
+                        entity.provideIfAbsent(() -> initializeQuietly(identifier, context));
+                        return entity.markedView();
+                    }
                     if (create && entity.entity() == null) {
                         initializeIfAbsent(identifier, context, entity);
                     }
@@ -214,8 +222,7 @@ public class EventSourcingRepository<ID, E> implements Repository.LifecycleManag
     private void initializeIfAbsent(ID identifier,
                                     ProcessingContext context,
                                     EventSourcedEntity<ID, E> entity) {
-        E initialized = initializeQuietly(identifier, context);
-        entity.applyStateChange(current -> current != null ? current : initialized);
+        entity.currentState.compareAndSet(null, initializeQuietly(identifier, context));
     }
 
     /**
@@ -242,6 +249,11 @@ public class EventSourcingRepository<ID, E> implements Repository.LifecycleManag
         } catch (EntityNotFoundException e) {
             return null;
         }
+    }
+
+    private boolean isMarkedCreateIfMissing(ID identifier, ProcessingContext context) {
+        Set<Map.Entry<Class<?>, Object>> marked = context.getResource(EntityMetamodel.CREATE_IF_MISSING);
+        return marked != null && marked.contains(Map.entry(entityType, identifier));
     }
 
     @Override
@@ -292,6 +304,11 @@ public class EventSourcingRepository<ID, E> implements Repository.LifecycleManag
 
         private final ID identifier;
         private final AtomicReference<@Nullable M> currentState;
+        /**
+         * The entity constructed for a create-if-missing load while it has no state yet. Only the view returned by
+         * {@link #markedView()} sees it, until the first state change promotes it to the current state.
+         */
+        private @Nullable M provisional;
 
         private EventSourcedEntity(ID identifier, @Nullable M currentState) {
             this.identifier = identifier;
@@ -316,8 +333,49 @@ public class EventSourcingRepository<ID, E> implements Repository.LifecycleManag
 
         @Nullable
         @Override
-        public M applyStateChange(UnaryOperator<@Nullable M> change) {
-            return currentState.updateAndGet(change);
+        public synchronized M applyStateChange(UnaryOperator<@Nullable M> change) {
+            M base = currentState.get() != null ? currentState.get() : provisional;
+            provisional = null;
+            M next = change.apply(base);
+            currentState.set(next);
+            return next;
+        }
+
+        /**
+         * Keeps an entity created for a create-if-missing load aside, visible only through {@link #markedView()},
+         * until the first change is applied to it.
+         */
+        private synchronized void provideIfAbsent(Supplier<@Nullable M> creator) {
+            if (currentState.get() == null && provisional == null) {
+                provisional = creator.get();
+            }
+        }
+
+        private synchronized @Nullable M currentOrProvisional() {
+            return currentState.get() != null ? currentState.get() : provisional;
+        }
+
+        /**
+         * Returns the view of this entity for a create-if-missing load, which sees the provisional entity.
+         */
+        private ManagedEntity<ID, M> markedView() {
+            EventSourcedEntity<ID, M> shared = this;
+            return new ManagedEntity<>() {
+                @Override
+                public ID identifier() {
+                    return identifier;
+                }
+
+                @Override
+                public @Nullable M entity() {
+                    return shared.currentOrProvisional();
+                }
+
+                @Override
+                public @Nullable M applyStateChange(UnaryOperator<@Nullable M> change) {
+                    return shared.applyStateChange(change);
+                }
+            };
         }
     }
 }

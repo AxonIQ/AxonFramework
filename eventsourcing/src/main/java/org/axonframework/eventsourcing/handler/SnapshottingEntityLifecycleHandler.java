@@ -142,7 +142,7 @@ public class SnapshottingEntityLifecycleHandler<I, E> implements EntityLifecycle
                 if (criteria.matches(event.type().qualifiedName(), tagResolver.resolve(event, context))) {
                     entity.applyStateChange(e -> evolver.evolve(
                             entity.identifier(),
-                            entity.entity(),
+                            e,
                             event,
                             context
                     ));

@@ -59,7 +59,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 /**
  * Validates {@link CreateIfMissing} on a command handler outside the entity, wired through the
  * {@link EventSourcingConfigurer}: the entities the handler injects with {@link InjectEntity} are constructed when they
- * have no events, while other loads keep seeing them as missing.
+ * have no events, while other loads keep seeing them as missing, also in the same unit of work until an event is
+ * applied to the entity.
  *
  * @author Mateusz Nowak
  */
@@ -202,6 +203,37 @@ class CreateIfMissingOutsideTheEntityTest {
     }
 
     @Nested
+    class SameUnitOfWork {
+
+        @Test
+        void subscribingEventHandlerSeesTheEntityAsMissingWhileNoEventIsAppliedToIt() {
+            // when
+            var result = send(new NoticeCard("card-1"));
+
+            // then
+            assertThat(result).succeedsWithin(TIMEOUT).isEqualTo("noticed Card(balance=0)");
+            assertThat(seenByEventHandler).containsExactly("card-1: null");
+        }
+
+        @Test
+        void subscribingEventHandlerSeesTheEntityOnceAnEventIsAppliedToIt() {
+            // when
+            var result = send(new TopUpCard("card-1", 100));
+
+            // then
+            assertThat(result).succeedsWithin(TIMEOUT).isEqualTo("topped up Card(balance=0)");
+            assertThat(seenByEventHandler).containsExactly("card-1 topped up: Card(balance=100)");
+        }
+
+        @Test
+        void loadingTheSameIdentifierAgainSeesTheEntityAsMissingWhileNoEventIsAppliedToIt() {
+            assertThat(send(new ReloadCard("card-1")))
+                    .succeedsWithin(TIMEOUT)
+                    .isEqualTo("injected=Card(balance=0), loaded again=null");
+        }
+    }
+
+    @Nested
     class StartupErrors {
 
         @Test
@@ -272,7 +304,7 @@ class CreateIfMissingOutsideTheEntityTest {
 
     }
 
-    record CardToppedUp(@EventTag(key = CARD_TAG) String cardId, int amount) {
+    record CardToppedUp(@TargetEntityId @EventTag(key = CARD_TAG) String cardId, int amount) {
 
     }
 
@@ -305,6 +337,14 @@ class CreateIfMissingOutsideTheEntityTest {
     }
 
     record PeekCard(@TargetEntityId String cardId) {
+
+    }
+
+    record TopUpCard(@TargetEntityId String cardId, int amount) {
+
+    }
+
+    record ReloadCard(@TargetEntityId String cardId) {
 
     }
 
@@ -457,6 +497,21 @@ class CreateIfMissingOutsideTheEntityTest {
         }
 
         @CommandHandler
+        @CreateIfMissing
+        String handle(TopUpCard command, @InjectEntity Card card, EventAppender appender) {
+            String before = card.toString();
+            appender.append(new CardToppedUp(command.cardId(), command.amount()));
+            return "topped up " + before;
+        }
+
+        @CommandHandler
+        @CreateIfMissing
+        String handle(ReloadCard command, @InjectEntity Card card, ProcessingContext context) {
+            return "injected=" + card + ", loaded again="
+                    + join(context.component(StateManager.class).loadEntity(Card.class, command.cardId(), context));
+        }
+
+        @CommandHandler
         String handle(PeekCard command, @InjectEntity @Nullable Card card) {
             return "card=" + card;
         }
@@ -488,6 +543,11 @@ class CreateIfMissingOutsideTheEntityTest {
         @EventHandler
         void on(CardNoticed event, @InjectEntity @Nullable Card card) {
             seenByEventHandler.add(event.cardId() + ": " + card);
+        }
+
+        @EventHandler
+        void on(CardToppedUp event, @InjectEntity @Nullable Card card) {
+            seenByEventHandler.add(event.cardId() + " topped up: " + card);
         }
     }
 
