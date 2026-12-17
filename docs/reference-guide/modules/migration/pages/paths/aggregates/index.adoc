@@ -262,6 +262,7 @@ In Kotlin, declare the `static` handler in the `companion object` and annotate i
 ====
 Like `@CreationPolicy` in Axon Framework 4, `@CreateIfMissing` is set per command handler.
 Other instance command handlers still fail for an entity without events, and `@InjectEntity` parameters still receive `null` or an empty `Optional`.
+For query handlers, see xref:queries:query-handlers.adoc#reading-an-entity[Reading an entity in a query handler].
 Axon rejects `@CreateIfMissing` at startup on anything other than an instance command handler, for example on a query handler or a `static` handler.
 ====
 
