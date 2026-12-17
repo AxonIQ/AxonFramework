@@ -124,10 +124,9 @@ public class ReplaceCreateIfMissingCreationPolicy extends Recipe {
         Expression value = arguments.getFirst() instanceof J.Assignment assignment
                 ? assignment.getAssignment()
                 : arguments.getFirst();
-        return switch (value) {
-            case J.FieldAccess fieldAccess -> policy.equals(fieldAccess.getSimpleName());
-            case J.Identifier identifier -> policy.equals(identifier.getSimpleName());
-            default -> false;
-        };
+        if (value instanceof J.FieldAccess fieldAccess) {
+            value = fieldAccess.getName();
+        }
+        return value instanceof J.Identifier identifier && policy.equals(identifier.getSimpleName());
     }
 }
