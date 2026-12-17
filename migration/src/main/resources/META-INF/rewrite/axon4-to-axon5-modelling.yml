@@ -28,9 +28,10 @@ description: >-
   `modelling.repository`, and `CommandTargetResolver` to `EntityIdResolver`.
   Strips AF4-only modelling annotations (`@AggregateIdentifier`,
   `@CreationPolicy`) that have no AF5 successor — id resolution moved onto
-  commands via `@TargetEntityId`, and the AF4 creation-policy semantics map
+  commands via `@TargetEntityId`, and the AF4 `ALWAYS` creation policy maps
   onto static command handlers in AF5 (a manual rewrite the recipe cannot
-  infer beyond removing the annotation itself).
+  infer beyond removing the annotation itself). `CREATE_IF_MISSING` becomes
+  `@CreateIfMissing`.
 recipeList:
   # ── Package-prefix move: modelling.command → modelling.entity ───────────
   # AggregateScopeDescriptor stays: Axon Framework 5 has no such type in
@@ -77,11 +78,14 @@ recipeList:
   # field annotation has no replacement. The field itself is preserved.
   - org.openrewrite.java.RemoveAnnotation:
       annotationPattern: "@org.axonframework.modelling.entity.AggregateIdentifier"
-  # `@CreationPolicy(...)`. The `ALWAYS` flow becomes implicit (static
-  # command handlers create entities). `CREATE_IF_MISSING` and `NEVER`
-  # semantics need a manual rewrite — see the migration guide; the
-  # annotation is unconditionally removed because it does not exist in AF5
-  # and would cause a compile error.
+  # `@CreationPolicy(CREATE_IF_MISSING)` becomes `@CreateIfMissing`, which
+  # keeps the per-handler create-if-missing behaviour.
+  - org.axonframework.migration.ReplaceCreateIfMissingCreationPolicy
+  # Any other `@CreationPolicy(...)`. The `ALWAYS` flow becomes implicit
+  # (static command handlers create entities) and needs a manual rewrite,
+  # see the migration guide; `NEVER` is the default of every instance
+  # command handler. The annotation is removed because it does not exist in
+  # AF5 and would cause a compile error.
   - org.openrewrite.java.RemoveAnnotation:
       annotationPattern: "@org.axonframework.modelling.entity.CreationPolicy"
 

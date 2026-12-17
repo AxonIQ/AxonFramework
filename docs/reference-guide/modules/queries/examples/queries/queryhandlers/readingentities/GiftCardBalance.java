@@ -13,7 +13,11 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package migration.paths.aggregates.index.forcedentitycreator;
+package queries.queryhandlers.readingentities;
 
-public record GiftCardIssued(String cardId, int amount) {
+public record GiftCardBalance(String cardId, boolean issued, int amount) {
+
+    public static GiftCardBalance notIssued(String cardId) {
+        return new GiftCardBalance(cardId, false, 0);
+    }
 }

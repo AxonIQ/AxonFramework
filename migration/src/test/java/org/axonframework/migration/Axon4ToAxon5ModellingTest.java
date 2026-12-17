@@ -24,6 +24,7 @@ import org.openrewrite.test.RewriteTest;
 import org.openrewrite.test.TypeValidation;
 
 import static org.openrewrite.java.Assertions.java;
+import static org.openrewrite.kotlin.Assertions.kotlin;
 
 /**
  * Verifies the modelling-module migration (aggregates → entities):
@@ -177,35 +178,239 @@ class Axon4ToAxon5ModellingTest implements RewriteTest {
         );
     }
 
-    @Test
-    void removesCreationPolicyAnnotation() {
-        // `@CreationPolicy(...)` has no AF5 replacement; the recipe strips it
-        // unconditionally. Translating CREATE_IF_MISSING / NEVER semantics
-        // remains a manual step (see migration guide). The
-        // `AggregateCreationPolicy` enum import is dropped automatically since
-        // its only reference disappeared with the annotation.
-        rewriteRun(
-                java(
-                        """
-                        package com.example;
+    @Nested
+    class CreationPolicyAnnotation {
 
-                        import org.axonframework.modelling.command.AggregateCreationPolicy;
-                        import org.axonframework.modelling.command.CreationPolicy;
+        @Test
+        void replacesCreateIfMissingWithCreateIfMissingAnnotation() {
+            rewriteRun(
+                    java(
+                            """
+                            package com.example;
 
-                        class GiftCard {
-                            @CreationPolicy(AggregateCreationPolicy.CREATE_IF_MISSING)
-                            void handle(Object cmd) {}
-                        }
-                        """,
-                        """
-                        package com.example;
+                            import org.axonframework.modelling.command.AggregateCreationPolicy;
+                            import org.axonframework.modelling.command.CreationPolicy;
 
-                        class GiftCard {
-                            void handle(Object cmd) {}
-                        }
-                        """
-                )
-        );
+                            class GiftCard {
+                                @CreationPolicy(AggregateCreationPolicy.CREATE_IF_MISSING)
+                                void handle(Object cmd) {}
+                            }
+                            """,
+                            """
+                            package com.example;
+
+                            import org.axonframework.modelling.annotation.CreateIfMissing;
+
+                            class GiftCard {
+                                @CreateIfMissing
+                                void handle(Object cmd) {}
+                            }
+                            """
+                    )
+            );
+        }
+
+        @Test
+        void replacesStaticallyImportedCreateIfMissingPassedAsValue() {
+            rewriteRun(
+                    java(
+                            """
+                            package com.example;
+
+                            import org.axonframework.modelling.command.CreationPolicy;
+
+                            import static org.axonframework.modelling.command.AggregateCreationPolicy.CREATE_IF_MISSING;
+
+                            class GiftCard {
+                                @CreationPolicy(value = CREATE_IF_MISSING)
+                                void handle(Object cmd) {}
+                            }
+                            """,
+                            """
+                            package com.example;
+
+                            import org.axonframework.modelling.annotation.CreateIfMissing;
+
+                            class GiftCard {
+                                @CreateIfMissing
+                                void handle(Object cmd) {}
+                            }
+                            """
+                    )
+            );
+        }
+
+        @Test
+        void replacesCreateIfMissingInKotlinSources() {
+            rewriteRun(
+                    kotlin(
+                            """
+                            package com.example
+
+                            import org.axonframework.modelling.command.AggregateCreationPolicy
+                            import org.axonframework.modelling.command.CreationPolicy
+
+                            class GiftCard {
+                                @CreationPolicy(AggregateCreationPolicy.CREATE_IF_MISSING)
+                                fun handle(cmd: Any) {}
+                            }
+                            """,
+                            """
+                            package com.example
+
+                            import org.axonframework.modelling.annotation.CreateIfMissing
+
+                            class GiftCard {
+                                @CreateIfMissing
+                                fun handle(cmd: Any) {}
+                            }
+                            """
+                    )
+            );
+        }
+
+        @Test
+        void replacesAlwaysCreationPolicyWithTodoToMakeTheHandlerStatic() {
+            // ALWAYS becomes a static creational command handler, a rewrite the recipe leaves to the user
+            rewriteRun(
+                    java(
+                            """
+                            package com.example;
+
+                            import org.axonframework.modelling.command.AggregateCreationPolicy;
+                            import org.axonframework.modelling.command.CreationPolicy;
+
+                            class GiftCard {
+                                @CreationPolicy(AggregateCreationPolicy.ALWAYS)
+                                void handle(Object cmd) {}
+                            }
+                            """,
+                            """
+                            package com.example;
+
+                            class GiftCard {
+                                // TODO(axon4to5): @CreationPolicy(ALWAYS) is gone. This handler now needs an existing entity, like NEVER. Make it a static @CommandHandler to create the entity, see the migration guide, 'Removal of @CreationPolicy'.
+                                void handle(Object cmd) {}
+                            }
+                            """
+                    )
+            );
+        }
+
+        @Test
+        void removesNeverCreationPolicy() {
+            // NEVER is the default of every instance command handler
+            rewriteRun(
+                    java(
+                            """
+                            package com.example;
+
+                            import org.axonframework.modelling.command.AggregateCreationPolicy;
+                            import org.axonframework.modelling.command.CreationPolicy;
+
+                            class GiftCard {
+                                @CreationPolicy(AggregateCreationPolicy.NEVER)
+                                void handle(Object cmd) {}
+                            }
+                            """,
+                            """
+                            package com.example;
+
+                            class GiftCard {
+                                void handle(Object cmd) {}
+                            }
+                            """
+                    )
+            );
+        }
+
+        @Test
+        void removesCreationPolicyWithoutValueAsItDefaultsToNever() {
+            rewriteRun(
+                    java(
+                            """
+                            package com.example;
+
+                            import org.axonframework.modelling.command.CreationPolicy;
+
+                            class GiftCard {
+                                @CreationPolicy
+                                void handle(Object cmd) {}
+                            }
+                            """,
+                            """
+                            package com.example;
+
+                            class GiftCard {
+                                void handle(Object cmd) {}
+                            }
+                            """
+                    )
+            );
+        }
+
+        @Test
+        void addsTodoForAlwaysCreationPolicyBelowExistingComments() {
+            rewriteRun(
+                    java(
+                            """
+                            package com.example;
+
+                            import org.axonframework.modelling.command.AggregateCreationPolicy;
+                            import org.axonframework.modelling.command.CreationPolicy;
+
+                            class GiftCard {
+                                /**
+                                 * Issues the card.
+                                 */
+                                // issues a new card
+                                @CreationPolicy(AggregateCreationPolicy.ALWAYS)
+                                void handle(Object cmd) {}
+                            }
+                            """,
+                            """
+                            package com.example;
+
+                            class GiftCard {
+                                /**
+                                 * Issues the card.
+                                 */
+                                // issues a new card
+                                // TODO(axon4to5): @CreationPolicy(ALWAYS) is gone. This handler now needs an existing entity, like NEVER. Make it a static @CommandHandler to create the entity, see the migration guide, 'Removal of @CreationPolicy'.
+                                void handle(Object cmd) {}
+                            }
+                            """
+                    )
+            );
+        }
+
+        @Test
+        void addsNoSecondTodoForAlwaysCreationPolicyAlreadyMarked() {
+            rewriteRun(
+                    java(
+                            """
+                            package com.example;
+
+                            import org.axonframework.modelling.command.AggregateCreationPolicy;
+                            import org.axonframework.modelling.command.CreationPolicy;
+
+                            class GiftCard {
+                                // TODO(axon4to5): make this handler static
+                                @CreationPolicy(AggregateCreationPolicy.ALWAYS)
+                                void handle(Object cmd) {}
+                            }
+                            """,
+                            """
+                            package com.example;
+
+                            class GiftCard {
+                                // TODO(axon4to5): make this handler static
+                                void handle(Object cmd) {}
+                            }
+                            """
+                    )
+            );
+        }
     }
 
     @Nested

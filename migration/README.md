@@ -32,11 +32,12 @@ After the migration run, search for every such location with:
 - **Annotation rewrites**: `@Aggregate` → `@EventSourced` (with `tagKey` and `idType`), `@AggregateRoot` →
   `@EventSourcedEntity`, `@AggregateIdentifier` removed (identity now flows through `tagKey` + `@EventTag`),
   `@TargetAggregateIdentifier` → `@TargetEntityId`, `@Revision` → `@Event(version = …)`, `@ProcessingGroup` →
-  `@Namespace`. **Removes `@CreationPolicy` and `AggregateCreationPolicy`** unconditionally and **adds `@EntityCreator`
-  to no-arg constructors** (creating one if missing). Together this preserves `CREATE_IF_MISSING` semantics for
-  instance command handlers without further work — AF5 materializes an empty entity via the no-arg `@EntityCreator`
-  and runs the handler. `ALWAYS` → `static` is the only `@CreationPolicy` value the recipe does not translate
-  automatically; reshape the handler manually after the run. Also lifts `@RoutingKey` from record/data-class
+  `@Namespace`. **Replaces `@CreationPolicy(CREATE_IF_MISSING)` with `@CreateIfMissing`** on the same instance
+  command handler, removes `@CreationPolicy(ALWAYS)` and `@CreationPolicy(NEVER)`, and **adds `@EntityCreator` to
+  no-arg constructors** (creating one if missing), which `@CreateIfMissing` uses to construct an entity without
+  events. `NEVER` is the default for an instance command handler. A former `ALWAYS` handler now needs an existing
+  entity, like `NEVER`, so the recipe adds a `TODO(axon4to5)` comment to it: make it a `static` `@CommandHandler` by
+  hand, as the migration guide shows under "Removal of `@CreationPolicy`". Also lifts `@RoutingKey` from record/data-class
   parameters onto class-level `@Command`, and adds `@EventTag` to record components matching entity id fields.
 - **Message API**: drops generic type arguments on message types, renames accessors (`getPayload()` → `payload()`,
   `getMetaData()` → `metadata()`, `getIdentifier()` → `identifier()`, …), rewrites two-arg `SequencingPolicy`

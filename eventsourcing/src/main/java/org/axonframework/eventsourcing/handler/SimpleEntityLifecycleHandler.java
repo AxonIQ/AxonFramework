@@ -87,7 +87,7 @@ public class SimpleEntityLifecycleHandler<I, E> implements EntityLifecycleHandle
                 if (criteria.matches(event.type().qualifiedName(), tagResolver.resolve(event, context))) {
                     entity.applyStateChange(e -> evolver.evolve(
                         entity.identifier(),
-                        entity.entity(),
+                        e,
                         event,
                         context
                     ));

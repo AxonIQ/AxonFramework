@@ -26,7 +26,11 @@ import org.axonframework.messaging.core.QualifiedName;
 import org.axonframework.messaging.core.unitofwork.ProcessingContext;
 import org.axonframework.modelling.EntityEvolver;
 
+import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Supplier;
 
 /**
  * The messaging metamodel of entity type {@code E}, containing the information needed to handle commands and events. An
@@ -52,6 +56,68 @@ public interface EntityMetamodel<E> extends EntityEvolver<E>, DescribableCompone
      */
     @Internal
     Context.ResourceKey<Boolean> CREATE_WITHOUT_LOAD = Context.ResourceKey.withLabel("createWithoutLoad");
+
+    /**
+     * A {@link org.axonframework.messaging.core.Context.ResourceKey} for the entity types and identifiers of the
+     * entities that are being loaded for a {@link org.axonframework.modelling.annotation.CreateIfMissing} command
+     * handler: the entity of a command listed in {@link #createIfMissingCommands()}, and the
+     * {@link org.axonframework.modelling.annotation.InjectEntity} parameters of a marked command handler outside the
+     * entity.
+     * <p>
+     * An entity factory reads this to construct an entity when it has no events, for these entities only. Use
+     * {@link #loadCreatingIfMissing(Class, Object, ProcessingContext, Supplier)} to add an entry for one load.
+     *
+     * @since 5.5.0
+     */
+    @Internal
+    Context.ResourceKey<Set<Map.Entry<Class<?>, Object>>> CREATE_IF_MISSING =
+            Context.ResourceKey.withLabel("createIfMissing");
+
+    /**
+     * Runs the given {@code load} with the entity of the given {@code type} and {@code id} marked as
+     * create-if-missing, and removes the mark when that load completes, so no other load in the same context sees it.
+     *
+     * @param type    the entity type
+     * @param id      the entity identifier
+     * @param context the context of the load
+     * @param load    the load to run while the mark is present
+     * @param <T>     the result type of the load
+     * @return the result of the load
+     * @since 5.5.0
+     */
+    @Internal
+    static <T> CompletableFuture<T> loadCreatingIfMissing(Class<?> type,
+                                                          Object id,
+                                                          ProcessingContext context,
+                                                          Supplier<CompletableFuture<T>> load) {
+        Map.Entry<Class<?>, Object> entry = Map.entry(type, id);
+        Set<Map.Entry<Class<?>, Object>> marked =
+                context.computeResourceIfAbsent(CREATE_IF_MISSING, ConcurrentHashMap::newKeySet);
+        marked.add(entry);
+        try {
+            return load.get().whenComplete((result, error) -> marked.remove(entry));
+        } catch (RuntimeException e) {
+            marked.remove(entry);
+            throw e;
+        }
+    }
+
+    /**
+     * Checks whether the entity of the given {@code type} and {@code id} is being loaded for a
+     * {@link org.axonframework.modelling.annotation.CreateIfMissing} command handler, as marked by
+     * {@link #loadCreatingIfMissing(Class, Object, ProcessingContext, Supplier)}.
+     *
+     * @param type    the entity type
+     * @param id      the entity identifier
+     * @param context the context of the load
+     * @return whether the entity may be constructed in the given {@code context} when it has no events
+     * @since 5.5.0
+     */
+    @Internal
+    static boolean isMarkedCreateIfMissing(Class<?> type, Object id, ProcessingContext context) {
+        Set<Map.Entry<Class<?>, Object>> marked = context.getResource(CREATE_IF_MISSING);
+        return marked != null && marked.contains(Map.entry(type, id));
+    }
 
     /**
      * Starts a new {@link EntityMetamodelBuilder} for the given entity type. The builder can be used to add command
@@ -141,6 +207,18 @@ public interface EntityMetamodel<E> extends EntityEvolver<E>, DescribableCompone
      * @return A set of {@link QualifiedName} instances representing the supported command names.
      */
     Set<QualifiedName> supportedInstanceCommands();
+
+    /**
+     * Returns the subset of {@link #supportedInstanceCommands()} whose handler is marked
+     * {@link org.axonframework.modelling.annotation.CreateIfMissing}. For these commands, the entity is constructed when
+     * it does not exist yet, instead of being reported as missing.
+     *
+     * @return the names of the instance commands that create the entity when it is missing, empty by default
+     * @since 5.5.0
+     */
+    default Set<QualifiedName> createIfMissingCommands() {
+        return Set.of();
+    }
 
     /**
      * Returns the set of all {@link QualifiedName QualifiedNames} that this metamodel supports for command handlers,

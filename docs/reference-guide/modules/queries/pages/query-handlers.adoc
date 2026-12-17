@@ -223,6 +223,58 @@ Example:
 include::example$queries/queryhandlers/parameters/MetadataParametersExample.java[tags=metadata-and-value-parameters-import;metadata-and-value-parameters,indent=0]
 ----
 
+[#reading-an-entity]
+== Reading an entity in a query handler
+
+A query handler receives an entity through an `@InjectEntity` parameter, like a xref:commands:entities/stateful-command-handler.adoc[stateful command handler].
+Axon sources the entity from its events for every query.
+
+=== An entity that may not exist
+
+Annotate the parameter with `@Nullable`, or declare it as `Optional<GiftCard>`, when the entity may have no events yet.
+The parameter is then `null`, or an empty `Optional`, instead of the query failing with an `EntityNotFoundException`:
+
+[source,java]
+----
+include::example$queries/queryhandlers/readingentities/GiftCardQueryHandler.java[tag=nullable-entity-query-handler,indent=0]
+----
+
+More on missing entities is in xref:commands:entities/stateful-command-handler.adoc#missing_injected_entity[Stateful command handlers].
+
+=== An inline projection
+
+An inline projection is an entity that only serves queries.
+It builds its state from the events each time a query runs.
+Declare it on the same identifier as the command-side entity, with an `@EventCriteriaBuilder` that selects only the event types the query reads:
+
+[source,java]
+----
+include::example$queries/queryhandlers/readingentities/GiftCardBalanceInlineProjection.java[tag=inline-projection,indent=0]
+----
+
+`GiftCardBalanceInlineProjection` reads `GiftCardIssued` and `GiftCardRedeemed` only.
+It stays absent until the first of these events, so for a card that is ordered but not issued yet, the parameter is `null`:
+
+[source,java]
+----
+include::example$queries/queryhandlers/readingentities/GiftCardBalanceInlineProjectionQueryHandler.java[tag=inline-projection-handler,indent=0]
+----
+
+Register `GiftCardBalanceInlineProjection` like any other event-sourced entity.
+
+=== Inline or stored projection
+
+An inline projection reads the events of one identifier on every query.
+A stored projection is a read model that event handlers keep up to date, as in <<_writing_a_query_handler,Writing a query handler>>.
+
+Use an inline projection when:
+
+* query performance is not crucial,
+* each identifier has few events to read, and
+* queries need read-your-own-writes: a query sees the result of a command as soon as the command completes, without the eventual consistency of an asynchronous projection.
+
+Keep a stored projection when the query runs often or when identifiers have long event streams.
+
 == Query handler return values
 
 Axon allows a multitude of return types for a query handler method, as defined <<writing-query-handler,earlier>> on this page. Query handlers can return single objects, collections, or asynchronous types. Below we share a list of all the options which are supported and tested in the framework.

@@ -115,6 +115,8 @@ A parameter declared as a non-null `GiftCard` fails even when annotated `@Nullab
 Write `GiftCard?` to accept a missing entity.
 ====
 
+To have Axon construct a missing entity in its default state instead, annotate the command handler with `@CreateIfMissing` and keep the parameter non-null, as described in xref:commands:entities/entity-creator.adoc#_create_if_missing[Create if missing].
+
 [#inject_managed_entity]
 === Working with a ManagedEntity instead
 

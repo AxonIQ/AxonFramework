@@ -16,28 +16,35 @@
 package migration.paths.aggregates.index.creationpolicycreateifmissing;
 
 import org.axonframework.eventsourcing.annotation.EventSourcedEntity;
+import org.axonframework.eventsourcing.annotation.EventSourcingHandler;
 import org.axonframework.eventsourcing.annotation.reflection.EntityCreator;
 import org.axonframework.messaging.commandhandling.annotation.CommandHandler;
 import org.axonframework.messaging.eventhandling.gateway.EventAppender;
-import org.axonframework.modelling.annotation.InjectEntity;
-import org.jspecify.annotations.Nullable;
+import org.axonframework.modelling.annotation.CreateIfMissing;
 
+// tag::creation-policy-create-if-missing[]
 @EventSourcedEntity
 public class GiftCard {
+
+    private boolean issued;
 
     @EntityCreator
     protected GiftCard() {
     }
 
-    // tag::creation-policy-create-if-missing[]
     @CommandHandler
-    public static void handle(IssueGiftCard cmd,
-                              EventAppender eventAppender,
-                              @InjectEntity @Nullable GiftCard giftCard) {
-        if (giftCard != null) {
-            throw new IllegalStateException("GiftCard already exists");
+    @CreateIfMissing
+    public void handle(LoadGiftCard cmd, EventAppender eventAppender) {
+        if (!issued) {
+            eventAppender.append(new GiftCardIssued(cmd.cardId(), cmd.amount()));
+        } else {
+            eventAppender.append(new GiftCardToppedUp(cmd.cardId(), cmd.amount()));
         }
-        eventAppender.append(new GiftCardIssued(cmd.cardId(), cmd.amount()));
     }
-    // end::creation-policy-create-if-missing[]
+
+    @EventSourcingHandler
+    public void on(GiftCardIssued event) {
+        this.issued = true;
+    }
 }
+// end::creation-policy-create-if-missing[]

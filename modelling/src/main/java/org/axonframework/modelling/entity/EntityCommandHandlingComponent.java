@@ -139,6 +139,10 @@ public class EntityCommandHandlingComponent<ID, E> implements CommandHandlingCom
         if (isInstanceHandler) {
             // With an instance command, we want to load the entity if it exists, or create it if it doesn't as we always
             // need an entity to handle the command. As such, we call loadOrCreate.
+            if (metamodel.createIfMissingCommands().contains(messageName)) {
+                return EntityMetamodel.loadCreatingIfMissing(metamodel.entityType(), id, context,
+                                                             () -> repository.loadOrCreate(id, context));
+            }
             return repository.loadOrCreate(id, context);
         }
         // If the command is neither creational nor instance, we don't know what to do with it.
