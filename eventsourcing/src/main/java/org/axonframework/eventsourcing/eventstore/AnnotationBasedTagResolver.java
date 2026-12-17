@@ -27,6 +27,7 @@ import java.lang.reflect.AnnotatedElement;
 import java.lang.reflect.Field;
 import java.lang.reflect.Member;
 import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -122,10 +123,28 @@ public class AnnotationBasedTagResolver implements TagResolver {
             var taggedMethod = taggedMemberOf(method, getMemberIdentifierName(method));
             if (taggedMethod.isPresent()) {
                 assertValidTagMethod(method);
-                taggedMembers.add(taggedMethod.get());
+                if (!isCoveredByTaggedRecordField(taggedMethod.get(), taggedMembers)) {
+                    taggedMembers.add(taggedMethod.get());
+                }
             }
         }
         return List.copyOf(taggedMembers);
+    }
+
+    /**
+     * Returns whether the given tagged method is the accessor of a record component whose field is tagged with the same
+     * default key and at least the same keys, so the component is read once, through its field.
+     */
+    private static boolean isCoveredByTaggedRecordField(TaggedMember taggedMethod, List<TaggedMember> taggedMembers) {
+        var method = taggedMethod.member();
+        return method.getDeclaringClass().isRecord() && taggedMembers.stream().anyMatch(
+                tagged -> tagged.member() instanceof Field field
+                        && !Modifier.isStatic(field.getModifiers())
+                        && field.getDeclaringClass().equals(method.getDeclaringClass())
+                        && field.getName().equals(method.getName())
+                        && tagged.name().equals(taggedMethod.name())
+                        && tagged.keys().containsAll(taggedMethod.keys())
+        );
     }
 
     private static <M extends AnnotatedElement & Member> Optional<TaggedMember> taggedMemberOf(M member,
