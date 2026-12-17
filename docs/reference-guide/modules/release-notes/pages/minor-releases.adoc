@@ -6,6 +6,19 @@ Any patch release made for an Axon project is tailored towards resolving bugs. T
 [#release_5_4]
 == Release 5.4
 
+=== Release 5.4.4
+
+==== Bug fixes
+
+- Fix, expand, and document Spring Security Interceptor link:https://github.com/AxonIQ/AxonFramework/pull/5408[#5408]
+
+==== Behavior changes
+
+The `MessageAuthorizationDispatchInterceptor` no longer serializes the principal of the `Authentication` into the `username` metadata value.
+It stores the result of `Authentication#getName()` instead.
+For a `UserDetails` principal such as `User`, the value changes from a JSON representation of the principal to the plain name, for example `alice`.
+Events stored before the upgrade keep the old value, so a handler reading `@MetadataValue("username")` can receive both formats.
+
 === Release 5.4.3
 
 ==== Enhancements
