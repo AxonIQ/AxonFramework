@@ -221,7 +221,7 @@ public class EventSourcingRepository<ID, E> implements Repository.LifecycleManag
     private void initializeIfAbsent(ID identifier,
                                     ProcessingContext context,
                                     EventSourcedEntity<ID, E> entity) {
-        entity.currentState.compareAndSet(null, initializeQuietly(identifier, context));
+        entity.setStateIfAbsent(initializeQuietly(identifier, context));
     }
 
     /**
@@ -328,7 +328,7 @@ public class EventSourcingRepository<ID, E> implements Repository.LifecycleManag
         @Nullable
         @Override
         public synchronized M applyStateChange(UnaryOperator<@Nullable M> change) {
-            M base = currentState.get() != null ? currentState.get() : provisional;
+            M base = currentOrProvisional();
             provisional = null;
             M next = change.apply(base);
             currentState.set(next);
@@ -343,6 +343,13 @@ public class EventSourcingRepository<ID, E> implements Repository.LifecycleManag
             if (currentState.get() == null && provisional == null) {
                 provisional = creator.get();
             }
+        }
+
+        /**
+         * Sets the given {@code state} when this entity has none yet, leaving a provisional entity unpromoted.
+         */
+        private synchronized void setStateIfAbsent(@Nullable M state) {
+            currentState.compareAndSet(null, state);
         }
 
         private synchronized @Nullable M currentOrProvisional() {
