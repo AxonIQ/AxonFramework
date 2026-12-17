@@ -41,7 +41,9 @@ Adding the token to your `Metadata` is in mostly any case  not desired, of cours
 Thus, when using a custom principal, implement `java.security.Principal` or `AuthenticatedPrincipal` so only its name is stored.
 Or, disable attaching the `username`/`Authentication#getName()` entirely, by constructing the `MessageAuthorizationDispatchInterceptor` with `false` for the `includeUsername` parameter.
 
-TIP: If you correlate the `username` metadata onto events, for example with a `SimpleCorrelationDataProvider("username")`, you store the name of the authentication in each event.
+NOTE: An interceptor declared for `Message`, as in the sample below, applies to commands, events, and queries alike.
+Events published while an `Authentication` is present therefore store the `username` and `authorities` in the event store, without any xref:messaging-concepts:message-correlation.adoc#correlation_data_provider[correlation data provider].
+To exclude the `username` for event storage, you can construct the interceptor with `false` for the `includeUsername` parameter to leave it out.
 
 [source,java]
 ----
