@@ -17,6 +17,8 @@
 package org.axonframework.extension.spring.authorization;
 
 import org.jspecify.annotations.Nullable;
+import org.axonframework.common.annotation.AnnotationUtils;
+import org.axonframework.eventsourcing.annotation.EventSourcingHandler;
 import org.axonframework.messaging.core.Message;
 import org.axonframework.messaging.core.MessageStream;
 import org.axonframework.messaging.core.annotation.HandlerEnhancerDefinition;
@@ -41,6 +43,10 @@ import java.util.Set;
  * annotation, the class declaring the handler is inspected, including its super classes and interfaces. The first
  * annotation found wins, so a method-level {@code @Secured} replaces, rather than adds to, a class-level one.
  * <p>
+ * Event sourcing handlers are never guarded, regardless of where the annotation is placed. They evolve an entity from
+ * events that already happened, carrying the authorities of whoever published them, so guarding them would reject
+ * stored events and block the entity from being sourced.
+ * <p>
  * The required authorities are matched against the {@code authorities} metadata of the handled message, which is
  * trusted as-is. See {@link MessageAuthorizationDispatchInterceptor} for how it is populated.
  *
@@ -52,6 +58,9 @@ public class SecuredMessageHandlerDefinition implements HandlerEnhancerDefinitio
     @Override
     public <T> MessageHandlingMember<T> wrapHandler(MessageHandlingMember<T> original) {
         return original.unwrap(Executable.class)
+                       .filter(executable -> !AnnotationUtils.isAnnotationPresent(
+                               executable, EventSourcingHandler.class
+                       ))
                        .flatMap(executable -> findSecured(executable, original.declaringClass()))
                        .map(secured -> (MessageHandlingMember<T>) new SecuredMessageHandlingMember<>(
                                original, secured.value()

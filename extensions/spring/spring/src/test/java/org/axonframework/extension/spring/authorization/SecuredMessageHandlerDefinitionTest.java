@@ -15,6 +15,7 @@
  */
 package org.axonframework.extension.spring.authorization;
 
+import org.axonframework.eventsourcing.annotation.EventSourcingHandler;
 import org.axonframework.messaging.commandhandling.GenericCommandMessage;
 import org.axonframework.messaging.commandhandling.annotation.CommandHandler;
 import org.axonframework.messaging.core.ClassBasedMessageTypeResolver;
@@ -25,6 +26,7 @@ import org.axonframework.messaging.core.annotation.AnnotatedMessageHandlingMembe
 import org.axonframework.messaging.core.annotation.ClasspathParameterResolverFactory;
 import org.axonframework.messaging.core.annotation.MessageHandlingMember;
 import org.axonframework.messaging.core.unitofwork.StubProcessingContext;
+import org.axonframework.messaging.eventhandling.annotation.EventHandler;
 import org.junit.jupiter.api.*;
 import org.springframework.security.access.annotation.Secured;
 
@@ -48,8 +50,11 @@ class SecuredMessageHandlerDefinitionTest {
             var handler = testSubject.wrapHandler(handler(MethodSecured.class, "handle"));
 
             // when / then
-            assertThatThrownBy(() -> handler.handle(message("ROLE_USER"), new StubProcessingContext(), new MethodSecured()))
-                    .isInstanceOf(UnauthorizedMessageException.class);
+            assertThatThrownBy(() -> handler.handle(
+                    message("ROLE_USER"),
+                    new StubProcessingContext(),
+                    new MethodSecured()
+            )).isInstanceOf(UnauthorizedMessageException.class);
         }
 
         @Test
@@ -59,7 +64,8 @@ class SecuredMessageHandlerDefinitionTest {
             var handler = testSubject.wrapHandler(handler(MethodSecured.class, "handle"));
 
             // when
-            handler.handle(message("ROLE_USER,ROLE_ADMIN"), new StubProcessingContext(), target).first().asCompletableFuture()
+            handler.handle(message("ROLE_USER,ROLE_ADMIN"), new StubProcessingContext(), target).first()
+                   .asCompletableFuture()
                    .orTimeout(5, java.util.concurrent.TimeUnit.SECONDS).join();
 
             // then
@@ -88,8 +94,11 @@ class SecuredMessageHandlerDefinitionTest {
             var handler = testSubject.wrapHandler(handler(ClassSecured.class, "handle"));
 
             // when / then
-            assertThatThrownBy(() -> handler.handle(message("ROLE_USER"), new StubProcessingContext(), new ClassSecured()))
-                    .isInstanceOf(UnauthorizedMessageException.class);
+            assertThatThrownBy(() -> handler.handle(
+                    message("ROLE_USER"),
+                    new StubProcessingContext(),
+                    new ClassSecured()
+            )).isInstanceOf(UnauthorizedMessageException.class);
         }
 
         @Test
@@ -121,6 +130,48 @@ class SecuredMessageHandlerDefinitionTest {
     }
 
     @Nested
+    class EventSourcingHandlers {
+
+        @Test
+        void doesNotGuardEventSourcingHandlerOfSecuredClass() throws NoSuchMethodException {
+            // given
+            var original = handler(ClassSecuredWithEventSourcingHandler.class, "on");
+
+            // when
+            var result = testSubject.wrapHandler(original);
+
+            // then events carry the authorities of their publisher, so sourcing must not be guarded
+            assertThat(result).isSameAs(original);
+        }
+
+        @Test
+        void doesNotGuardEventSourcingHandlerWithMethodLevelAnnotation() throws NoSuchMethodException {
+            // given
+            var original = handler(MethodSecuredEventSourcingHandler.class, "on");
+
+            // when
+            var result = testSubject.wrapHandler(original);
+
+            // then
+            assertThat(result).isSameAs(original);
+        }
+
+        @Test
+        void stillGuardsCommandAndEventHandlersOfSecuredClass() throws NoSuchMethodException {
+            // given
+            var commandHandler = testSubject.wrapHandler(handler(ClassSecuredWithEventSourcingHandler.class, "handle"));
+            var eventHandler = testSubject.wrapHandler(handler(ClassSecuredWithEventSourcingHandler.class, "onEvent"));
+            var target = new ClassSecuredWithEventSourcingHandler();
+
+            // when / then
+            assertThatThrownBy(() -> commandHandler.handle(message("ROLE_USER"), new StubProcessingContext(), target))
+                    .isInstanceOf(UnauthorizedMessageException.class);
+            assertThatThrownBy(() -> eventHandler.handle(message("ROLE_USER"), new StubProcessingContext(), target))
+                    .isInstanceOf(UnauthorizedMessageException.class);
+        }
+    }
+
+    @Nested
     class Hierarchy {
 
         @Test
@@ -129,8 +180,11 @@ class SecuredMessageHandlerDefinitionTest {
             var handler = testSubject.wrapHandler(handler(InheritsClassSecured.class, "handle"));
 
             // when / then
-            assertThatThrownBy(() -> handler.handle(message("ROLE_USER"), new StubProcessingContext(), new InheritsClassSecured()))
-                    .isInstanceOf(UnauthorizedMessageException.class);
+            assertThatThrownBy(() -> handler.handle(
+                    message("ROLE_USER"),
+                    new StubProcessingContext(),
+                    new InheritsClassSecured()
+            )).isInstanceOf(UnauthorizedMessageException.class);
         }
 
         @Test
@@ -139,8 +193,11 @@ class SecuredMessageHandlerDefinitionTest {
             var handler = testSubject.wrapHandler(handler(ImplementsSecuredInterface.class, "handle"));
 
             // when / then
-            assertThatThrownBy(() -> handler.handle(message("ROLE_USER"), new StubProcessingContext(), new ImplementsSecuredInterface()))
-                    .isInstanceOf(UnauthorizedMessageException.class);
+            assertThatThrownBy(() -> handler.handle(
+                    message("ROLE_USER"),
+                    new StubProcessingContext(),
+                    new ImplementsSecuredInterface()
+            )).isInstanceOf(UnauthorizedMessageException.class);
         }
 
         @Test
@@ -149,8 +206,11 @@ class SecuredMessageHandlerDefinitionTest {
             var handler = testSubject.wrapHandler(handler(ImplementsSecuredMethodInterface.class, "handle"));
 
             // when / then
-            assertThatThrownBy(() -> handler.handle(message("ROLE_USER"), new StubProcessingContext(), new ImplementsSecuredMethodInterface()))
-                    .isInstanceOf(UnauthorizedMessageException.class);
+            assertThatThrownBy(() -> handler.handle(
+                    message("ROLE_USER"),
+                    new StubProcessingContext(),
+                    new ImplementsSecuredMethodInterface()
+            )).isInstanceOf(UnauthorizedMessageException.class);
         }
     }
 
@@ -193,6 +253,30 @@ class SecuredMessageHandlerDefinitionTest {
 
         @CommandHandler
         public void handle(String command) {
+        }
+    }
+
+    @Secured("ROLE_ADMIN")
+    static class ClassSecuredWithEventSourcingHandler {
+
+        @CommandHandler
+        public void handle(String command) {
+        }
+
+        @EventHandler
+        public void onEvent(String event) {
+        }
+
+        @EventSourcingHandler
+        public void on(String event) {
+        }
+    }
+
+    static class MethodSecuredEventSourcingHandler {
+
+        @Secured("ROLE_ADMIN")
+        @EventSourcingHandler
+        public void on(String event) {
         }
     }
 
