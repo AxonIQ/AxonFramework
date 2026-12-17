@@ -99,10 +99,10 @@ Maven wrapper is used (`./mvnw`). Key commands:
 - When writing tests avoid Mock whenever possible, try to use simplest implementation. Or use some recording implementations if needed. Ask me if it's available or you need to create your own, if you cannot find. Always ask me before doing into Mocking or custom implementation if you don't find existing one.
 - **Mockito Spy is justified** when behavior-based assertions alone cannot validate the interaction — e.g., verifying a decorator **prevents** calls to the delegate (`verify(delegate, never())`), or verifying the delegate receives **correct arguments** (`verify(delegate).method(eq(expected))`). Wrap a real implementation with `spy()` and use `verify`/`clearInvocations` as needed. Outside of these cases, prefer state-based assertions.
 - **While testing do not focus on implementation details like implemented interfaces, always test the behaviour by API usage.**
-- **Test Utilities**: Located in `messaging/src/test/java/org/axonframework/utils/`
+- **Test Utilities**: `EventTestUtils` is in `messaging/src/test/java/org/axonframework/messaging/eventhandling/`; fixtures and recording buses are in the `test` module (see Test Fixtures below)
 - **Additional Rules**:
     - Always use JUnit5, AssertJ (prefer AssertJ assertions over normal JUnit5), Awaitility
-    - Use `// given / /when // then` (with spaces between // and the section name) convention with sections separated by such comments
+    - Use `// given / // when / // then` (with spaces between // and the section name) convention with sections separated by such comments
     - **Always create sample events using EventTestUtils**
     - **Always use JUnit5 @Nested classes to group logically connected tests cases (like for same method, same given section etc.)**
     - Do not add @DisplayName for test methods, try to make method names self-explanatory and add meaningful comments in given-when-then sections if needed
@@ -128,15 +128,9 @@ common
 ```
 
 Additional modules:
-- `axon-server-connector/` — Distributed communication with Axon Server
 - `extensions/spring/` — Spring Boot auto-configuration and starter
 - `extensions/metrics/` — Dropwizard and Micrometer metrics
 - `extensions/tracing/` — OpenTelemetry tracing is provided by Axoniq Framework, not this OSS repository
-- `legacy/` - `axon-legacy`: backward compatibility layers for Axon Framework 4 APIs (sagas, deadlines). Part of the build.
-- `stash/` - Not part of the build. Nothing under `stash/` is listed in the root pom's `<modules>`, so it is never
-  compiled, tested, or published by CI. It holds Axon Framework 4 code kept as a reference until it is ported into a
-  real module.
-- `stash/legacy/` - `stash-axon-legacy`: the Axon Framework 4 saga and deadline sources awaiting a port into `legacy/`
 - `integrationtests/` — Cross-module integration test suite
 - `build/parent/` — Parent POM with dependency management\
 - `examples/` — Example applications for smoke testing and demonstration (build with `-Pexamples`)
@@ -146,8 +140,8 @@ Additional modules:
 
 Example applications demonstrating framework features with different setups and stacks:
 - `university-demo` — Plain Java example
-- `university-java-springboot3` — Spring Boot 3 example
-- `university-java-springboot4` — Spring Boot 4 example
+- `university-java-springboot-3` — Spring Boot 3 example
+- `university-java-springboot-4` — Spring Boot 4 example
 - `framework4-springboot4` — Framework 4 compatibility example
 
 When a new feature is implemented, it should be demonstrated in an appropriate example application when possible. This helps validate the feature in a realistic setting and serves as living documentation.
@@ -176,7 +170,7 @@ All messages carry a payload + metadata. Message routing uses `QualifiedName` (d
 
 Handlers can be registered two ways:
 1. **Annotation-based** — classes with `@CommandHandler`/`@EventHandler`/`@QueryHandler` methods, wrapped in `Annotated*HandlingComponent` for discovery and registration.
-2. **Programmatic** — implement `CommandHandler`/`EventHandler`/`QueryHandler` (single handler) or `CommandHandlingComponent`/`EventHandlingComponent`/`QueryHandlingComponent` (component with multiple handlers and `supportedCommandNames()`/`supportedEventNames()`/`supportedQueryNames()`) and subscribe directly to the registry.
+2. **Programmatic** — implement `CommandHandler`/`EventHandler`/`QueryHandler` (single handler) or `CommandHandlingComponent`/`EventHandlingComponent`/`QueryHandlingComponent` (component with multiple handlers and `supportedCommands()`/`supportedEvents()`/`supportedQueries()`) and subscribe directly to the registry.
 
 ## Architecture & Design Patterns
 
@@ -313,13 +307,13 @@ BDD-style testing:
    use fragment style. Class-level and method-level description paragraphs remain normal sentences (capitalized, with
    periods).
     ```java
-    // CORRECT — fragment style (lowercase, no period)
+    // CORRECT -- fragment style (lowercase, no period)
     @param type          the extension class
     @param <T>           the extension type
     @return the extension instance, never {@code null}
     @throws AxonConfigurationException if the extension cannot be created
 
-    // WRONG — sentence style (capitalized, with period)
+    // WRONG -- sentence style (capitalized, with period)
     @param type          The extension class.
     @param <T>           The extension type.
     @return The extension instance, never {@code null}.
@@ -331,12 +325,12 @@ BDD-style testing:
 **Linking and References:**
 
 5. **Always Use `@link` Tags**: When mentioning any class or interface, use `@link` tags
-    - Example: `{@link org.axonframework.eventhandling.pooled.PooledStreamingEventProcessor}`
+    - Example: `{@link org.axonframework.messaging.eventhandling.processing.streaming.pooled.PooledStreamingEventProcessor}`
     - Use full qualified names for external packages
     - Can use short names for classes in same package: `{@link EventProcessorConfiguration}`
 6. **Method References**: Use `@link` for method references
     - Example: `{@link #defaults(BiFunction)}`
-    - External method: `{@link org.axonframework.configuration.MessagingConfigurer#eventProcessing(java.util.function.Consumer)}`
+    - External method: `{@link org.axonframework.messaging.core.configuration.MessagingConfigurer#eventProcessing(java.util.function.Consumer)}`
 
 **Documentation Structure:**
 
