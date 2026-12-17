@@ -36,6 +36,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
@@ -328,7 +329,7 @@ class TimeoutUnitOfWorkFactoryTest {
         uow.onInvocation(context -> new CompletableFuture<>());
         uow.doFinally(context -> finallyThread.set(Thread.currentThread()));
 
-        CompletableFuture<Void> result = uow.execute();
+        CompletableFuture<Void> result = executeBeforeTheTimeoutCanFire(uow);
         await().atMost(2, TimeUnit.SECONDS).until(result::isDone);
 
         assertTrue(result.isCompletedExceptionally());
@@ -351,7 +352,7 @@ class TimeoutUnitOfWorkFactoryTest {
             uow.onInvocation(context -> new CompletableFuture<>());
             uow.doFinally(context -> finallyThread.set(Thread.currentThread()));
 
-            CompletableFuture<Void> result = uow.execute();
+            CompletableFuture<Void> result = executeBeforeTheTimeoutCanFire(uow);
             await().atMost(2, TimeUnit.SECONDS).until(result::isDone);
 
             assertTrue(result.isCompletedExceptionally());
@@ -432,6 +433,27 @@ class TimeoutUnitOfWorkFactoryTest {
         assertInstanceOf(AxonTimeoutException.class, inProgress.exceptionNow());
         assertTrue(nextHandled.get(), "The command that waited for the timed out one must be handled");
         assertFalse(next.isCompletedExceptionally());
+    }
+
+    /**
+     * Executes the given {@code uow} while the single janitor thread is kept busy, so the timeout fires only after
+     * {@code execute()} returned. A timeout that fires before the {@code UnitOfWork} attached its own continuations to a
+     * pending phase result would leave those to run on the calling thread.
+     */
+    private CompletableFuture<Void> executeBeforeTheTimeoutCanFire(UnitOfWork uow) {
+        CountDownLatch executeReturned = new CountDownLatch(1);
+        executor.execute(() -> {
+            try {
+                executeReturned.await();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        try {
+            return uow.execute();
+        } finally {
+            executeReturned.countDown();
+        }
     }
 
     private CompletableFuture<?> execute(TimeoutUnitOfWorkFactory factory, EventHandler terminalHandler) {
