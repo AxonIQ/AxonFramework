@@ -122,6 +122,28 @@ include::example$commands/entities/entitycreator/createifmissing/CourseEntity.ja
 <1> When the course has no events, Axon constructs it with the no-arg creator and invokes this handler on it.
 <2> The handler runs for new and existing courses alike, so it checks the state itself.
 
+`@CreateIfMissing` also works on a command handler outside the entity.
+There, Axon constructs every `@InjectEntity` entity of the handler that has no events, so the parameter is never `null`:
+
+[source,java]
+----
+include::example$commands/entities/entitycreator/createifmissingoutside/ImportCourseHandler.java[tag=create-if-missing-outside,indent=0]
+----
+
+<1> When the course has no events, Axon constructs `CourseState` with its no-arg creator and passes it to this handler.
+<2> The handler runs for new and existing courses alike, so it checks the state itself.
+
 Only the annotated handler gets a constructed entity.
-Other instance command handlers still see a missing entity, and so do `@InjectEntity` parameters of command, event, and query handlers outside the entity.
-Axon rejects the annotation at startup where it cannot take effect, such as on a `static` handler, on a query or event handler, or on an entity whose only creator takes the first event.
+Other command handlers still see a missing entity, and so do `@InjectEntity` parameters of event and query handlers.
+This includes a subscribing event handler that runs in the same unit of work as the annotated handler: it sees the entity only after an event of that entity is applied to it.
+
+Axon rejects the annotation at startup where it cannot take effect or contradicts the handler:
+
+* on a `static` handler, or on a query or event handler,
+* next to a `@Nullable` or `Optional` `@InjectEntity` parameter, or a nullable Kotlin type, since the annotation always provides the entity,
+* on a handler inside an entity whose only creator takes the first event.
+
+Two cases are not detected at startup:
+
+* On a command handler outside the entity without an `@InjectEntity` parameter, the annotation has no effect.
+* An injected entity whose only creator takes the first event cannot be constructed, so the handler fails with an `EntityNotFoundException` while that entity has no events.

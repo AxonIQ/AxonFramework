@@ -240,6 +240,14 @@ include::example$migration/paths/aggregates/index/createifmissingoutside/LoadGif
 The first `LoadGiftCard` for a card issues it, every later one tops it up.
 More on missing entities in a handler is in xref:commands:entities/stateful-command-handler.adoc#missing_injected_entity[Stateful command handlers].
 +
+Alternatively, annotate the handler outside the entity with `@CreateIfMissing` and inject the entity as a non-null parameter.
+When the entity has no events, its no-argument or identifier-based `@EntityCreator` constructs it for this handler:
++
+[source,java]
+----
+include::example$migration/paths/aggregates/index/createifmissingoutside/LoadGiftCardMarkedHandler.java[tag=create-if-missing-outside-marked,indent=0]
+----
++
 To keep the handler inside the aggregate, replace the annotation with `@CreateIfMissing` on the same instance command handler.
 The migration recipe does this for you.
 When the entity has no events, its no-argument or identifier-based `@EntityCreator` constructs it for this handler, and the handler runs on that instance:
@@ -263,9 +271,10 @@ In Kotlin, declare the `static` handler in the `companion object` and annotate i
 [NOTE]
 ====
 Like `@CreationPolicy` in Axon Framework 4, `@CreateIfMissing` is set per command handler.
-Other instance command handlers still fail for an entity without events, and `@InjectEntity` parameters still receive `null` or an empty `Optional`.
+Other command handlers still fail for an entity without events, and `@InjectEntity` parameters of other handlers still receive `null` or an empty `Optional`.
 For query handlers, see xref:queries:query-handlers.adoc#reading-an-entity[Reading an entity in a query handler].
-Axon rejects `@CreateIfMissing` at startup on anything other than an instance command handler, for example on a query handler or a `static` handler.
+Axon rejects `@CreateIfMissing` at startup on anything other than an instance command handler, for example on a query handler or a `static` handler, and next to a `@Nullable` or `Optional` `@InjectEntity` parameter.
+More cases are listed in xref:commands:entities/entity-creator.adoc#_create_if_missing[Create if missing].
 ====
 
 * *`CreationPolicy.NEVER`*
