@@ -105,3 +105,23 @@ include::example$commands/entities/entitycreator/firstevent/CourseEntity.java[ta
 
 <1> Axon invokes this constructor with the first event when sourcing the entity.
 Combine with an `@InjectEntityId`-annotated parameter when both the event and the identifier are needed at construction time.
+
+== Create if missing
+
+A no-argument or identifier-based creator does not construct an entity that has no events yet.
+An instance command handler of such an entity fails with an `EntityMissingForInstanceCommandHandlerException`.
+To create the entity when a command finds it missing, handle the command outside the entity and inject the entity as a `@Nullable` parameter, as described in xref:commands:entities/stateful-command-handler.adoc#missing_injected_entity[Stateful command handlers].
+
+For aggregates migrated from Axon Framework 4, annotate the instance command handler with `@CreateIfMissing` instead, as `@CreationPolicy(CREATE_IF_MISSING)` did:
+
+[source,java]
+----
+include::example$commands/entities/entitycreator/createifmissing/CourseEntity.java[tag=create-if-missing,indent=0]
+----
+
+<1> When the course has no events, Axon constructs it with the no-arg creator and invokes this handler on it.
+<2> The handler runs for new and existing courses alike, so it checks the state itself.
+
+Only the annotated handler gets a constructed entity.
+Other instance command handlers still see a missing entity, and so do `@InjectEntity` parameters of command, event, and query handlers outside the entity.
+Axon rejects the annotation at startup where it cannot take effect, such as on a `static` handler, on a query or event handler, or on an entity whose only creator takes the first event.

@@ -13,7 +13,9 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package migration.paths.aggregates.index.forcedentitycreator;
+package commands.entities.entitycreator.createifmissing;
 
-public record GiftCardIssued(String cardId, int amount) {
+import org.axonframework.modelling.annotation.TargetEntityId;
+
+record ImportCourse(@TargetEntityId String courseId, int capacity) {
 }

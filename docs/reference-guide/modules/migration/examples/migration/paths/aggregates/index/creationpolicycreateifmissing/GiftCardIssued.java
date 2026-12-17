@@ -15,5 +15,7 @@
  */
 package migration.paths.aggregates.index.creationpolicycreateifmissing;
 
-public record GiftCardIssued(String cardId, int amount) {
+import org.axonframework.eventsourcing.annotation.EventTag;
+
+public record GiftCardIssued(@EventTag(key = "GiftCard") String cardId, int amount) {
 }

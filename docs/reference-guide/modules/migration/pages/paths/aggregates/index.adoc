@@ -227,28 +227,42 @@ include::example$migration/paths/aggregates/index/creationpolicyalways/GiftCard.
 
 * *`CreationPolicy.CREATE_IF_MISSING`*
 +
-If you need "only create if missing" logic, you can implement it within the static handler by checking for the existence of an optional state parameter. The renewed support is documented in more detail xref:commands:entities/stateful-command-handler.adoc#missing_injected_entity[here]. For convenience-sake, here's an immediate sample showing the injection of a nullable `GiftCard`:
+Move the handler out of the entity and inject the entity as a `@Nullable` parameter.
+When the entity has no events, the parameter is `null`, so start from the entity's initial state and decide on that:
++
+[source,java]
+----
+include::example$migration/paths/aggregates/index/createifmissingoutside/LoadGiftCardHandler.java[tag=create-if-missing-outside,indent=0]
+----
++
+The first `LoadGiftCard` for a card issues it, every later one tops it up.
+More on missing entities in a handler is in xref:commands:entities/stateful-command-handler.adoc#missing_injected_entity[Stateful command handlers].
++
+To keep the handler inside the aggregate, replace the annotation with `@CreateIfMissing` on the same instance command handler.
+The migration recipe does this for you.
+When the entity has no events, its no-argument or identifier-based `@EntityCreator` constructs it for this handler, and the handler runs on that instance:
 +
 [source,java]
 ----
 include::example$migration/paths/aggregates/index/creationpolicycreateifmissing/GiftCard.java[tag=creation-policy-create-if-missing,indent=0]
 ----
 +
-Alternatively, if you want to keep the create-if-missing logic on an **instance** command handler, closer to how `@CreationPolicy(CREATE_IF_MISSING)` worked in Axon Framework 4, annotate a no-argument or identifier-based `@EntityCreator` with `@ForcedEntityCreator`. Axon then always constructs the entity, even when it does not yet exist, so the instance handler receives a non-null entity and can decide for itself whether to append the event that establishes its existence.
+If you already moved the creating logic to a `static` command handler, keep an instance handler for the same command next to it.
+Axon calls the `static` handler when the entity does not exist and the instance handler when it does.
+A one-line `static` handler that delegates to the instance handler keeps a single implementation:
 +
 [source,java]
 ----
-include::example$migration/paths/aggregates/index/forcedentitycreator/GiftCard.java[tag=forced-entity-creator-create-if-missing,indent=0]
+include::example$migration/paths/aggregates/index/createifmissingstaticpair/GiftCard.java[tag=static-instance-pair,indent=0]
 ----
++
+In Kotlin, declare the `static` handler in the `companion object` and annotate it with `@JvmStatic`, otherwise Axon does not find it.
 +
 [NOTE]
 ====
-In Axon Framework 4, `@CreationPolicy` was set per command handler and defaulted to `NEVER`, so only handlers marked `CREATE_IF_MISSING` ran without an existing aggregate.
-`@ForcedEntityCreator` sits on the entity and affects every handler that receives it.
-When the entity has no events yet, instance command handlers run on the default entity instead of failing with an `EntityNotFoundException`, and `@InjectEntity` parameters receive the default entity, so they are never `null` or an empty `Optional`.
-Only static creational command handlers still see the entity as absent.
-Check the entity's state in every handler that receives a forced entity, for example with `if (!issued) throw ...`.
-Forced creation also requires the forced creator to be selected: a plain identifier-based `@EntityCreator` takes precedence over a forced no-argument one.
+Like `@CreationPolicy` in Axon Framework 4, `@CreateIfMissing` is set per command handler.
+Other instance command handlers still fail for an entity without events, and `@InjectEntity` parameters still receive `null` or an empty `Optional`.
+Axon rejects `@CreateIfMissing` at startup on anything other than an instance command handler, for example on a query handler or a `static` handler.
 ====
 
 * *`CreationPolicy.NEVER`*
