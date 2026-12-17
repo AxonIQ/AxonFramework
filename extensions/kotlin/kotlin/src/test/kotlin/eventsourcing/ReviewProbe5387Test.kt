@@ -36,6 +36,11 @@ class ReviewProbe5387Test {
 
     data class Enrolled(@field:EventTag(key = "course") val courseId: PlainId)
 
+    class DashedNames(private val id: PlainId) {
+        @get:EventTag val `course-id`: PlainId get() = id
+        @EventTag fun `main-course`(): PlainId = id
+    }
+
     data class DataId(val uuid: UUID)
     data class EnrolledByDataClass(@field:EventTag(key = "course") val courseId: DataId)
 
@@ -71,6 +76,7 @@ class ReviewProbe5387Test {
         }
         println("PROBE| enum entry tagged | alone | ${show(core, TaggedEntry.ENTRY)} | ${show(kotlin, TaggedEntry.ENTRY)}")
         println("PROBE| value class without toString | Enrolled | ${show(core, Enrolled(id))} | ${show(kotlin, Enrolled(id))}")
+        println("PROBE| backticked names with a dash | DashedNames | ${show(core, DashedNames(id))} | ${show(kotlin, DashedNames(id))}")
         val dataId = DataId(id.uuid)
         println("PROBE| data class id (not a value class) | EnrolledByDataClass | ${show(core, EnrolledByDataClass(dataId))} | ${show(kotlin, EnrolledByDataClass(dataId))}")
         println("PROBE| id.toString() = $id ; id.uuid.toString() = ${id.uuid}")
