@@ -1,5 +1,10 @@
 # Axon Framework 5 Reference Guide Migration Instructions
 
+This file provides guidance to every coding agent harness (Claude Code, Codex, Gemini, Cursor, ...) working in
+`docs/`. Claude Code reads it through the `@AGENTS.md` import in `docs/CLAUDE.md`; other harnesses read it
+directly. Keep it tool-neutral. Codex reads it after the root `AGENTS.md` and stops at 32,768 bytes for all
+`AGENTS.md` files together. For general project guidance, see the root-level [`AGENTS.md`](../AGENTS.md).
+
 ## Project Overview
 
 This is a gradual migration project to update the Axon Framework reference guide from Axon 4 to Axon 5. The reference guide is located in `docs/reference-guide/` and uses Antora for documentation.

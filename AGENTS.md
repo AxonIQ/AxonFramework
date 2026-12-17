@@ -1,6 +1,19 @@
-# CLAUDE.md
+# AGENTS.md
 
-This file provides guidance to AI Agents (Claude Code, Codex, Gemini, Cursor etc.) when working with code in this repository.
+This file provides guidance to every coding agent harness (Claude Code, Codex, Gemini, Cursor, ...) working in this repository.
+Claude Code reads it through the `@AGENTS.md` import in `CLAUDE.md`; other harnesses read it directly.
+Keep it tool-neutral, and keep it under 32,768 bytes: that is Codex's default `project_doc_max_bytes`, and Codex counts
+this file and every nested `AGENTS.md` on the way to the working folder against it.
+
+`.claude/rules/` holds task-specific rules (each `.md` file there, including subfolders). Claude Code loads them on its
+own; agents in other harnesses should read the ones relevant to the current task.
+
+When working in these folders, read their own `AGENTS.md` as well:
+
+| Directory | File | Scope |
+|---|---|---|
+| `docs/` | [`docs/AGENTS.md`](docs/AGENTS.md) | Reference guide migration (Axon 4 to 5) -- terminology, style rules, verification workflow |
+| `docs/getting-started/` | [`docs/getting-started/AGENTS.md`](docs/getting-started/AGENTS.md) | Getting Started tutorial -- content structure, writing guidelines, AsciiDoc conventions |
 
 ## Project Overview
 
@@ -16,7 +29,7 @@ Axon Framework is a framework for building evolutionary, event-driven microservi
 
 1.  **Spec-first**: Enter plan mode for non-trivial tasks (3+ steps or architectural decisions).
 2.  **Subagent strategy**: Use subagents liberally to keep main context clean. Offload research and parallel analysis. One task per subagent.
-3.  **Self-improvement**: After corrections, update the relevant CLAUDE.md or a file under `.claude/rules/`, or introduce a new one. Write rules that prevent the same mistake.
+3.  **Self-improvement**: After corrections, update the relevant AGENTS.md or a file under `.claude/rules/`, or introduce a new one. Write rules that prevent the same mistake.
 4.  **Verification**: Run tests, check build, suggest user verification. Ask: "Would a staff engineer approve this?"
 5.  **Elegance**: For non-trivial changes, pause and ask "is there a more elegant way?" Skip for simple fixes.
 6.  **Autonomous bug fixing**: When given a bug report, just fix it. Point at logs/errors, then resolve. Zero hand-holding.
@@ -146,7 +159,7 @@ Build examples: `./mvnw -Pexamples clean verify`
 
 Reference guide and how-to guides at `docs/reference-guide/`, written in AsciiDoc and built with Antora. Additional standalone guides cover topics like dead letter queues, deadlines, identifier generation, meta-annotations, and message handler customization.
 
-After implementing a feature, the relevant documentation in `docs/` should be updated to reflect the changes. See `docs/CLAUDE.md` for detailed documentation migration guidelines (Axon 4 to 5 terminology, style rules, verification workflow).
+After implementing a feature, the relevant documentation in `docs/` should be updated to reflect the changes. See `docs/AGENTS.md` for detailed documentation migration guidelines (Axon 4 to 5 terminology, style rules, verification workflow).
 
 ## Architecture
 
