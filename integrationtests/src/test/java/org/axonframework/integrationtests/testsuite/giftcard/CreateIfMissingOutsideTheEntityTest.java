@@ -165,6 +165,14 @@ class CreateIfMissingOutsideTheEntityTest {
                     .succeedsWithin(TIMEOUT)
                     .isEqualTo("managed entity=Card(balance=0)");
         }
+
+        @Test
+        void stateChangeThroughTheManagedEntityPromotesTheCreatedEntity() {
+            assertThat(send(new ChangeManaged("card-1")))
+                    .succeedsWithin(TIMEOUT)
+                    // other loads in the same unit of work see the entity once a change is applied to it
+                    .isEqualTo("identifier=card-1, changed=Card(balance=5), loaded again=Card(balance=5)");
+        }
     }
 
     @Nested
@@ -328,6 +336,10 @@ class CreateIfMissingOutsideTheEntityTest {
 
     }
 
+    record ChangeManaged(@TargetEntityId String cardId) {
+
+    }
+
     record InspectOtherLoads(@TargetEntityId String cardId, String otherId) {
 
     }
@@ -470,6 +482,21 @@ class CreateIfMissingOutsideTheEntityTest {
         @CreateIfMissing
         String handle(InspectManaged command, @InjectEntity ManagedEntity<String, Card> managed) {
             return "managed entity=" + managed.entity();
+        }
+
+        @CommandHandler
+        @CreateIfMissing
+        String handle(ChangeManaged command,
+                      @InjectEntity ManagedEntity<String, Card> managed,
+                      ProcessingContext context) {
+            String identifier = managed.identifier();
+            Card changed = managed.applyStateChange(card -> {
+                card.balance = 5;
+                return card;
+            });
+            StateManager states = context.component(StateManager.class);
+            return "identifier=" + identifier + ", changed=" + changed
+                    + ", loaded again=" + join(states.loadEntity(Card.class, command.cardId(), context));
         }
 
         @CommandHandler
