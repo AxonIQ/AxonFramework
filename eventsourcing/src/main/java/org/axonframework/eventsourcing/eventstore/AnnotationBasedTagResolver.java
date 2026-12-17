@@ -22,6 +22,7 @@ import org.axonframework.eventsourcing.annotation.EventTag;
 import org.axonframework.eventsourcing.annotation.EventTags;
 import org.axonframework.messaging.eventhandling.EventMessage;
 import org.axonframework.messaging.eventstreaming.Tag;
+import org.jspecify.annotations.Nullable;
 
 import java.lang.reflect.AnnotatedElement;
 import java.lang.reflect.Field;
@@ -116,10 +117,10 @@ public class AnnotationBasedTagResolver implements TagResolver {
     private List<TaggedMember> taggedMembersOf(Class<?> payloadType) {
         var taggedMembers = new ArrayList<TaggedMember>();
         for (Field field : ReflectionUtils.fieldsOf(payloadType)) {
-            taggedMemberOf(field, field.getName()).ifPresent(taggedMembers::add);
+            taggedMemberOf(field).ifPresent(taggedMembers::add);
         }
         for (Method method : ReflectionUtils.methodsOf(payloadType)) {
-            var taggedMethod = taggedMemberOf(method, getMemberIdentifierName(method));
+            var taggedMethod = taggedMemberOf(method);
             if (taggedMethod.isPresent()) {
                 assertValidTagMethod(method);
                 taggedMembers.add(taggedMethod.get());
@@ -128,20 +129,19 @@ public class AnnotationBasedTagResolver implements TagResolver {
         return List.copyOf(taggedMembers);
     }
 
-    private static <M extends AnnotatedElement & Member> Optional<TaggedMember> taggedMemberOf(M member,
-                                                                                               String memberName) {
+    private <M extends AnnotatedElement & Member> Optional<TaggedMember> taggedMemberOf(M member) {
         var keys = AnnotationUtils.findAllAnnotationAttributes(member, EVENT_TAG_ANNOTATION)
                                   .stream()
                                   .map(attributes -> (String) attributes.get(KEY_ATTRIBUTE))
                                   .distinct()
                                   .toList();
-        return keys.isEmpty() ? Optional.empty() : Optional.of(new TaggedMember(member, memberName, keys));
+        return keys.isEmpty() ? Optional.empty() : Optional.of(new TaggedMember(member, defaultKeyOf(member), keys));
     }
 
     private Set<Tag> tagsFrom(TaggedMember taggedMember, Object payload) {
         var member = taggedMember.member();
         try {
-            Object value = getMemberValue(member, payload);
+            Object value = readValue(member, payload);
             if (value == null) {
                 return Set.of();
             }
@@ -158,6 +158,30 @@ public class AnnotationBasedTagResolver implements TagResolver {
                     e
             );
         }
+    }
+
+    /**
+     * Reads the value of the given tagged {@code member} from the given {@code payload}. Called for every resolved
+     * event; a failure is reported as a {@link TagResolutionException} that names the member.
+     *
+     * @param member  the tagged field or method
+     * @param payload the event payload to read the member of
+     * @return the value of the member, {@code null} when it gives no tag
+     */
+    @Nullable
+    protected Object readValue(Member member, Object payload) {
+        return getMemberValue(member, payload);
+    }
+
+    /**
+     * Returns the tag key used for the given tagged {@code member} when its {@link EventTag} defines no key. Called
+     * once per member when the payload type is inspected.
+     *
+     * @param member the tagged field or method
+     * @return the field name, or the method name without a leading {@code get} for a getter by convention
+     */
+    protected String defaultKeyOf(Member member) {
+        return getMemberIdentifierName(member);
     }
 
     private Set<Tag> createTagsForValue(Object value, String memberName, String annotationKey) {
