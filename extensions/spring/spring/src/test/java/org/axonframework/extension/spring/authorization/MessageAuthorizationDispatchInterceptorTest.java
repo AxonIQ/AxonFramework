@@ -24,6 +24,7 @@ import org.junit.jupiter.api.*;
 import org.springframework.security.authentication.TestingAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 
+import java.security.Principal;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -35,7 +36,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class MessageAuthorizationDispatchInterceptorTest {
 
-    private final MessageAuthorizationDispatchInterceptor<CommandMessage> testSubject =
+    private MessageAuthorizationDispatchInterceptor<CommandMessage> testSubject =
             new MessageAuthorizationDispatchInterceptor<>();
 
     @AfterEach
@@ -78,6 +79,37 @@ class MessageAuthorizationDispatchInterceptorTest {
     }
 
     @Test
+    void omitsUsernameWhenDisabled() {
+        // given
+        testSubject = new MessageAuthorizationDispatchInterceptor<>(false);
+        SecurityContextHolder.getContext().setAuthentication(
+                new TestingAuthenticationToken("alice", "credentials", "ROLE_USER", "ROLE_ADMIN")
+        );
+
+        // when
+        CommandMessage result = intercept();
+
+        // then
+        assertThat(result.metadata()).doesNotContainKey("username");
+        assertThat(result.metadata().get("authorities")).isEqualTo("ROLE_USER,ROLE_ADMIN");
+    }
+
+    @Test
+    void storesUsernameWhenEnabledExplicitly() {
+        // given
+        testSubject = new MessageAuthorizationDispatchInterceptor<>(true);
+        SecurityContextHolder.getContext().setAuthentication(
+                new TestingAuthenticationToken("alice", "credentials", "ROLE_USER")
+        );
+
+        // when
+        CommandMessage result = intercept();
+
+        // then
+        assertThat(result.metadata().get("username")).isEqualTo("alice");
+    }
+
+    @Test
     void leavesMessageUntouchedWithoutAuthentication() {
         // when
         CommandMessage result = intercept();
@@ -97,10 +129,10 @@ class MessageAuthorizationDispatchInterceptorTest {
         return proceeded.get();
     }
 
-    private record RichPrincipal(String username, String tokenValue) {
+    private record RichPrincipal(String username, String tokenValue) implements Principal {
 
         @Override
-        public String toString() {
+        public String getName() {
             return username;
         }
     }

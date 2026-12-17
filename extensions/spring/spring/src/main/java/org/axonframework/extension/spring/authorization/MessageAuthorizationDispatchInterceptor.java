@@ -42,6 +42,14 @@ import static org.axonframework.extension.spring.authorization.MessageAuthorizat
  * The {@code username} is the {@link Authentication#getName() name} of the authentication. The {@code authorities} are
  * the comma-separated {@link GrantedAuthority#getAuthority() authorities} of the authentication.
  * <p>
+ * Storing the {@code username} can be disabled through {@link #MessageAuthorizationDispatchInterceptor(boolean)}, in
+ * which case only the {@code authorities} are added.
+ * <p>
+ * Spring Security resolves the name from a {@link org.springframework.security.core.userdetails.UserDetails},
+ * {@link org.springframework.security.core.AuthenticatedPrincipal} or {@link java.security.Principal} principal. For
+ * any other principal it falls back to the {@code toString()} of the principal, which may contain a token. Custom
+ * principals should therefore implement one of those interfaces.
+ * <p>
  * Note that the {@code authorities} metadata is trusted as-is by {@link SecuredMessageHandlerDefinition} and
  * {@link MessageAuthorizationHandlerInterceptor}. Only dispatch messages over a bus that is itself trusted.
  *
@@ -58,13 +66,43 @@ public class MessageAuthorizationDispatchInterceptor<T extends Message> implemen
      */
     public static final String METADATA_USERNAME_KEY = "username";
 
+    private final boolean includeUsername;
+
     /**
-     * Construct a {@code MessageAuthorizationDispatchInterceptor}.
+     * Construct a {@code MessageAuthorizationDispatchInterceptor} that adds the {@code username} and
+     * {@code authorities} of the current {@link Authentication} to the message {@link Metadata}.
      *
      * @since 5.5.0
      */
     public MessageAuthorizationDispatchInterceptor() {
-        // Nothing to initialize.
+        this(true);
+    }
+
+    /**
+     * Construct a {@code MessageAuthorizationDispatchInterceptor}, choosing whether the {@code username} is added to
+     * the message {@link Metadata}. The {@code authorities} are always added.
+     * <p>
+     * When {@code includeUsername} is {@code true}, the {@link Authentication#getName() name} of the authentication is
+     * stored. For a principal other than a {@link org.springframework.security.core.userdetails.UserDetails},
+     * {@link org.springframework.security.core.AuthenticatedPrincipal} or {@link java.security.Principal}, that name is
+     * the {@code toString()} of the principal, which may contain more data than intended.
+     *
+     * @param includeUsername {@code true} to add the {@code username} to the metadata, {@code false} to leave it out
+     * @since 5.5.0
+     */
+    public MessageAuthorizationDispatchInterceptor(boolean includeUsername) {
+        this.includeUsername = includeUsername;
+        if (includeUsername) {
+            logger.info(
+                    "This interceptor attaches the Authentication's name as the [{}] metadata value for dispatched messages. "
+                            + "Spring Security resolves this name from a UserDetails, AuthenticatedPrincipal or "
+                            + "java.security.Principal. For any other principal type the name may default to the toString(), "
+                            + "which may store more data than intended. Implement java.security.Principal on "
+                            + "custom principals, or disable the username through "
+                            + "MessageAuthorizationDispatchInterceptor(false), if this is undesired.",
+                    METADATA_USERNAME_KEY
+            );
+        }
     }
 
     /**
@@ -90,9 +128,11 @@ public class MessageAuthorizationDispatchInterceptor<T extends Message> implemen
             return interceptorChain.proceed(message, context);
         }
 
-        logger.debug("Adding message metadata for username & authorities.");
+        logger.debug("Adding message metadata for authorities{}.", includeUsername ? " & username" : "");
         Map<String, String> authenticationDetails = new java.util.HashMap<>();
-        authenticationDetails.put(METADATA_USERNAME_KEY, authentication.getName());
+        if (includeUsername) {
+            authenticationDetails.put(METADATA_USERNAME_KEY, authentication.getName());
+        }
         String authorities = authentication.getAuthorities()
                                            .stream()
                                            .map(GrantedAuthority::getAuthority)
