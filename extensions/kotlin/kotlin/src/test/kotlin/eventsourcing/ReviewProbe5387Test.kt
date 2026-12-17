@@ -36,6 +36,9 @@ class ReviewProbe5387Test {
 
     data class Enrolled(@field:EventTag(key = "course") val courseId: PlainId)
 
+    data class DataId(val uuid: UUID)
+    data class EnrolledByDataClass(@field:EventTag(key = "course") val courseId: DataId)
+
     private val core = AnnotationBasedTagResolver()
     private val kotlin = AnnotationBasedKotlinTagResolver()
 
@@ -68,6 +71,8 @@ class ReviewProbe5387Test {
         }
         println("PROBE| enum entry tagged | alone | ${show(core, TaggedEntry.ENTRY)} | ${show(kotlin, TaggedEntry.ENTRY)}")
         println("PROBE| value class without toString | Enrolled | ${show(core, Enrolled(id))} | ${show(kotlin, Enrolled(id))}")
+        val dataId = DataId(id.uuid)
+        println("PROBE| data class id (not a value class) | EnrolledByDataClass | ${show(core, EnrolledByDataClass(dataId))} | ${show(kotlin, EnrolledByDataClass(dataId))}")
         println("PROBE| id.toString() = $id ; id.uuid.toString() = ${id.uuid}")
     }
 }
