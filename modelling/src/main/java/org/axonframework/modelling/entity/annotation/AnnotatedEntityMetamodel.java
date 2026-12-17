@@ -46,6 +46,7 @@ import org.axonframework.messaging.eventhandling.EventMessage;
 import org.axonframework.messaging.eventhandling.annotation.EventHandlingMember;
 import org.axonframework.messaging.eventhandling.conversion.EventConverter;
 import org.axonframework.modelling.annotation.AnnotationBasedEntityEvolvingComponent;
+import org.axonframework.modelling.annotation.CreateIfMissing;
 import org.axonframework.modelling.entity.ConcreteEntityMetamodel;
 import org.axonframework.modelling.entity.EntityCommandHandlerInterceptorChain;
 import org.axonframework.modelling.entity.EntityMetamodel;
@@ -75,6 +76,7 @@ import java.util.stream.Stream;
 import static java.util.Objects.requireNonNull;
 import static org.axonframework.common.ReflectionUtils.collectMethodsAndFields;
 import static org.axonframework.common.ReflectionUtils.collectSealedHierarchyIfSealed;
+import static org.axonframework.common.annotation.AnnotationUtils.isAnnotationPresent;
 import static org.axonframework.common.annotation.AnnotationUtils.isAnnotatedWith;
 import static org.axonframework.messaging.core.annotation.AnnotatedHandlerInspector.inspectType;
 
@@ -124,6 +126,7 @@ public class AnnotatedEntityMetamodel<E> implements EntityMetamodel<E>, Describa
     private final List<QualifiedName> commandsToSkip;
     private final @Nullable Class<?> polymorphicSuperType;
     private final Set<Class<?>> evolvableTypes;
+    private final Set<QualifiedName> createIfMissingCommands = new HashSet<>();
 
     /**
      * Instantiate an annotated {@link EntityMetamodel} of a concrete entity type.
@@ -288,6 +291,45 @@ public class AnnotatedEntityMetamodel<E> implements EntityMetamodel<E>, Describa
         } else {
             this.delegateMetamodel = initializeConcreteModel(entityType);
         }
+        concreteMetamodels.forEach(concrete -> createIfMissingCommands.addAll(concrete.createIfMissingCommands));
+        validateCreateIfMissingCommands();
+    }
+
+    /**
+     * Rejects a {@link CreateIfMissing} marker that can never take effect: on a child entity, which is only reached
+     * through an existing parent, or on a handler whose command also has a creational command handler, which handles the
+     * command whenever the entity does not exist. Also rejects a marker that one concrete type of a polymorphic entity
+     * sets and another one omits for the same command, as the entity is created before its concrete type is known.
+     */
+    private void validateCreateIfMissingCommands() {
+        for (AnnotatedEntityMetamodel<?> child : childMetamodels) {
+            if (!child.createIfMissingCommands.isEmpty()) {
+                throw new AxonConfigurationException(
+                        ("@CreateIfMissing on the command handlers for %s of child entity [%s] has no effect, as a"
+                                + " child entity is only reached through an existing parent [%s].")
+                                .formatted(child.createIfMissingCommands, child.entityType.getName(),
+                                           entityType.getName()));
+            }
+        }
+        for (AnnotatedEntityMetamodel<?> concrete : concreteMetamodels) {
+            Set<QualifiedName> unmarked = new HashSet<>(createIfMissingCommands);
+            unmarked.retainAll(concrete.supportedInstanceCommands());
+            unmarked.removeAll(concrete.createIfMissingCommands);
+            if (!unmarked.isEmpty()) {
+                throw new AxonConfigurationException(
+                        ("@CreateIfMissing on the instance command handlers for %s of entity [%s] must be on every"
+                                + " concrete type handling them, but [%s] handles them without it.")
+                                .formatted(unmarked, entityType.getName(), concrete.entityType.getName()));
+            }
+        }
+        Set<QualifiedName> alsoCreational = new HashSet<>(createIfMissingCommands);
+        alsoCreational.retainAll(delegateMetamodel.supportedCreationalCommands());
+        if (!alsoCreational.isEmpty()) {
+            throw new AxonConfigurationException(
+                    ("@CreateIfMissing on the instance command handlers for %s of entity [%s] has no effect, as the"
+                            + " creational command handler for the same command handles it when the entity does not"
+                            + " exist.").formatted(alsoCreational, entityType.getName()));
+        }
     }
 
     private EntityMetamodel<E> initializeConcreteModel(Class<E> entityType) {
@@ -410,6 +452,9 @@ public class AnnotatedEntityMetamodel<E> implements EntityMetamodel<E>, Describa
                     .first()));
         } else {
             logger.debug("Registered instance command handler for [{}] on [{}]", qualifiedName, entityType);
+            if (handler.unwrap(Method.class).filter(m -> isAnnotationPresent(m, CreateIfMissing.class)).isPresent()) {
+                createIfMissingCommands.add(qualifiedName);
+            }
             builder.instanceCommandHandler(qualifiedName, ((command, entity, context) -> handler
                     .handle(command, context, entity)
                     .<CommandResultMessage>mapMessage(GenericCommandResultMessage::new)
@@ -667,6 +712,11 @@ public class AnnotatedEntityMetamodel<E> implements EntityMetamodel<E>, Describa
     @Override
     public Set<QualifiedName> supportedInstanceCommands() {
         return Collections.unmodifiableSet(delegateMetamodel.supportedInstanceCommands());
+    }
+
+    @Override
+    public Set<QualifiedName> createIfMissingCommands() {
+        return Collections.unmodifiableSet(createIfMissingCommands);
     }
 
     @Override

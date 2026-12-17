@@ -26,6 +26,7 @@ import org.axonframework.messaging.core.QualifiedName;
 import org.axonframework.messaging.core.unitofwork.ProcessingContext;
 import org.axonframework.modelling.EntityEvolver;
 
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -52,6 +53,18 @@ public interface EntityMetamodel<E> extends EntityEvolver<E>, DescribableCompone
      */
     @Internal
     Context.ResourceKey<Boolean> CREATE_WITHOUT_LOAD = Context.ResourceKey.withLabel("createWithoutLoad");
+
+    /**
+     * A {@link org.axonframework.messaging.core.Context.ResourceKey} for the entity type and identifier of the entity
+     * that is loaded for a command listed in {@link #createIfMissingCommands()}.
+     * <p>
+     * An entity factory reads this to construct the entity when it has no events, for that entity only.
+     *
+     * @since 5.5.0
+     */
+    @Internal
+    Context.ResourceKey<Map.Entry<Class<?>, Object>> CREATE_IF_MISSING =
+            Context.ResourceKey.withLabel("createIfMissing");
 
     /**
      * Starts a new {@link EntityMetamodelBuilder} for the given entity type. The builder can be used to add command
@@ -141,6 +154,18 @@ public interface EntityMetamodel<E> extends EntityEvolver<E>, DescribableCompone
      * @return A set of {@link QualifiedName} instances representing the supported command names.
      */
     Set<QualifiedName> supportedInstanceCommands();
+
+    /**
+     * Returns the subset of {@link #supportedInstanceCommands()} whose handler is marked
+     * {@link org.axonframework.modelling.annotation.CreateIfMissing}. For these commands, the entity is constructed when
+     * it does not exist yet, instead of being reported as missing.
+     *
+     * @return the names of the instance commands that create the entity when it is missing, empty by default
+     * @since 5.5.0
+     */
+    default Set<QualifiedName> createIfMissingCommands() {
+        return Set.of();
+    }
 
     /**
      * Returns the set of all {@link QualifiedName QualifiedNames} that this metamodel supports for command handlers,

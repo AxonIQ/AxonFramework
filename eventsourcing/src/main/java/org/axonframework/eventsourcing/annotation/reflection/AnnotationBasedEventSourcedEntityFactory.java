@@ -33,6 +33,8 @@ import org.axonframework.messaging.core.unitofwork.ProcessingContext;
 import org.axonframework.messaging.eventhandling.EventMessage;
 import org.axonframework.messaging.eventhandling.annotation.EventHandler;
 import org.axonframework.messaging.eventhandling.conversion.EventConverter;
+import org.axonframework.modelling.annotation.CreateIfMissing;
+import org.axonframework.modelling.entity.EntityMetamodel;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -48,6 +50,7 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
@@ -61,7 +64,9 @@ import java.util.stream.StreamSupport;
  * <p>
  * This class implements the requirements as per the {@link EntityCreator} annotation. It also honors
  * {@link ForcedEntityCreator}-annotated constructors and static methods, invoking them regardless of whether a first
- * event is present, as described on {@link ForcedEntityCreator}.
+ * event is present, as described on {@link ForcedEntityCreator}. A no-argument or identifier-based creator is also
+ * invoked without a first event when the entity is loaded for an instance command handler annotated with
+ * {@link CreateIfMissing}. Such a handler on an entity without a creator of that kind is rejected at construction.
  * <p>
  * When no creator matches the first event, an {@link AxonConfigurationException} is thrown, and when a creator returns
  * {@code null} for the first event, an {@link EntityMissingAfterFirstEventException} is thrown. Both only apply when
@@ -163,6 +168,18 @@ public class AnnotationBasedEventSourcedEntityFactory<E, ID> implements EventSou
             throw new AxonConfigurationException(
                     "No @EntityCreator present on entity of type [%s], nor any static @EventSourcingHandler. Can not initialize AnnotationBasedEventSourcedEntityFactory.".formatted(
                             entityType.getName()));
+        }
+        if (creators.stream().noneMatch(ScannedEntityCreator::isWithoutPayload)) {
+            types.stream()
+                 .flatMap(type -> StreamSupport.stream(ReflectionUtils.methodsOf(type).spliterator(), false))
+                 .filter(method -> AnnotationUtils.isAnnotationPresent(method, CreateIfMissing.class))
+                 .findFirst()
+                 .ifPresent(method -> {
+                     throw new AxonConfigurationException(
+                             ("@CreateIfMissing on [%s] needs a no-argument or identifier-based @EntityCreator on entity"
+                                     + " [%s] to construct the entity when it has no events.")
+                                     .formatted(method, entityType.getName()));
+                 });
         }
     }
 
@@ -422,7 +439,8 @@ public class AnnotationBasedEventSourcedEntityFactory<E, ID> implements EventSou
         }
 
         private @Nullable E invoke(ID id, @Nullable EventMessage firstEventMessage, ProcessingContext context) {
-            if (noOp || (!forced && isNoArgOrIdBasedCreatorWithoutFirstEvent(firstEventMessage))) {
+            if (noOp || (!forced && !isCreateIfMissing(id, context)
+                    && isNoArgOrIdBasedCreatorWithoutFirstEvent(firstEventMessage))) {
                 return null;
             }
 
@@ -457,6 +475,10 @@ public class AnnotationBasedEventSourcedEntityFactory<E, ID> implements EventSou
             } catch (Exception e) {
                 return CompletableFuture.failedFuture(e);
             }
+        }
+
+        private boolean isCreateIfMissing(ID id, ProcessingContext context) {
+            return Map.entry(entityType, id).equals(context.getResource(EntityMetamodel.CREATE_IF_MISSING));
         }
 
         /**
