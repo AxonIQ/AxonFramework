@@ -9,7 +9,8 @@ Both declare Spring Security as an optional dependency, so add `spring-security-
 The components are only available, and the secured handler definition only registered, when it is on the classpath.
 
 Three components make this work.
-Only the first is registered automatically:
+The registration described below is done by the `axon-spring-boot-starter`.
+With `axon-spring` alone, none of the three is registered, so register them through the configuration API yourself.
 
 [cols="2,3",options="header"]
 |===
@@ -17,7 +18,7 @@ Only the first is registered automatically:
 
 |`SecuredMessageHandlerDefinition`
 |Enforces `@Secured` on message handlers.
-Registered automatically when Spring Security's `@Secured` annotation is on the classpath.
+Registered automatically by the Spring Boot starter when Spring Security's `@Secured` annotation is on the classpath.
 
 |`MessageAuthorizationDispatchInterceptor`
 |Adds the `username` and `authorities` of the current `Authentication` to the metadata of every dispatched message.
