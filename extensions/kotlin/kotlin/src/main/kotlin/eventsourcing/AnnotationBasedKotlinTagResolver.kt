@@ -54,7 +54,7 @@ class AnnotationBasedKotlinTagResolver : AnnotationBasedTagResolver() {
 
     override fun defaultKeyOf(member: Member): String {
         val key = super.defaultKeyOf(member)
-        return if (member is Method && valueClassOf(member) != null) key.substringBefore('-') else key
+        return if (member is Method && valueClassOf(member) != null) key.replace(MANGLING_SUFFIX, "") else key
     }
 
     /** The `box-impl` method when the member holds the underlying value of a value class, else `null`. */
@@ -78,5 +78,10 @@ class AnnotationBasedKotlinTagResolver : AnnotationBasedTagResolver() {
             else -> null
         }
         return (callable?.returnType?.classifier as? KClass<*>)?.takeIf { it.isValue }?.java
+    }
+
+    private companion object {
+        /** The `-<7-char hash>` Kotlin appends to a JVM name taking or returning a value class, plus `$module` if internal. */
+        val MANGLING_SUFFIX = Regex("-[A-Za-z0-9_-]{7}(\\$.*)?$")
     }
 }
