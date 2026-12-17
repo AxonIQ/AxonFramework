@@ -270,7 +270,7 @@ class Axon4ToAxon5ModellingTest implements RewriteTest {
         }
 
         @Test
-        void removesAlwaysCreationPolicy() {
+        void replacesAlwaysCreationPolicyWithTodoToMakeTheHandlerStatic() {
             // ALWAYS becomes a static creational command handler, a rewrite the recipe leaves to the user
             rewriteRun(
                     java(
@@ -289,6 +289,7 @@ class Axon4ToAxon5ModellingTest implements RewriteTest {
                             package com.example;
 
                             class GiftCard {
+                                // TODO(axon4to5): @CreationPolicy(ALWAYS) is gone. This handler now needs an existing entity, like NEVER. Make it a static @CommandHandler to create the entity, see the migration guide, 'Removal of @CreationPolicy'.
                                 void handle(Object cmd) {}
                             }
                             """

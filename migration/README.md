@@ -36,8 +36,8 @@ After the migration run, search for every such location with:
   command handler, removes `@CreationPolicy(ALWAYS)` and `@CreationPolicy(NEVER)`, and **adds `@EntityCreator` to
   no-arg constructors** (creating one if missing), which `@CreateIfMissing` uses to construct an entity without
   events. `NEVER` is the default for an instance command handler. A former `ALWAYS` handler now needs an existing
-  entity, like `NEVER`: make it a `static` `@CommandHandler` by hand, as the migration guide shows under "Removal of
-  `@CreationPolicy`". Also lifts `@RoutingKey` from record/data-class
+  entity, like `NEVER`, so the recipe adds a `TODO(axon4to5)` comment to it: make it a `static` `@CommandHandler` by
+  hand, as the migration guide shows under "Removal of `@CreationPolicy`". Also lifts `@RoutingKey` from record/data-class
   parameters onto class-level `@Command`, and adds `@EventTag` to record components matching entity id fields.
 - **Message API**: drops generic type arguments on message types, renames accessors (`getPayload()` → `payload()`,
   `getMetaData()` → `metadata()`, `getIdentifier()` → `identifier()`, …), rewrites two-arg `SequencingPolicy`

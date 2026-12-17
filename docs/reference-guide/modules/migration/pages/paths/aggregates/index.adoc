@@ -224,6 +224,8 @@ The recommended flow is to use a **static `@CommandHandler`** for creation. If t
 ----
 include::example$migration/paths/aggregates/index/creationpolicyalways/GiftCard.java[tag=creation-policy-always,indent=0]
 ----
++
+The migration recipe removes `@CreationPolicy(ALWAYS)` and adds a `TODO(axon4to5)` comment to the handler, since the instance handler now needs an existing entity.
 
 * *`CreationPolicy.CREATE_IF_MISSING`*
 +
