@@ -219,6 +219,7 @@ public class AnnotationBasedEventSourcedEntityFactory<E, ID> implements EventSou
         addEntityCreatorExecutable(method);
     }
 
+    @SuppressWarnings("removal")
     private void addEntityCreatorExecutable(Executable executable) {
         boolean forced = AnnotationUtils.isAnnotationPresent(executable, ForcedEntityCreator.class);
         String[] payloadQualifiedNamesAttribute = AnnotationUtils

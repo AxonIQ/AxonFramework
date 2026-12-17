@@ -98,7 +98,13 @@ import java.lang.annotation.Target;
  *
  * @author Steven van Beelen
  * @since 5.3.1
+ * @deprecated in favor of {@link org.axonframework.modelling.annotation.CreateIfMissing} on the instance command
+ * handlers that should create the entity. This annotation constructs the entity for every handler that loads it, so a
+ * {@code @Nullable} or {@link java.util.Optional} {@code @InjectEntity} parameter never sees a missing entity, while
+ * {@code CreateIfMissing} constructs it only for the marked handler, as {@code @CreationPolicy(CREATE_IF_MISSING)} did
+ * in Axon Framework 4.
  */
+@Deprecated(since = "5.5.0", forRemoval = true)
 @EntityCreator
 @Retention(RetentionPolicy.RUNTIME)
 @Target({ElementType.METHOD, ElementType.CONSTRUCTOR, ElementType.ANNOTATION_TYPE})
