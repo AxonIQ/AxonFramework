@@ -64,17 +64,56 @@ import java.util.Set;
  */
 public class SecuredMessageHandlerDefinition implements HandlerEnhancerDefinition {
 
+    private final boolean checkPayloadType;
+
+    /**
+     * Construct a {@code SecuredMessageHandlerDefinition} that only enforces {@link Secured} on the handler method and
+     * the class declaring it.
+     */
+    public SecuredMessageHandlerDefinition() {
+        this(false);
+    }
+
+    /**
+     * Construct a {@code SecuredMessageHandlerDefinition} that, when {@code checkPayloadType} is {@code true}, also
+     * enforces a {@link Secured} annotation on the payload type the handler declares.
+     * <p>
+     * The declared payload type is known when the handler is wrapped, also for a message whose payload is still
+     * serialized when it reaches the handler, for example a {@code byte[]} received from another node. The
+     * {@link MessageAuthorizationHandlerInterceptor} only sees the payload type of the message itself, so it cannot
+     * check such a message. The payload-level check comes on top of a method or class level one: the message must
+     * satisfy both.
+     *
+     * @param checkPayloadType whether to enforce {@link Secured} on the payload type the handler declares
+     */
+    public SecuredMessageHandlerDefinition(boolean checkPayloadType) {
+        this.checkPayloadType = checkPayloadType;
+    }
+
     @Override
     public <T> MessageHandlingMember<T> wrapHandler(MessageHandlingMember<T> original) {
-        return original.unwrap(Executable.class)
-                       .filter(executable -> !AnnotationUtils.isAnnotationPresent(
-                               executable, EventSourcingHandler.class
-                       ))
-                       .flatMap(executable -> findSecured(executable, original.declaringClass()))
+        Optional<Executable> handler = original.unwrap(Executable.class)
+                                               .filter(executable -> !AnnotationUtils.isAnnotationPresent(
+                                                       executable, EventSourcingHandler.class
+                                               ));
+        if (handler.isEmpty()) {
+            return original;
+        }
+        MessageHandlingMember<T> wrapped =
+                findSecured(handler.get(), original.declaringClass())
+                        .map(secured -> (MessageHandlingMember<T>) new SecuredMessageHandlingMember<>(
+                                original, secured.value()
+                        ))
+                        .orElse(original);
+        if (!checkPayloadType) {
+            return wrapped;
+        }
+        // Same lookup as MessageAuthorizationHandlerInterceptor, on the declared type instead of the message's own.
+        return Optional.ofNullable(original.payloadType().getAnnotation(Secured.class))
                        .map(secured -> (MessageHandlingMember<T>) new SecuredMessageHandlingMember<>(
-                               original, secured.value()
+                               wrapped, secured.value()
                        ))
-                       .orElse(original);
+                       .orElse(wrapped);
     }
 
     private static Optional<Secured> findSecured(Executable executable, Class<?> declaringClass) {

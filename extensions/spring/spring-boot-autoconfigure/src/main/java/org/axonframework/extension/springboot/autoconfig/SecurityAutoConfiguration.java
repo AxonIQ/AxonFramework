@@ -17,7 +17,9 @@
 package org.axonframework.extension.springboot.autoconfig;
 
 import org.axonframework.messaging.core.annotation.HandlerEnhancerDefinition;
+import org.axonframework.extension.spring.authorization.MessageAuthorizationHandlerInterceptor;
 import org.axonframework.extension.spring.authorization.SecuredMessageHandlerDefinition;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.context.annotation.Bean;
@@ -37,11 +39,18 @@ public class SecurityAutoConfiguration {
     /**
      * Bean creation method constructing a {@link SecuredMessageHandlerDefinition} allowing for secured message
      * handlers.
+     * <p>
+     * When the application declares a {@link MessageAuthorizationHandlerInterceptor} bean, the definition also
+     * enforces {@code @Secured} on the payload type each handler declares, so the payload-level check holds for
+     * messages whose payload is still serialized when they reach the handler.
      *
+     * @param payloadInterceptors the {@link MessageAuthorizationHandlerInterceptor} beans of the application, if any
      * @return The {@link HandlerEnhancerDefinition} allowing for secured message handlers.
      */
     @Bean
-    public HandlerEnhancerDefinition securedMessageHandlerDefinition() {
-        return new SecuredMessageHandlerDefinition();
+    public HandlerEnhancerDefinition securedMessageHandlerDefinition(
+            ObjectProvider<MessageAuthorizationHandlerInterceptor<?>> payloadInterceptors
+    ) {
+        return new SecuredMessageHandlerDefinition(payloadInterceptors.stream().findAny().isPresent());
     }
 }
