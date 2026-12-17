@@ -22,6 +22,7 @@ import org.axonframework.eventsourcing.annotation.EventTag;
 import org.axonframework.eventsourcing.annotation.EventTags;
 import org.axonframework.messaging.eventhandling.EventMessage;
 import org.axonframework.messaging.eventstreaming.Tag;
+import org.jspecify.annotations.Nullable;
 
 import java.lang.reflect.AnnotatedElement;
 import java.lang.reflect.Field;
@@ -126,7 +127,7 @@ public class AnnotationBasedTagResolver implements TagResolver {
             var keys = eventTagKeysOf(field);
             if (!keys.isEmpty()) {
                 var target = targetOf(field);
-                var tagKeys = withMemberName(field.getName(), keys);
+                var tagKeys = withMemberName(defaultKeyOf(field), keys);
                 tagKeysByTarget.computeIfAbsent(target, member -> new LinkedHashSet<>()).addAll(tagKeys);
                 readMemberByTarget.merge(target, target, AnnotationBasedTagResolver::preferredReadMember);
             }
@@ -136,7 +137,7 @@ public class AnnotationBasedTagResolver implements TagResolver {
             if (!keys.isEmpty()) {
                 assertValidTagMethod(method);
                 var target = ReflectionUtils.dispatchTarget(payloadType, method);
-                var tagKeys = withMemberName(getMemberIdentifierName(method), keys);
+                var tagKeys = withMemberName(defaultKeyOf(method), keys);
                 tagKeysByTarget.computeIfAbsent(target, member -> new LinkedHashSet<>()).addAll(tagKeys);
                 readMemberByTarget.merge(target, method, AnnotationBasedTagResolver::preferredReadMember);
             }
@@ -204,7 +205,7 @@ public class AnnotationBasedTagResolver implements TagResolver {
     private Set<Tag> tagsFrom(TaggedMember taggedMember, Object payload) {
         var member = taggedMember.member();
         try {
-            Object value = getMemberValue(member, payload);
+            Object value = readValue(member, payload);
             if (value == null) {
                 return Set.of();
             }
@@ -224,6 +225,30 @@ public class AnnotationBasedTagResolver implements TagResolver {
                     e
             );
         }
+    }
+
+    /**
+     * Reads the value of the given tagged {@code member} from the given {@code payload}. Called for every resolved
+     * event; a failure is reported as a {@link TagResolutionException} that names the member.
+     *
+     * @param member  the tagged field or method
+     * @param payload the event payload to read the member of
+     * @return the value of the member, {@code null} when it gives no tag
+     */
+    @Nullable
+    protected Object readValue(Member member, Object payload) {
+        return getMemberValue(member, payload);
+    }
+
+    /**
+     * Returns the tag key used for the given tagged {@code member} when its {@link EventTag} defines no key. Called
+     * once per member when the payload type is inspected.
+     *
+     * @param member the tagged field or method
+     * @return the field name, or the method name without a leading {@code get} for a getter by convention
+     */
+    protected String defaultKeyOf(Member member) {
+        return getMemberIdentifierName(member);
     }
 
     /**
