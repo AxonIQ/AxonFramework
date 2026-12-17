@@ -18,9 +18,11 @@ package org.axonframework.extension.kotlin.common
 
 import org.axonframework.common.property.Property
 import org.axonframework.common.property.PropertyAccessStrategy
+import kotlin.reflect.KClass
 import kotlin.reflect.KProperty1
 import kotlin.reflect.full.memberProperties
 import kotlin.reflect.full.primaryConstructor
+import kotlin.reflect.jvm.javaGetter
 
 /**
  * Property access strategy that uses kotlin's [KProperty1] reflection to access properties instead
@@ -45,8 +47,11 @@ class KotlinReflectPropertyAccessStrategy : PropertyAccessStrategy() {
 
             @Suppress("UNCHECKED_CAST")
             override fun <V : Any> getValue(target: T): V? {
+                val returnClass = kProperty.returnType.classifier as? KClass<*>
+                if (returnClass?.isValue == true && kProperty.returnType.isMarkedNullable && holdsNullOnJvm(target)) {
+                    return null
+                }
                 val value = kProperty.call(target)
-                val returnClass = kProperty.returnType.classifier as? kotlin.reflect.KClass<*>
 
                 if (value != null && returnClass?.isValue == true && !returnClass.isInstance(value)) {
                     val constructor = returnClass.primaryConstructor
@@ -56,6 +61,17 @@ class KotlinReflectPropertyAccessStrategy : PropertyAccessStrategy() {
                 }
 
                 return value as V?
+            }
+
+            /**
+             * Tells whether the JVM getter of this property returns `null`. kotlin-reflect boxes a `null` of a
+             * nullable value class property into the value class, so for such a property this is the only way to see
+             * that it holds `null`. A getter that cannot be accessed, or a property without one, is left to
+             * kotlin-reflect, so it fails the same way as any other property.
+             */
+            private fun holdsNullOnJvm(target: T): Boolean {
+                val getter = kProperty.javaGetter ?: return false
+                return getter.canAccess(target) && getter.invoke(target) == null
             }
         }
     }

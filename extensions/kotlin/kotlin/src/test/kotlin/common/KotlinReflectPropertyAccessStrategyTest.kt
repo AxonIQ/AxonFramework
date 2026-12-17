@@ -18,14 +18,24 @@ package org.axonframework.extension.kotlin.common
 
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatCode
+import org.assertj.core.api.Assertions.assertThatThrownBy
 import org.axonframework.common.property.PropertyAccessStrategy
+import org.axonframework.extension.kotlin.common.fixture.hiddenLesson
 import org.axonframework.messaging.core.sequencing.PropertySequencingPolicy
 import org.junit.jupiter.api.Test
+import java.util.UUID
+import kotlin.reflect.full.IllegalCallableAccessException
 
 class KotlinReflectPropertyAccessStrategyTest {
 
     @JvmInline
     value class PersonId(val value: Int)
+
+    @JvmInline
+    value class CourseId(val value: UUID)
+
+    @JvmInline
+    value class Nickname(val value: String?)
 
     @Test
     fun `access property from data class`() {
@@ -87,4 +97,76 @@ class KotlinReflectPropertyAccessStrategyTest {
         // then
         assertThat(property?.getValue<String>(Enrollment(null))).isNull()
     }
+
+    @Test
+    fun `returns null when a nullable value class property holds null`() {
+        // given
+        data class Enrollment(val courseId: CourseId?)
+
+        // when
+        val property = PropertyAccessStrategy.getProperty(Enrollment::class.java, "courseId")
+
+        // then
+        // read as Any, as Java callers such as PropertyBasedEntityIdResolver do: a CourseId wrapping null would
+        // otherwise be unboxed back to null by the Kotlin call site
+        assertThat(property?.getValue<Any>(Enrollment(null))).isNull()
+    }
+
+    @Test
+    fun `returns null when a nullable value class property without backing field returns null`() {
+        // given
+        val enrollment = DraftEnrollment()
+
+        // when
+        val property = PropertyAccessStrategy.getProperty(DraftEnrollment::class.java, "courseId")
+
+        // then
+        assertThat(property?.getValue<Any>(enrollment)).isNull()
+    }
+
+    @Test
+    fun `returns the value class when a nullable value class property holds a value`() {
+        // given
+        data class Enrollment(val courseId: CourseId?)
+        val courseId = CourseId(UUID.randomUUID())
+
+        // when
+        val property = PropertyAccessStrategy.getProperty(Enrollment::class.java, "courseId")
+
+        // then
+        assertThat(property?.getValue<Any>(Enrollment(courseId))).isEqualTo(courseId)
+    }
+
+    @Test
+    fun `returns the value class when it wraps null in a nullable property`() {
+        // given
+        data class Student(val nickname: Nickname?)
+
+        // when
+        val property = PropertyAccessStrategy.getProperty(Student::class.java, "nickname")
+
+        // then
+        // a value class over a nullable type is stored boxed, so Nickname(null) is a value, not a null property
+        assertThat(property?.getValue<Any>(Student(Nickname(null)))).isEqualTo(Nickname(null))
+    }
+
+    @Test
+    fun `fails as kotlin-reflect does for a nullable value class property of an inaccessible class`() {
+        // given
+        val hidden = hiddenLesson()
+
+        // when
+        val property = PropertyAccessStrategy.getProperty(hidden.javaClass, "lessonId")
+
+        // then
+        assertThatThrownBy { property?.getValue<Any>(hidden) }
+            .isInstanceOf(IllegalCallableAccessException::class.java)
+    }
+
+    interface Enrolled {
+        val courseId: CourseId?
+            get() = null
+    }
+
+    class DraftEnrollment : Enrolled
 }
