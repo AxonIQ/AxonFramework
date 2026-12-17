@@ -218,7 +218,26 @@ public class AnnotationBasedEventCriteriaResolver<E, ID> implements CriteriaReso
             return (EventCriteria) builderResult.get();
         }
         String key = Objects.requireNonNullElseGet(tagKey, entityType::getSimpleName);
-        return EventCriteria.havingTags(Tag.of(key, id.toString()));
+        return EventCriteria.havingTags(Tag.of(key, tagValue(id).toString()));
+    }
+
+    /**
+     * PR 5387 review probe, not for merge: unboxes a Kotlin value class id through its {@code unbox-impl} method,
+     * so the tag value is the raw underlying value, as the event side stores it. Off when the system property
+     * {@code probe5387.unwrap} is {@code false}.
+     */
+    private static Object tagValue(Object id) {
+        if ("false".equals(System.getProperty("probe5387.unwrap"))) {
+            return id;
+        }
+        try {
+            Method unbox = id.getClass().getDeclaredMethod("unbox-impl");
+            return Objects.requireNonNull(ReflectionUtils.ensureAccessible(unbox).invoke(id));
+        } catch (NoSuchMethodException e) {
+            return id;
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     @Override

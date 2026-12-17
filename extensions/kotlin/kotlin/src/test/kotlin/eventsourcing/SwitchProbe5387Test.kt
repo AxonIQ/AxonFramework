@@ -40,8 +40,9 @@ internal class SwitchProbe5387Test {
     @Test
     fun case3RawToStringIdTypeValueClass() = run("3 toString=raw, idType RawDwellingId", false, RawDwellingId::class.java)
 
-    /** Phase 1 runs the core resolver, phase 2 restarts with the Kotlin resolver on the same engine. */
+    /** Phase 1 runs the core resolver, phase 2 restarts with the Kotlin resolver on the same engine. Keeps the toString lookup of main (probe5387.unwrap=false). */
     private fun run(label: String, defaultToString: Boolean, idType: Class<*>) {
+        System.setProperty("probe5387.unwrap", "false")
         val engine = InMemoryEventStorageEngine()
         for ((phase, kotlin) in listOf("phase1 core" to false, "phase2 kotlin" to true)) {
             val configuration = start(engine, kotlin, defaultToString, idType)
