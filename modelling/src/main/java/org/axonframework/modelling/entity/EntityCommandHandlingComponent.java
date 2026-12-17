@@ -31,7 +31,6 @@ import org.axonframework.modelling.EntityIdResolver;
 import org.axonframework.modelling.repository.ManagedEntity;
 import org.axonframework.modelling.repository.Repository;
 
-import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
@@ -141,8 +140,8 @@ public class EntityCommandHandlingComponent<ID, E> implements CommandHandlingCom
             // With an instance command, we want to load the entity if it exists, or create it if it doesn't as we always
             // need an entity to handle the command. As such, we call loadOrCreate.
             if (metamodel.createIfMissingCommands().contains(messageName)) {
-                context.putResource(EntityMetamodel.CREATE_IF_MISSING,
-                                    Map.<Class<?>, Object>entry(metamodel.entityType(), id));
+                return EntityMetamodel.loadCreatingIfMissing(metamodel.entityType(), id, context,
+                                                             () -> repository.loadOrCreate(id, context));
             }
             return repository.loadOrCreate(id, context);
         }

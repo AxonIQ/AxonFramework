@@ -57,8 +57,8 @@ public class CreateIfMissingHandlerEnhancerDefinition implements HandlerEnhancer
 
     private static AxonConfigurationException misplaced(MessageHandlingMember<?> handler, String reason) {
         return new AxonConfigurationException(
-                ("@CreateIfMissing belongs on an instance @CommandHandler method inside an entity, but [%s] %s. "
-                        + "Outside the entity, inject the entity with @InjectEntity @Nullable and start from a default "
+                ("@CreateIfMissing belongs on an instance @CommandHandler method, but [%s] %s. "
+                        + "In other handlers, inject the entity with @InjectEntity @Nullable and start from a default "
                         + "state when it is null.").formatted(handler.signature(), reason)
         );
     }

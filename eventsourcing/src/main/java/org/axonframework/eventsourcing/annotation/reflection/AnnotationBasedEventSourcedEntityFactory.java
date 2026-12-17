@@ -479,7 +479,8 @@ public class AnnotationBasedEventSourcedEntityFactory<E, ID> implements EventSou
         }
 
         private boolean isCreateIfMissing(ID id, ProcessingContext context) {
-            return Map.entry(entityType, id).equals(context.getResource(EntityMetamodel.CREATE_IF_MISSING));
+            Set<Map.Entry<Class<?>, Object>> marked = context.getResource(EntityMetamodel.CREATE_IF_MISSING);
+            return marked != null && marked.contains(Map.entry(entityType, id));
         }
 
         /**

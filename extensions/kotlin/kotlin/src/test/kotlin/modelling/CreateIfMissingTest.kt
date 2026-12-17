@@ -17,6 +17,8 @@
 package org.axonframework.extension.kotlin.modelling
 
 import org.assertj.core.api.Assertions.assertThat
+import org.assertj.core.api.Assertions.assertThatThrownBy
+import org.axonframework.common.AxonConfigurationException
 import org.axonframework.common.configuration.AxonConfiguration
 import org.axonframework.eventsourcing.annotation.EventSourcedEntity
 import org.axonframework.eventsourcing.annotation.EventSourcingHandler
@@ -37,9 +39,10 @@ import org.junit.jupiter.api.Test
 import java.util.concurrent.TimeUnit
 
 /**
- * Validates the two ways a Kotlin entity is created when a command finds it missing: a [CreateIfMissing] instance
- * command handler inside the entity, and a command handler outside the entity that injects the entity as a nullable
- * type and starts from a default state.
+ * Validates the ways a Kotlin entity is created when a command finds it missing: a [CreateIfMissing] instance command
+ * handler inside the entity, a [CreateIfMissing] command handler outside the entity that injects the entity as a
+ * non-null type, and a command handler outside the entity that injects the entity as a nullable type and starts from a
+ * default state.
  *
  * @author Mateusz Nowak
  */
@@ -55,7 +58,13 @@ class CreateIfMissingTest {
                     .commandHandlers()
                     .autodetectedCommandHandlingComponent { TopUpHandler() }
             )
+            .registerCommandHandlingModule(
+                CommandHandlingModule.named("kotlin-create-if-missing-outside-marked")
+                    .commandHandlers()
+                    .autodetectedCommandHandlingComponent { BuildDwellingHandler() }
+            )
             .registerEntity(EventSourcedEntityModule.autodetected(String::class.java, Card::class.java))
+            .registerEntity(EventSourcedEntityModule.autodetected(String::class.java, DwellingState::class.java))
             .start()
     }
 
@@ -92,9 +101,41 @@ class CreateIfMissingTest {
         assertThat(second).isEqualTo("topped up 50 on balance 100")
     }
 
+    @Test
+    fun `marked handler outside the entity creates the non-null injected entity when it has no events`() {
+        // when
+        val first = send(BuildDwelling("dwelling-1"))
+        val second = send(BuildDwelling("dwelling-1"))
+
+        // then
+        assertThat(first).isEqualTo("built")
+        assertThat(second).isEqualTo("already built")
+    }
+
+    @Test
+    fun `marked handler outside the entity with a nullable injected entity fails at startup`() {
+        assertThatThrownBy {
+            EventSourcingConfigurer.create()
+                .registerCommandHandlingModule(
+                    CommandHandlingModule.named("kotlin-create-if-missing-nullable-marked")
+                        .commandHandlers()
+                        .autodetectedCommandHandlingComponent { NullableMarkedHandler() }
+                )
+                .registerEntity(EventSourcedEntityModule.autodetected(String::class.java, DwellingState::class.java))
+                .start()
+        }
+            .hasRootCauseInstanceOf(AxonConfigurationException::class.java)
+            .rootCause()
+            .hasMessageContaining("must not be @Nullable or Optional")
+    }
+
     data class LoadCard(@TargetEntityId val cardId: String, val amount: Int)
 
     data class TopUp(@TargetEntityId val cardId: String, val amount: Int)
+
+    data class BuildDwelling(@TargetEntityId val dwellingId: String)
+
+    data class DwellingBuilt(@EventTag(key = "kotlinCreateIfMissingDwelling") val dwellingId: String)
 
     data class CardIssued(@EventTag(key = "kotlinCreateIfMissingCard") val cardId: String, val amount: Int)
 
@@ -137,5 +178,35 @@ class CreateIfMissingTest {
         @CommandHandler
         fun handle(command: TopUp, @InjectEntity card: Card?, appender: EventAppender): String =
             (card ?: Card()).load(command.cardId, command.amount, appender)
+    }
+
+    @EventSourcedEntity(tagKey = "kotlinCreateIfMissingDwelling")
+    class DwellingState private constructor(val isBuilt: Boolean) {
+
+        @EntityCreator
+        constructor() : this(false)
+
+        @EventSourcingHandler
+        fun evolve(event: DwellingBuilt) = DwellingState(true)
+    }
+
+    class BuildDwellingHandler {
+
+        @CommandHandler
+        @CreateIfMissing
+        fun handle(command: BuildDwelling, @InjectEntity state: DwellingState, appender: EventAppender): String {
+            if (state.isBuilt) {
+                return "already built"
+            }
+            appender.append(DwellingBuilt(command.dwellingId))
+            return "built"
+        }
+    }
+
+    class NullableMarkedHandler {
+
+        @CommandHandler
+        @CreateIfMissing
+        fun handle(command: BuildDwelling, @InjectEntity state: DwellingState?): String = "state=$state"
     }
 }

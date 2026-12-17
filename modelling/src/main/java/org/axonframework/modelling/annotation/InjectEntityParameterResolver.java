@@ -24,6 +24,7 @@ import org.axonframework.messaging.core.unitofwork.ProcessingContext;
 import org.axonframework.modelling.EntityIdResolutionException;
 import org.axonframework.modelling.EntityIdResolver;
 import org.axonframework.modelling.StateManager;
+import org.axonframework.modelling.entity.EntityMetamodel;
 import org.axonframework.modelling.repository.EntityNotFoundException;
 import org.axonframework.modelling.repository.ManagedEntity;
 import org.jspecify.annotations.Nullable;
@@ -31,6 +32,7 @@ import org.jspecify.annotations.Nullable;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.function.Supplier;
 
 import static java.util.Objects.requireNonNull;
 import static java.util.Objects.requireNonNullElseGet;
@@ -50,6 +52,9 @@ import static java.util.Objects.requireNonNullElseGet;
  * A {@link org.axonframework.modelling.repository.ManagedEntity}-typed parameter is unaffected by this. It is always
  * passed through exactly as the {@link StateManager} resolved it leaving the interpretation entirely up to the
  * handler.
+ * <p>
+ * For a {@link CreateIfMissing} command handler, the entity is loaded as create-if-missing: an entity without events is
+ * constructed in its default state instead of being reported as missing.
  *
  * @author Mitchell Herrijgers
  * @author Steven van Beelen
@@ -62,6 +67,7 @@ class InjectEntityParameterResolver implements ParameterResolver<Object> {
     private final EntityIdResolver<?> identifierResolver;
     private final boolean managedEntity;
     private final MissingEntityStrategy missingEntityStrategy;
+    private final boolean createIfMissing;
 
     /**
      * Instantiate a {@link ParameterResolver} that loads an entity of {@code type} using the given
@@ -80,19 +86,23 @@ class InjectEntityParameterResolver implements ParameterResolver<Object> {
      *                              {@link org.axonframework.modelling.repository.ManagedEntity} instead of the entity
      *                              itself
      * @param missingEntityStrategy how to resolve the parameter when the entity could not be found
+     * @param createIfMissing       whether the entity is constructed when it has no events, as for a
+     *                              {@link CreateIfMissing} command handler
      */
     public InjectEntityParameterResolver(
             Configuration configuration,
             Class<?> type,
             EntityIdResolver<?> identifierResolver,
             boolean managedEntity,
-            MissingEntityStrategy missingEntityStrategy
+            MissingEntityStrategy missingEntityStrategy,
+            boolean createIfMissing
     ) {
         this.configuration = requireNonNull(configuration, "The Configuration is required");
         this.type = requireNonNull(type, "The type is required");
         this.identifierResolver = requireNonNull(identifierResolver, "The ModelIdentifierResolver is required");
         this.managedEntity = managedEntity;
         this.missingEntityStrategy = requireNonNull(missingEntityStrategy, "The MissingEntityStrategy is required");
+        this.createIfMissing = createIfMissing;
     }
 
     @Override
@@ -103,9 +113,12 @@ class InjectEntityParameterResolver implements ParameterResolver<Object> {
             Object resolvedId = identifierResolver.resolve(message, context);
             StateManager stateManager = configuration.getComponent(StateManager.class);
 
-            return managedEntity
+            Supplier<CompletableFuture<Object>> load = () -> managedEntity
                     ? resolveManagedEntity(stateManager, resolvedId, context)
                     : resolveEntity(stateManager, resolvedId, context);
+            return createIfMissing
+                    ? EntityMetamodel.loadCreatingIfMissing(type, resolvedId, context, load)
+                    : load.get();
         } catch (EntityIdResolutionException e) {
             return CompletableFuture.failedFuture(new IllegalStateException(
                     "Unable to inject entity parameter of type [%s] because [%s] was unable to resolve an entity id from [%s]"

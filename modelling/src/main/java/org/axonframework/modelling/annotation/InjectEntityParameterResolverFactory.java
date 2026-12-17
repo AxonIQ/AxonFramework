@@ -18,8 +18,10 @@ package org.axonframework.modelling.annotation;
 
 import org.axonframework.common.AxonConfigurationException;
 import org.axonframework.common.ReflectionUtils;
+import org.axonframework.common.annotation.AnnotationUtils;
 import org.axonframework.common.configuration.Configuration;
 import org.axonframework.common.nullability.NullabilityResolver;
+import org.axonframework.messaging.commandhandling.annotation.CommandHandler;
 import org.axonframework.messaging.core.annotation.ParameterResolver;
 import org.axonframework.messaging.core.annotation.ParameterResolverFactory;
 import org.axonframework.modelling.EntityIdResolver;
@@ -85,13 +87,37 @@ public class InjectEntityParameterResolverFactory implements ParameterResolverFa
         EntityTypeInfo entityTypeInfo = getEntityTypeInfo(isOptional, parameter, executable);
         EntityIdResolver<?> entityIdResolver = getEntityIdResolver(annotation);
 
+        InjectEntityParameterResolver.MissingEntityStrategy strategy = missingEntityStrategyFor(isOptional, parameter);
+        boolean createIfMissing = isCreateIfMissingCommandHandler(executable);
+        if (createIfMissing && strategy != InjectEntityParameterResolver.MissingEntityStrategy.FAIL) {
+            throw new AxonConfigurationException(
+                    ("@CreateIfMissing on [%s] always provides the entity, so @InjectEntity parameter [%d] of type "
+                            + "[%s] must not be @Nullable or Optional. Remove @CreateIfMissing to receive a missing "
+                            + "entity as absent.").formatted(executable, parameterIndex,
+                                                      parameter.getParameterizedType().getTypeName())
+            );
+        }
         return new InjectEntityParameterResolver(
                 configuration,
                 entityTypeInfo.entityClass(),
                 entityIdResolver,
                 entityTypeInfo.managedEntity(),
-                missingEntityStrategyFor(isOptional, parameter)
+                strategy,
+                createIfMissing
         );
+    }
+
+    /**
+     * Checks whether the given {@code executable} is a command handler annotated with {@link CreateIfMissing}. Only
+     * such a handler creates its missing {@link InjectEntity} entities; a marker anywhere else is rejected by the
+     * {@link CreateIfMissingHandlerEnhancerDefinition}.
+     *
+     * @param executable the handler whose parameters are being resolved
+     * @return whether the handler creates its missing injected entities
+     */
+    private static boolean isCreateIfMissingCommandHandler(Executable executable) {
+        return AnnotationUtils.isAnnotationPresent(executable, CreateIfMissing.class)
+                && AnnotationUtils.isAnnotationPresent(executable, CommandHandler.class);
     }
 
     /**

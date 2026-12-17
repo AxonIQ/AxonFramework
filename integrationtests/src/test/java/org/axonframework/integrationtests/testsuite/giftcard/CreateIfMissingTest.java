@@ -614,7 +614,7 @@ class CreateIfMissingTest {
     class MisplacedMarker {
 
         private static final String WHERE_IT_BELONGS =
-                "@CreateIfMissing belongs on an instance @CommandHandler method inside an entity";
+                "@CreateIfMissing belongs on an instance @CommandHandler method, but";
         private static final String WHAT_TO_USE_OUTSIDE = "inject the entity with @InjectEntity @Nullable";
 
         @Test
@@ -680,9 +680,8 @@ class CreateIfMissingTest {
         }
 
         @Test
-        void markerOnInstanceCommandHandlerOutsideTheEntityIsNotDetectedAtStartup() {
-            // when
-            var configuration = EventSourcingConfigurer
+        void markerNextToNullableEntityOnInstanceCommandHandlerOutsideTheEntityFailsAtStartup() {
+            assertThatThrownBy(() -> EventSourcingConfigurer
                     .create()
                     .registerCommandHandlingModule(
                             CommandHandlingModule.named("misplaced-instance-command")
@@ -690,16 +689,11 @@ class CreateIfMissingTest {
                                                  .autodetectedCommandHandlingComponent(c -> new InstanceOutside())
                     )
                     .registerEntity(EventSourcedEntityModule.autodetected(String.class, NoArgumentCreator.Card.class))
-                    .start();
-
-            // then
-            // an outside component inspects its handlers like an entity does, so only the missing entity shows it
-            try {
-                assertThat(send(configuration, new Inspect("card-1"))).succeedsWithin(TIMEOUT)
-                                                                     .isEqualTo("card: null");
-            } finally {
-                configuration.shutdown();
-            }
+                    .start())
+                    .hasRootCauseInstanceOf(AxonConfigurationException.class)
+                    .rootCause()
+                    .hasMessageContaining("always provides the entity")
+                    .hasMessageContaining("must not be @Nullable or Optional");
         }
 
         record Inspect(@TargetEntityId String cardId) {
