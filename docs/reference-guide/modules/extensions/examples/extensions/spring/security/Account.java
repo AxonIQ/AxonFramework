@@ -17,12 +17,12 @@
 package extensions.spring.security;
 
 // tag::class-level[]
-import org.axonframework.eventsourcing.annotation.EventSourcedEntity;
+import org.axonframework.extension.spring.stereotype.EventSourced;
 import org.axonframework.messaging.commandhandling.annotation.CommandHandler;
 import org.springframework.security.access.annotation.Secured;
 
 @Secured("ROLE_USER")
-@EventSourcedEntity
+@EventSourced
 public class Account {
 
     @CommandHandler // requires ROLE_USER
