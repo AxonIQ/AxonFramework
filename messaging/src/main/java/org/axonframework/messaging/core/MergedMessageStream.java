@@ -140,7 +140,7 @@ public class MergedMessageStream<M extends Message> implements MessageStream<M> 
 
     @Override
     public boolean isCompleted() {
-        return error.get() != null || (!hasNextAvailable() && first.isCompleted() && second.isCompleted());
+        return error.get() != null || (first.isCompleted() && second.isCompleted());
     }
 
     @Override
