@@ -323,6 +323,94 @@ class Axon4ToAxon5ModellingTest implements RewriteTest {
                     )
             );
         }
+
+        @Test
+        void removesCreationPolicyWithoutValueAsItDefaultsToNever() {
+            rewriteRun(
+                    java(
+                            """
+                            package com.example;
+
+                            import org.axonframework.modelling.command.CreationPolicy;
+
+                            class GiftCard {
+                                @CreationPolicy
+                                void handle(Object cmd) {}
+                            }
+                            """,
+                            """
+                            package com.example;
+
+                            class GiftCard {
+                                void handle(Object cmd) {}
+                            }
+                            """
+                    )
+            );
+        }
+
+        @Test
+        void addsTodoForAlwaysCreationPolicyBelowExistingComments() {
+            rewriteRun(
+                    java(
+                            """
+                            package com.example;
+
+                            import org.axonframework.modelling.command.AggregateCreationPolicy;
+                            import org.axonframework.modelling.command.CreationPolicy;
+
+                            class GiftCard {
+                                /**
+                                 * Issues the card.
+                                 */
+                                // issues a new card
+                                @CreationPolicy(AggregateCreationPolicy.ALWAYS)
+                                void handle(Object cmd) {}
+                            }
+                            """,
+                            """
+                            package com.example;
+
+                            class GiftCard {
+                                /**
+                                 * Issues the card.
+                                 */
+                                // issues a new card
+                                // TODO(axon4to5): @CreationPolicy(ALWAYS) is gone. This handler now needs an existing entity, like NEVER. Make it a static @CommandHandler to create the entity, see the migration guide, 'Removal of @CreationPolicy'.
+                                void handle(Object cmd) {}
+                            }
+                            """
+                    )
+            );
+        }
+
+        @Test
+        void addsNoSecondTodoForAlwaysCreationPolicyAlreadyMarked() {
+            rewriteRun(
+                    java(
+                            """
+                            package com.example;
+
+                            import org.axonframework.modelling.command.AggregateCreationPolicy;
+                            import org.axonframework.modelling.command.CreationPolicy;
+
+                            class GiftCard {
+                                // TODO(axon4to5): make this handler static
+                                @CreationPolicy(AggregateCreationPolicy.ALWAYS)
+                                void handle(Object cmd) {}
+                            }
+                            """,
+                            """
+                            package com.example;
+
+                            class GiftCard {
+                                // TODO(axon4to5): make this handler static
+                                void handle(Object cmd) {}
+                            }
+                            """
+                    )
+            );
+        }
     }
 
     @Nested
