@@ -611,7 +611,161 @@ class CreateIfMissingTest {
     }
 
     @Nested
+    class MisplacedMarker {
+
+        private static final String WHERE_IT_BELONGS =
+                "@CreateIfMissing belongs on an instance @CommandHandler method inside an entity";
+        private static final String WHAT_TO_USE_OUTSIDE = "inject the entity with @InjectEntity @Nullable";
+
+        @Test
+        void markerOnEventSourcingHandlerFailsAtStartup() {
+            assertThatThrownBy(() -> start(EventSourcedEntityModule.autodetected(String.class, MarkedEvolver.class)))
+                    .hasRootCauseInstanceOf(AxonConfigurationException.class)
+                    .rootCause()
+                    .hasMessageContaining(WHERE_IT_BELONGS)
+                    .hasMessageContaining("is not a command handler")
+                    .hasMessageContaining(WHAT_TO_USE_OUTSIDE);
+        }
+
+        @Test
+        void markerOnStaticCommandHandlerOutsideTheEntityFailsAtStartup() {
+            assertThatThrownBy(() -> EventSourcingConfigurer
+                    .create()
+                    .registerCommandHandlingModule(
+                            CommandHandlingModule.named("misplaced-static-command")
+                                                 .commandHandlers()
+                                                 .autodetectedCommandHandlingComponent(c -> new StaticOutside())
+                    )
+                    .start())
+                    .hasRootCauseInstanceOf(AxonConfigurationException.class)
+                    .rootCause()
+                    .hasMessageContaining(WHERE_IT_BELONGS)
+                    .hasMessageContaining("is static")
+                    .hasMessageContaining(WHAT_TO_USE_OUTSIDE);
+        }
+
+        @Test
+        void markerOnQueryHandlerFailsAtStartup() {
+            assertThatThrownBy(() -> EventSourcingConfigurer
+                    .create()
+                    .registerQueryHandlingModule(
+                            QueryHandlingModule.named("misplaced-query")
+                                               .queryHandlers()
+                                               .autodetectedQueryHandlingComponent(c -> new QueryOutside())
+                    )
+                    .start())
+                    .hasRootCauseInstanceOf(AxonConfigurationException.class)
+                    .rootCause()
+                    .hasMessageContaining(WHERE_IT_BELONGS)
+                    .hasMessageContaining("is not a command handler")
+                    .hasMessageContaining(WHAT_TO_USE_OUTSIDE);
+        }
+
+        @Test
+        void markerOnEventHandlerFailsAtStartup() {
+            assertThatThrownBy(() -> EventSourcingConfigurer
+                    .create()
+                    .messaging(m -> m.eventProcessing(ep -> ep.subscribing(subscribing -> subscribing.processor(
+                            "misplaced-event",
+                            phase -> phase.eventHandlingComponents(
+                                    components -> components.autodetected("observer", c -> new EventOutside())
+                            ).notCustomized()
+                    ))))
+                    .start())
+                    .hasRootCauseInstanceOf(AxonConfigurationException.class)
+                    .rootCause()
+                    .hasMessageContaining(WHERE_IT_BELONGS)
+                    .hasMessageContaining("is not a command handler")
+                    .hasMessageContaining(WHAT_TO_USE_OUTSIDE);
+        }
+
+        @Test
+        void markerOnInstanceCommandHandlerOutsideTheEntityIsNotDetectedAtStartup() {
+            // when
+            var configuration = EventSourcingConfigurer
+                    .create()
+                    .registerCommandHandlingModule(
+                            CommandHandlingModule.named("misplaced-instance-command")
+                                                 .commandHandlers()
+                                                 .autodetectedCommandHandlingComponent(c -> new InstanceOutside())
+                    )
+                    .registerEntity(EventSourcedEntityModule.autodetected(String.class, NoArgumentCreator.Card.class))
+                    .start();
+
+            // then
+            // an outside component inspects its handlers like an entity does, so only the missing entity shows it
+            try {
+                assertThat(send(configuration, new Inspect("card-1"))).succeedsWithin(TIMEOUT)
+                                                                     .isEqualTo("card: null");
+            } finally {
+                configuration.shutdown();
+            }
+        }
+
+        record Inspect(@TargetEntityId String cardId) {
+
+        }
+
+        @EventSourcedEntity(tagKey = "createIfMissingCard")
+        static class MarkedEvolver {
+
+            @EntityCreator
+            MarkedEvolver() {
+            }
+
+            @EventSourcingHandler
+            @CreateIfMissing
+            void on(Issued event) {
+            }
+        }
+
+        static class StaticOutside {
+
+            @CommandHandler
+            @CreateIfMissing
+            static void handle(Issue command, EventAppender appender) {
+                appender.append(new Issued(command.cardId(), command.amount()));
+            }
+        }
+
+        static class QueryOutside {
+
+            @QueryHandler
+            @CreateIfMissing
+            String handle(Issue query) {
+                return query.cardId();
+            }
+        }
+
+        static class EventOutside {
+
+            @EventHandler
+            @CreateIfMissing
+            void on(Issued event) {
+            }
+        }
+
+        static class InstanceOutside {
+
+            @CommandHandler
+            @CreateIfMissing
+            String handle(Inspect command, @InjectEntity NoArgumentCreator.@Nullable Card card) {
+                return "card: " + card;
+            }
+        }
+    }
+
+    @Nested
     class StartupErrors {
+
+        @Test
+        void markerOnStaticHandlerFailsAtStartup() {
+            assertThatThrownBy(() -> start(EventSourcedEntityModule.autodetected(String.class, StaticMarked.class)))
+                    .hasRootCauseInstanceOf(AxonConfigurationException.class)
+                    .rootCause()
+                    .hasMessageContaining("@CreateIfMissing")
+                    .hasMessageContaining("static");
+        }
 
         @Test
         void markerWithOnlyEventBasedCreatorFailsAtStartup() {
@@ -665,6 +819,20 @@ class CreateIfMissingTest {
                     .rootCause()
                     .hasMessageContaining("@CreateIfMissing")
                     .hasMessageContaining(Child.class.getName());
+        }
+
+        @EventSourcedEntity(tagKey = "createIfMissingCard")
+        static class StaticMarked {
+
+            @EntityCreator
+            StaticMarked() {
+            }
+
+            @CommandHandler
+            @CreateIfMissing
+            static void handle(Issue command, EventAppender appender) {
+                appender.append(new Issued(command.cardId(), command.amount()));
+            }
         }
 
         @EventSourcedEntity(tagKey = "createIfMissingCard")

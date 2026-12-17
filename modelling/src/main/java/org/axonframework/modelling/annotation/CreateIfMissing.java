@@ -70,10 +70,12 @@ import java.lang.annotation.Target;
  * }</pre>
  * <p>
  * The annotation is rejected at startup with an {@link org.axonframework.common.AxonConfigurationException} where it
- * could never take effect: on a handler of a child entity, on a handler whose command also has a {@code static}
+ * could never take effect: on a handler that is not a command handler (event, event sourcing or query handler), on a
+ * {@code static} command handler, on a handler of a child entity, on a handler whose command also has a {@code static}
  * command handler in the entity, on a handler that one concrete type of a polymorphic entity marks while another
  * concrete type handles the same command without it, and, for event-sourced entities, on an entity without a
- * no-argument or identifier-based {@code @EntityCreator}.
+ * no-argument or identifier-based {@code @EntityCreator}. On an instance command handler of a component that is not an
+ * entity it has no effect.
  * <p>
  * The entity is constructed by the annotation-based entity factory of event-sourced entities. A repository that loads
  * entities on its own, such as {@link org.axonframework.modelling.repository.SimpleRepository}, decides itself what it
