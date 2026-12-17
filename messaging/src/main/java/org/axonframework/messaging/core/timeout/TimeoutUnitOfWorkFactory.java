@@ -28,6 +28,7 @@ import org.jspecify.annotations.Nullable;
 
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -81,6 +82,7 @@ public class TimeoutUnitOfWorkFactory implements UnitOfWorkFactory {
     private final int warningThreshold;
     private final int warningInterval;
     private final ScheduledExecutorService executorService;
+    private final Executor timeoutFailureExecutor;
 
     /**
      * Creates a new {@code TimeoutUnitOfWorkFactory} decorating the given {@code delegate}, for the given
@@ -90,6 +92,10 @@ public class TimeoutUnitOfWorkFactory implements UnitOfWorkFactory {
      * The warnings and timeout will be scheduled on the provided {@code executorService}, which is strongly recommended
      * to be the {@link ScheduledExecutorService} provided by the {@link AxonTaskJanitor} to ensure a single executor is
      * used throughout.
+     * <p>
+     * A phase result that is still pending when the timeout is reached is failed on a new virtual thread. Use
+     * {@link #TimeoutUnitOfWorkFactory(UnitOfWorkFactory, String, int, int, int, ScheduledExecutorService, Executor)}
+     * to choose the {@link Executor} for that instead.
      *
      * @param delegate         the delegate {@link UnitOfWorkFactory} used to create the actual {@link UnitOfWork}
      * @param componentName    the name of the component to be included in the logging
@@ -105,6 +111,46 @@ public class TimeoutUnitOfWorkFactory implements UnitOfWorkFactory {
                                     int warningThreshold,
                                     int warningInterval,
                                     ScheduledExecutorService executorService) {
+        this(delegate,
+             componentName,
+             timeout,
+             warningThreshold,
+             warningInterval,
+             executorService,
+             Thread::startVirtualThread);
+    }
+
+    /**
+     * Creates a new {@code TimeoutUnitOfWorkFactory} decorating the given {@code delegate}, for the given
+     * {@code componentName} with the given {@code timeout}, {@code warningThreshold}, {@code warningInterval} used to
+     * decide when a timeout and warning should occur.
+     * <p>
+     * The warnings and timeout will be scheduled on the provided {@code executorService}, which is strongly recommended
+     * to be the {@link ScheduledExecutorService} provided by the {@link AxonTaskJanitor} to ensure a single executor is
+     * used throughout.
+     * <p>
+     * A phase result that is still pending when the timeout is reached is failed on the provided
+     * {@code timeoutFailureExecutor}. Failing it runs whatever waits for it, such as the error handlers of the
+     * {@code UnitOfWork} and the handling of a next message that was waiting for this one, on a thread of that
+     * executor. It should accept every task: a rejected task leaves that result pending.
+     *
+     * @param delegate               the delegate {@link UnitOfWorkFactory} used to create the actual
+     *                               {@link UnitOfWork}
+     * @param componentName          the name of the component to be included in the logging
+     * @param timeout                the timeout in milliseconds
+     * @param warningThreshold       the threshold in milliseconds after which a warning is logged. Setting this to a
+     *                               value higher than {@code timeout} will disable warnings
+     * @param warningInterval        the interval in milliseconds between warnings
+     * @param executorService        the executor service to schedule the timeout and warnings
+     * @param timeoutFailureExecutor the executor to fail a phase result on that is still pending at the timeout
+     */
+    public TimeoutUnitOfWorkFactory(UnitOfWorkFactory delegate,
+                                    String componentName,
+                                    int timeout,
+                                    int warningThreshold,
+                                    int warningInterval,
+                                    ScheduledExecutorService executorService,
+                                    Executor timeoutFailureExecutor) {
         BuilderUtils.assertNonEmpty(componentName, "The component name may not be empty or null.");
         this.delegate = Objects.requireNonNull(delegate, "The delegate UnitOfWorkFactory may not be null.");
         this.componentName = componentName;
@@ -112,6 +158,8 @@ public class TimeoutUnitOfWorkFactory implements UnitOfWorkFactory {
         this.warningThreshold = warningThreshold;
         this.warningInterval = warningInterval;
         this.executorService = Objects.requireNonNull(executorService, "The executor service may not be null.");
+        this.timeoutFailureExecutor = Objects.requireNonNull(timeoutFailureExecutor,
+                                                             "The timeout failure executor may not be null.");
     }
 
     @Override
@@ -129,7 +177,9 @@ public class TimeoutUnitOfWorkFactory implements UnitOfWorkFactory {
 
         UnitOfWork unitOfWork = delegate.create(
                 identifier,
-                customization.andThen(config -> config.addLifecycleInterceptor(new TimeoutInterceptor(task)))
+                customization.andThen(config -> config.addLifecycleInterceptor(
+                        new TimeoutInterceptor(task, timeoutFailureExecutor)
+                ))
         );
 
         unitOfWork.on(TIMEOUT_CLEANUP_PHASE, context -> {
@@ -151,9 +201,11 @@ public class TimeoutUnitOfWorkFactory implements UnitOfWorkFactory {
     private static final class TimeoutInterceptor implements ProcessingLifecycleInterceptor {
 
         private final AxonTimeLimitedTask task;
+        private final Executor timeoutFailureExecutor;
 
-        private TimeoutInterceptor(AxonTimeLimitedTask task) {
+        private TimeoutInterceptor(AxonTimeLimitedTask task, Executor timeoutFailureExecutor) {
             this.task = task;
+            this.timeoutFailureExecutor = timeoutFailureExecutor;
         }
 
         @Override
@@ -236,14 +288,15 @@ public class TimeoutUnitOfWorkFactory implements UnitOfWorkFactory {
          * <p>
          * Failing a result runs whatever waits for it: the error handlers of the {@code UnitOfWork} and, through
          * those, the handling of a next message that was waiting for this one. This is invoked on the thread that
-         * fires the timeout of every task, so the result is failed on a thread of its own to keep that one free.
+         * fires the timeout of every task, so the result is failed on the {@code timeoutFailureExecutor} to keep that
+         * one free.
          *
          * @param pending the result to fail
          */
         private void failWhenStillPending(CompletableFuture<?> pending) {
             if (!pending.isDone()) {
                 AxonTimeoutException timeout = new AxonTimeoutException(task.getTaskName() + " has timed out.");
-                Thread.startVirtualThread(() -> pending.completeExceptionally(timeout));
+                timeoutFailureExecutor.execute(() -> pending.completeExceptionally(timeout));
             }
         }
     }
