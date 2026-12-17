@@ -138,6 +138,30 @@ class KotlinReflectPropertyAccessStrategyTest {
     }
 
     @Test
+    fun `reads a nullable value class property through its getter only once`() {
+        // given
+        class CountingEnrollment(private val courseId: CourseId) {
+            var reads = 0
+            val currentCourse: CourseId?
+                get() {
+                    reads++
+                    return courseId
+                }
+        }
+        val courseId = CourseId(UUID.randomUUID())
+        val enrollment = CountingEnrollment(courseId)
+        val property = PropertyAccessStrategy.getProperty(CountingEnrollment::class.java, "currentCourse")
+
+        // when
+        val value = property?.getValue<Any>(enrollment)
+
+        // then
+        // the value and its nullness come from one read, so a getter returning different results cannot mix them
+        assertThat(value).isEqualTo(courseId)
+        assertThat(enrollment.reads).isEqualTo(1)
+    }
+
+    @Test
     fun `returns the value class when it wraps null in a nullable property`() {
         // given
         data class Student(val nickname: Nickname?)
