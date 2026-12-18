@@ -30,9 +30,11 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -48,10 +50,10 @@ public class ContinuousMessageStreamTest extends MessageStreamTest<EventMessage>
     @Override
     protected MessageStream<EventMessage> completedTestSubject(List<EventMessage> messages) {
         AtomicBoolean called = new AtomicBoolean(false);
-        return new ContinuousMessageStream<>(
-            () -> called.getAndSet(true) ? List.of() : messages,
-            m -> new SimpleEntry<>(m),
-            (ms, r) -> () -> true
+        return ContinuousMessageStream.async(
+                () -> CompletableFuture.completedFuture(called.getAndSet(true) ? List.of() : messages),
+                SimpleEntry::new,
+                (ms, r) -> () -> true
         );
     }
 
@@ -70,15 +72,15 @@ public class ContinuousMessageStreamTest extends MessageStreamTest<EventMessage>
     @Override
     protected MessageStream<EventMessage> failingTestSubject(List<EventMessage> messages, RuntimeException failure) {
         AtomicBoolean called = new AtomicBoolean(false);
-        return new ContinuousMessageStream<>(
-            () -> {
-                if (!called.getAndSet(true) && !messages.isEmpty()) {
-                    return messages;
-                }
-                throw failure;
-            },
-            m -> new SimpleEntry<>(m),
-            (ms, r) -> () -> true
+        return ContinuousMessageStream.async(
+                () -> {
+                    if (!called.getAndSet(true) && !messages.isEmpty()) {
+                        return CompletableFuture.completedFuture(messages);
+                    }
+                    return CompletableFuture.failedFuture(failure);
+                },
+                SimpleEntry::new,
+                (ms, r) -> () -> true
         );
     }
 
@@ -96,25 +98,25 @@ public class ContinuousMessageStreamTest extends MessageStreamTest<EventMessage>
     class WhenFetcherAdvancesCursor {
 
         @Test
-        void fetchMore_shouldAdvanceStartPositionWhenNoItemsReturned() {
+        void fetchMoreShouldAdvanceStartPositionWhenNoItemsReturned() {
             // given
             EventMessage cursorItem = new GenericEventMessage(new MessageType("cursor"), UUID.randomUUID().toString());
             List<EventMessage> capturedCursors = new ArrayList<>();
             AtomicReference<EventMessage> cursorRef = new AtomicReference<>(null);
 
-            ContinuousMessageStream<EventMessage> stream = new ContinuousMessageStream<>(
-                () -> {
-                    capturedCursors.add(cursorRef.get());
-                    if (capturedCursors.size() == 1) {
-                        // first call: no matching items, but advance cursor
-                        cursorRef.set(cursorItem);
-                        return List.of();
-                    }
-                    // second call: still nothing - stream should wait
-                    return List.of();
-                },
-                m -> new SimpleEntry<>(m),
-                (ms, r) -> () -> true
+            ContinuousMessageStream<EventMessage> stream = ContinuousMessageStream.async(
+                    () -> {
+                        capturedCursors.add(cursorRef.get());
+                        if (capturedCursors.size() == 1) {
+                            // first call: no matching items, but advance cursor
+                            cursorRef.set(cursorItem);
+                            return CompletableFuture.completedFuture(List.of());
+                        }
+                        // second call: still nothing - stream should wait
+                        return CompletableFuture.completedFuture(List.of());
+                    },
+                    SimpleEntry::new,
+                    (ms, r) -> () -> true
             );
 
             // when
@@ -129,6 +131,183 @@ public class ContinuousMessageStreamTest extends MessageStreamTest<EventMessage>
         }
     }
 
+    @Nested
+    class WhenFetcherCompletesAsynchronously {
+
+        @Test
+        void peekAndNextDoNotBlockAndAvoidDuplicateFetchesWhilePending() {
+            // given
+            CompletableFuture<List<EventMessage>> pendingFetch = new CompletableFuture<>();
+            AtomicInteger fetchCalls = new AtomicInteger();
+            AtomicBoolean callbackInvoked = new AtomicBoolean();
+            EventMessage expected = createRandomMessage();
+
+            ContinuousMessageStream<EventMessage> stream = ContinuousMessageStream.async(
+                    () -> {
+                        fetchCalls.incrementAndGet();
+                        return pendingFetch;
+                    },
+                    SimpleEntry::new,
+                    (ms, r) -> () -> true
+            );
+
+            // when
+            stream.setCallback(() -> callbackInvoked.set(true));
+
+            // then
+            assertThat(stream.peek()).isEmpty();
+            assertThat(stream.hasNextAvailable()).isFalse();
+            assertThat(stream.next()).isEmpty();
+            assertThat(fetchCalls).hasValue(1);
+            assertThat(callbackInvoked).isFalse();
+
+            // when
+            pendingFetch.complete(List.of(expected));
+
+            // then
+            assertThat(callbackInvoked).isTrue();
+            assertThat(stream.peek()).isPresent()
+                                     .get()
+                                     .extracting(MessageStream.Entry::message)
+                                     .isEqualTo(expected);
+            assertThat(stream.next()).isPresent()
+                                     .get()
+                                     .extracting(MessageStream.Entry::message)
+                                     .isEqualTo(expected);
+        }
+
+        @Test
+        void emptyAsyncFetchDoesNotInvokeCallbackUnlessExternalSignalArrived() {
+            // given
+            CompletableFuture<List<EventMessage>> pendingFetch = new CompletableFuture<>();
+            AtomicBoolean callbackInvoked = new AtomicBoolean();
+
+            ContinuousMessageStream<EventMessage> stream = ContinuousMessageStream.async(
+                    () -> pendingFetch,
+                    SimpleEntry::new,
+                    (ms, r) -> () -> true
+            );
+            stream.setCallback(() -> callbackInvoked.set(true));
+
+            // when
+            pendingFetch.complete(List.of());
+
+            // then
+            assertThat(callbackInvoked).isFalse();
+            assertThat(stream.isCompleted()).isFalse();
+        }
+
+        @Test
+        void externalSignalDuringInFlightEmptyFetchTriggersCallbackForRefetch() {
+            // given
+            CompletableFuture<List<EventMessage>> firstFetch = new CompletableFuture<>();
+            EventMessage expected = createRandomMessage();
+            AtomicInteger fetchCount = new AtomicInteger();
+            AtomicReference<Runnable> externalTrigger = new AtomicReference<>();
+            AtomicBoolean callbackInvoked = new AtomicBoolean();
+
+            ContinuousMessageStream<EventMessage> stream = ContinuousMessageStream.async(
+                    () -> fetchCount.incrementAndGet() == 1
+                            ? firstFetch
+                            : CompletableFuture.completedFuture(List.of(expected)),
+                    SimpleEntry::new,
+                    (ms, r) -> {
+                        externalTrigger.set(r);
+                        return () -> true;
+                    }
+            );
+            stream.setCallback(() -> callbackInvoked.set(true));
+            assertThat(fetchCount).hasValue(1);
+
+            // when
+            externalTrigger.get().run();
+            assertThat(callbackInvoked).isFalse();
+
+            firstFetch.complete(List.of());
+
+            // then
+            assertThat(callbackInvoked).isTrue();
+            assertThat(stream.peek()).isPresent()
+                                     .get()
+                                     .extracting(MessageStream.Entry::message)
+                                     .isEqualTo(expected);
+            assertThat(fetchCount).hasValue(2);
+        }
+
+        @Test
+        void failedAsyncFetchCompletesStreamExceptionallyAndInvokesCallback() {
+            // given
+            CompletableFuture<List<EventMessage>> pendingFetch = new CompletableFuture<>();
+            AtomicBoolean callbackInvoked = new AtomicBoolean();
+            RuntimeException failure = new RuntimeException("db failure");
+
+            ContinuousMessageStream<EventMessage> stream = ContinuousMessageStream.async(
+                    () -> pendingFetch,
+                    SimpleEntry::new,
+                    (ms, r) -> () -> true
+            );
+            stream.setCallback(() -> callbackInvoked.set(true));
+
+            // when
+            pendingFetch.completeExceptionally(failure);
+
+            // then
+            assertThat(callbackInvoked).isTrue();
+            assertThat(stream.isCompleted()).isTrue();
+            assertThat(stream.error()).contains(failure);
+        }
+
+        @Test
+        void closingWhileFetchInFlightCancelsFetchAndIgnoresLateCompletion() {
+            // given
+            CompletableFuture<List<EventMessage>> pendingFetch = new CompletableFuture<>();
+            AtomicInteger callbackInvocations = new AtomicInteger();
+            AtomicBoolean trackerCancelled = new AtomicBoolean();
+
+            ContinuousMessageStream<EventMessage> stream = ContinuousMessageStream.async(
+                    () -> pendingFetch,
+                    SimpleEntry::new,
+                    (ms, r) -> () -> trackerCancelled.compareAndSet(false, true)
+            );
+            stream.setCallback(callbackInvocations::incrementAndGet);
+            assertThat(callbackInvocations).hasValue(0);
+
+            // when
+            stream.close();
+
+            // then
+            assertThat(trackerCancelled).isTrue();
+            assertThat(pendingFetch.isCancelled()).isTrue();
+            assertThat(callbackInvocations).hasValue(1);
+            assertThat(stream.isCompleted()).isTrue();
+            assertThat(stream.error()).isEmpty();
+        }
+
+        @Test
+        void asyncFetchCompletionOnBackgroundThreadWakesConsumer() throws InterruptedException {
+            // given
+            EventMessage expected = createRandomMessage();
+            CountDownLatch callbackTriggered = new CountDownLatch(1);
+
+            ContinuousMessageStream<EventMessage> stream = ContinuousMessageStream.async(
+                    () -> CompletableFuture.supplyAsync(() -> List.of(expected)),
+                    SimpleEntry::new,
+                    (ms, r) -> () -> true
+            );
+
+            // when
+            stream.setCallback(callbackTriggered::countDown);
+
+            // then
+            assertThat(callbackTriggered.await(2, TimeUnit.SECONDS)).isTrue();
+            assertThat(stream.next())
+                    .isPresent()
+                    .get()
+                    .extracting(MessageStream.Entry::message)
+                    .isEqualTo(expected);
+        }
+    }
+
     /*
      * The new events callback is invoked by the storage engine's own threads (an event monitor or
      * a finalizer), and MessageStream requires such callbacks to be short. These tests block the
@@ -138,8 +317,7 @@ public class ContinuousMessageStreamTest extends MessageStreamTest<EventMessage>
     @Nested
     class WhenFetchIsInProgress {
 
-        private final CountDownLatch fetchStarted = new CountDownLatch(1);
-        private final CountDownLatch releaseFetch = new CountDownLatch(1);
+        private final CompletableFuture<List<EventMessage>> pendingFetch = new CompletableFuture<>();
         private final AtomicBoolean firstFetch = new AtomicBoolean(true);
         private final AtomicReference<Runnable> newEventsCallback = new AtomicReference<>();
 
@@ -147,15 +325,10 @@ public class ContinuousMessageStreamTest extends MessageStreamTest<EventMessage>
 
         @BeforeEach
         void setUp() {
-            stream = new ContinuousMessageStream<>(
-                () -> {
-                    if (firstFetch.getAndSet(false)) {
-                        fetchStarted.countDown();
-                        awaitRelease();
-                    }
-
-                    return List.of();
-                },
+            stream = ContinuousMessageStream.async(
+                () -> firstFetch.getAndSet(false)
+                        ? pendingFetch
+                        : CompletableFuture.completedFuture(List.of()),
                 m -> new SimpleEntry<>(m),
                 (ms, callback) -> {
                     newEventsCallback.set(callback);
@@ -167,15 +340,13 @@ public class ContinuousMessageStreamTest extends MessageStreamTest<EventMessage>
 
         @AfterEach
         void tearDown() {
-            releaseFetch.countDown();  // never leave the reader or signaller blocked when an assertion fails
+            pendingFetch.complete(List.of());
         }
 
         @Test
         void newEventsCallbackReturnsWithoutWaitingForTheFetch() throws InterruptedException {
             // given
-            Thread.ofPlatform().start(stream::hasNextAvailable);
-
-            assertThat(fetchStarted.await(5, TimeUnit.SECONDS)).isTrue();
+            stream.hasNextAvailable();
 
             // when
             Thread signaller = Thread.ofPlatform().start(newEventsCallback.get());
@@ -189,33 +360,42 @@ public class ContinuousMessageStreamTest extends MessageStreamTest<EventMessage>
             // given
             CountDownLatch consumerCalledBack = new CountDownLatch(1);
 
-            Thread.ofPlatform().start(() -> stream.setCallback(consumerCalledBack::countDown));
-
-            assertThat(fetchStarted.await(5, TimeUnit.SECONDS)).isTrue();
+            stream.setCallback(consumerCalledBack::countDown);
 
             // when
             Thread signaller = Thread.ofPlatform().start(newEventsCallback.get());
 
-            // signals for the fetch in progress, which may have missed the new events, must not be lost
-            await().until(() -> signaller.getState() == Thread.State.BLOCKED || !signaller.isAlive());
+            assertThat(signaller.join(Duration.ofSeconds(2))).isTrue();
 
-            releaseFetch.countDown();
+            pendingFetch.complete(List.of());
 
             // then
             assertThat(consumerCalledBack.await(5, TimeUnit.SECONDS)).isTrue();
         }
+    }
 
-        private void awaitRelease() {
-            try {
-                if (!releaseFetch.await(10, TimeUnit.SECONDS)) {
-                    throw new IllegalStateException("The fetch was never released.");
-                }
-            }
-            catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
+    @Nested
+    class WhenCreatedWithSynchronousFetcher {
 
-                throw new IllegalStateException(e);
-            }
+        @Test
+        void synchronousFetcherDeliversMessagesAndHandlesEmptyPoll() {
+            // given
+            EventMessage expected = createRandomMessage();
+            AtomicBoolean delivered = new AtomicBoolean(false);
+            ContinuousMessageStream<EventMessage> stream = new ContinuousMessageStream<>(
+                    () -> delivered.getAndSet(true) ? List.of() : List.of(expected),
+                    SimpleEntry::new,
+                    (ms, r) -> () -> true
+            );
+
+            // when / then
+            assertThat(stream.next())
+                    .isPresent()
+                    .get()
+                    .extracting(MessageStream.Entry::message)
+                    .isEqualTo(expected);
+            assertThat(stream.next()).isEmpty();
+            assertThat(stream.isCompleted()).isFalse();
         }
     }
 }
