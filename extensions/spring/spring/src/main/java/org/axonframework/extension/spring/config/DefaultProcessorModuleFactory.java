@@ -27,10 +27,12 @@ import org.axonframework.messaging.eventhandling.configuration.EventProcessorCon
 import org.axonframework.messaging.eventhandling.configuration.EventProcessorModule;
 import org.axonframework.messaging.eventhandling.processing.streaming.pooled.PooledStreamingEventProcessorConfiguration;
 import org.axonframework.messaging.eventhandling.processing.streaming.pooled.PooledStreamingEventProcessorModule;
+import org.axonframework.messaging.eventhandling.processing.subscribing.SubscribingEventProcessorConfiguration;
+import org.axonframework.messaging.eventhandling.processing.subscribing.SubscribingEventProcessorModule;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -65,33 +67,17 @@ public class DefaultProcessorModuleFactory implements ProcessorModuleFactory {
 
     private final List<EventProcessorDefinition> eventProcessorDefinitions;
     private final Map<String, EventProcessorSettings> allSettings;
-    private final List<PooledStreamingEventProcessorModule.Customization> extensionsCustomizations;
 
     /**
      * Creates a new factory with the given processor definitions and settings.
      *
-     * @param eventProcessorDefinitions The list of processor definitions that define handler assignment rules.
-     * @param settings                  The map of processor settings, keyed by processor name.
+     * @param eventProcessorDefinitions the list of processor definitions that define handler assignment rules
+     * @param settings                  the map of processor settings, keyed by processor name
      */
     public DefaultProcessorModuleFactory(List<EventProcessorDefinition> eventProcessorDefinitions,
                                          Map<String, EventProcessorSettings> settings) {
-        this(eventProcessorDefinitions, settings, Collections.emptyList());
-    }
-
-    /**
-     * Creates a new factory with the given processor definitions, settings, and additional customizations.
-     *
-     * @param eventProcessorDefinitions The list of processor definitions that define handler assignment rules.
-     * @param settings                  The map of processor settings, keyed by processor name.
-     * @param extensionsCustomizations  Additional {@link PooledStreamingEventProcessorModule.Customization} beans
-     *                                  (e.g., DLQ configuration) to apply to each processor during module creation.
-     */
-    public DefaultProcessorModuleFactory(List<EventProcessorDefinition> eventProcessorDefinitions,
-                                         Map<String, EventProcessorSettings> settings,
-                                         List<PooledStreamingEventProcessorModule.Customization> extensionsCustomizations) {
         this.eventProcessorDefinitions = eventProcessorDefinitions;
         this.allSettings = settings;
-        this.extensionsCustomizations = extensionsCustomizations;
     }
 
     /**
@@ -104,7 +90,9 @@ public class DefaultProcessorModuleFactory implements ProcessorModuleFactory {
      * invokes them.
      */
     @Override
-    public Set<EventProcessorModule> buildProcessorModules(Set<EventProcessorDefinition.EventHandlerDescriptor> handlers) {
+    public Set<EventProcessorModule> buildProcessorModules(
+            Set<EventProcessorDefinition.EventHandlerDescriptor> handlers
+    ) {
 
         Set<EventProcessorModule> modules = new LinkedHashSet<>();
 
@@ -132,10 +120,10 @@ public class DefaultProcessorModuleFactory implements ProcessorModuleFactory {
                 return (EventHandlingComponentsConfigurer.CompletePhase) resultOfRegistration;
             };
 
+            var definedMode = definitionFor(processorName).map(EventProcessorDefinition::mode).orElse(null);
             var settings = Optional.ofNullable(allSettings.get(processorName))
-                                   .orElseGet(() -> allSettings.get(EventProcessorSettings.DEFAULT));
-            var processorMode = definitionFor(processorName).map(EventProcessorDefinition::mode)
-                                                            .orElse(settings.processorMode());
+                                   .orElseGet(() -> defaultSettings(definedMode));
+            var processorMode = definedMode != null ? definedMode : settings.processorMode();
             EventProcessorModule module = switch (processorMode) {
                 case POOLED -> {
                     var moduleSettings = (EventProcessorSettings.PooledEventProcessorSettings) settings;
@@ -148,9 +136,6 @@ public class DefaultProcessorModuleFactory implements ProcessorModuleFactory {
                             (axonConfig, processorConfig) -> {
                                 var result = baseCustomization.apply(axonConfig, processorConfig);
                                 result = definitionCustomization.apply(result);
-                                for (var extension : extensionsCustomizations) {
-                                    result = extension.apply(axonConfig, result);
-                                }
                                 SpringCustomizations.requireResolvedTokenStore(processorName, result);
                                 return result;
                             };
@@ -162,11 +147,19 @@ public class DefaultProcessorModuleFactory implements ProcessorModuleFactory {
                 }
                 case SUBSCRIBING -> {
                     var moduleSettings = (EventProcessorSettings.SubscribingEventProcessorSettings) settings;
+                    var baseCustomization = SpringCustomizations.subscribingCustomizations(
+                            processorName, moduleSettings
+                    );
+                    UnaryOperator<SubscribingEventProcessorConfiguration> definitionCustomization =
+                            customizeConfiguration(processorName);
+                    SubscribingEventProcessorModule.Customization customization =
+                            (axonConfig, processorConfig) -> definitionCustomization.apply(
+                                    baseCustomization.apply(axonConfig, processorConfig)
+                            );
                     yield EventProcessorModule
                             .subscribing(processorName)
                             .eventHandlingComponents(componentRegistration)
-                            .customized(SpringCustomizations.subscribingCustomizations(processorName, moduleSettings)
-                                                            .andThen(customizeConfiguration(processorName)))
+                            .customized(customization)
                             .build();
                 }
             };
@@ -260,6 +253,26 @@ public class DefaultProcessorModuleFactory implements ProcessorModuleFactory {
                                       attrs -> !StringUtils.emptyOrNull((String) attrs.get("namespace"))
                               )
                               .map(attrs -> (String) attrs.get("namespace"));
+    }
+
+    /**
+     * Resolves the settings for a processor without settings of its own. These are the
+     * {@link EventProcessorSettings#DEFAULT} settings, unless the processor definition selects another mode than those
+     * settings have. In that case, the defaults of the selected mode apply, as the
+     * {@link EventProcessorSettings#DEFAULT} settings were built from the defaults of another mode.
+     *
+     * @param definedMode the mode selected by the processor definition, or {@code null} when there is none
+     * @return the settings the processor starts from
+     */
+    private EventProcessorSettings defaultSettings(EventProcessorSettings.@Nullable ProcessorMode definedMode) {
+        var fallback = allSettings.get(EventProcessorSettings.DEFAULT);
+        if (definedMode == null || definedMode == fallback.processorMode()) {
+            return fallback;
+        }
+        var key = definedMode == EventProcessorSettings.ProcessorMode.POOLED
+                ? EventProcessorSettings.DEFAULT_POOLED
+                : EventProcessorSettings.DEFAULT_SUBSCRIBING;
+        return allSettings.getOrDefault(key, fallback);
     }
 
     /**

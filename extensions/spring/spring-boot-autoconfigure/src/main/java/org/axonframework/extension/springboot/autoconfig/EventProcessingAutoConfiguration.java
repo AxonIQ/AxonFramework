@@ -21,7 +21,6 @@ import org.axonframework.extension.spring.config.EventProcessorDefinition;
 import org.axonframework.extension.spring.config.EventProcessorSettings;
 import org.axonframework.extension.spring.config.ProcessorModuleFactory;
 import org.axonframework.extension.springboot.EventProcessorProperties;
-import org.axonframework.messaging.eventhandling.processing.streaming.pooled.PooledStreamingEventProcessorModule;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -36,7 +35,7 @@ import java.util.Map;
  *
  * @author Milan Savic
  * @author Simon Zambrovski
- * @since 4.0
+ * @since 4.0.0
  */
 @AutoConfiguration
 @EnableConfigurationProperties(EventProcessorProperties.class)
@@ -52,9 +51,20 @@ public class EventProcessingAutoConfiguration {
     @Bean
     public EventProcessorSettings.MapWrapper eventProcessorSettings(Environment environment) {
         Map<String, EventProcessorSettings> map = EventProcessorProperties.getProcessors(environment);
-        // Retain the default behavior
-        map.putIfAbsent(EventProcessorSettings.DEFAULT, new EventProcessorProperties.ProcessorSettings());
-
+        // Set overall Processor default if absent
+        map.putIfAbsent(
+                EventProcessorSettings.DEFAULT,
+                EventProcessorProperties.getDefaultProcessor(environment, EventProcessorProperties.Mode.POOLED)
+        );
+        // Set Processor type specific defaults if absent
+        map.putIfAbsent(
+                EventProcessorSettings.DEFAULT_POOLED,
+                EventProcessorProperties.getDefaultProcessor(environment, EventProcessorProperties.Mode.POOLED)
+        );
+        map.putIfAbsent(
+                EventProcessorSettings.DEFAULT_SUBSCRIBING,
+                EventProcessorProperties.getDefaultProcessor(environment, EventProcessorProperties.Mode.SUBSCRIBING)
+        );
         return new EventProcessorSettings.MapWrapper(map);
     }
 
@@ -62,11 +72,8 @@ public class EventProcessingAutoConfiguration {
     @Bean
     ProcessorModuleFactory processorModuleFactory(
             List<EventProcessorDefinition> eventProcessorDefinitions,
-            EventProcessorSettings.MapWrapper eventProcessorSettings,
-            List<PooledStreamingEventProcessorModule.Customization> extensionsCustomizations
+            EventProcessorSettings.MapWrapper eventProcessorSettings
     ) {
-        return new DefaultProcessorModuleFactory(
-                eventProcessorDefinitions, eventProcessorSettings.settings(), extensionsCustomizations
-        );
+        return new DefaultProcessorModuleFactory(eventProcessorDefinitions, eventProcessorSettings.settings());
     }
 }
