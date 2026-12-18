@@ -1,7 +1,7 @@
 :navtitle: Event Sourcing
 = Event Sourcing
 
-This section describes the helpers for declaring and evolving event-sourced entities.
+This section describes the helpers for declaring and evolving event-sourced entities, and a tag resolver for Kotlin value classes.
 They live in the `org.axonframework.extension.kotlin.eventsourcing` package.
 
 [[entity-module]]
@@ -48,3 +48,57 @@ In the example below, a player joining always adds the player to the game, and s
 ----
 include::example$extensions/kotlin/eventsourcing/EvolveIfExamples.kt[tag=evolve-if,indent=0]
 ----
+
+[[tag-resolver]]
+== `AnnotationBasedKotlinTagResolver`
+
+On the JVM, Kotlin usually stores a `value class` property as its underlying value.
+`AnnotationBasedTagResolver` reads that value, so `@EventTag(key = "course") val courseId: CourseId` is tagged `course=<uuid>`.
+A tagged value class getter without a key usually also gets a mangled key, such as `courseId-<hash>`.
+
+`AnnotationBasedKotlinTagResolver` tags the value class itself, with its `toString()`, and drops the `-<hash>` from the key.
+A value class that is an `Iterable` or a `Map` is expanded, as `AnnotationBasedTagResolver` expands any `Iterable` or `Map`.
+Everything else is tagged as `AnnotationBasedTagResolver` tags it, except for two kinds of tagged member, which are rejected with a `KotlinTagResolutionException`: a member of a Kotlin class that is neither a property nor a function of the class or of its companion object, such as an enum entry, and the boxed getter that `@JvmExposeBoxed` adds.
+
+|===
+|`CourseId(val uuid: UUID)` |`AnnotationBasedTagResolver` |`AnnotationBasedKotlinTagResolver`
+
+|with `override fun toString() = "course-$uuid"` |`course=<uuid>` |`course=course-<uuid>`
+|without its own `toString()` |`course=<uuid>` |`course=CourseId(uuid=<uuid>)`
+|===
+
+Build your own criteria from the value class too: `Tag.of("course", courseId.toString())`, not `courseId.uuid.toString()`.
+An entity finds its events through its default criteria only when its id gives the same text as their tag.
+Read the id with `@InjectEntity(idProperty = ...)` and register the entity with the value class as its id type, or override `toString()` of the value class to return the text of the underlying value.
+`@TargetEntityId` reads the underlying value, so without that `toString()` the entity does not see the events this resolver tags, and a creation command for an existing id can be accepted again.
+
+Register the resolver through the configuration API:
+
+[source,kotlin]
+----
+include::example$extensions/kotlin/eventsourcing/TagResolverExamples.kt[tag=register-kotlin-tag-resolver,indent=0]
+----
+
+With Spring Boot, declare a bean of type `TagResolver` that returns an `AnnotationBasedKotlinTagResolver`, as described in xref:events:event-publishing.adoc#event_tagging[Event tagging].
+
+[IMPORTANT]
+====
+Tags are stored with the events, so the Kotlin extension never registers this resolver for you.
+Switching changes the tags of new events only, so register it before the first event is stored, or migrate the stored events to the new tags when you switch.
+
+Until they are migrated, an entity still reads both kinds of event if its xref:events:event-store-internals.adoc#event_criteria[`@EventCriteriaBuilder`] returns criteria that match the old and the new tag, key and value:
+
+[source,kotlin]
+----
+include::example$extensions/kotlin/eventsourcing/TagResolverExamples.kt[tag=migration-criteria,indent=0]
+----
+
+Kotlin compiles a builder that takes a value class to a method that takes the underlying value, and core calls it only for an id of that type.
+With the value class as the id type of the entity, read through `@InjectEntity(idProperty = ...)`, the id arrives boxed, so declare the parameter of the builder as `Any` and cast it.
+
+These criteria are a stopgap with limits.
+Each of them must select the events of that id only, as with the UUID-based ids of this page.
+An old value of one id that equals a new value of another, or the item tags of a wrapped collection, can select other ids.
+A command that creates an entity without loading it first does not use them, so it does not see the old events of that id.
+With `AggregateBasedJpaEventStorageEngine` the tag value is the aggregate identifier, so the old and the new value are two aggregates: matching both neither joins them into one ordered history nor checks a conflict between them, so migrate the stored events there.
+====

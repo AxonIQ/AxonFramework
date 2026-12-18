@@ -241,6 +241,12 @@ When an `OrderPlacedEvent` is appended, the `TagResolver` automatically extracts
 
 The `@EventTag` annotation can also be placed on methods, and it can be repeated to derive several tags from the same member.
 
+[NOTE]
+====
+With the default `AnnotationBasedTagResolver`, the tag of a Kotlin `value class` property usually holds the `toString()` of the underlying value, not of the value class.
+To tag it with the `toString()` of the value class, register the xref:extensions:kotlin/eventsourcing.adoc#tag-resolver[`AnnotationBasedKotlinTagResolver`] of the Kotlin extension.
+====
+
 When the same tag occurs in many events, you can define your own annotation and meta-annotate it with `@EventTag`:
 
 [source,java]
