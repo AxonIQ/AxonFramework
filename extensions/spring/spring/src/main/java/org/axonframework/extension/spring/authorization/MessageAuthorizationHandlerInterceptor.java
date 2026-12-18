@@ -36,17 +36,26 @@ import java.util.stream.Collectors;
 /**
  * A {@link MessageHandlerInterceptor} that verifies authorization based on {@link Secured} annotations on the payload
  * of {@link Message Messages}.
+ * <p>
+ * The check relies on {@link Message#payloadType()}, which is a serialized type such as {@code byte[]} for messages
+ * received from a distributed bus or read from an event store. The check is skipped for those messages.
+ * {@link SecuredMessageHandlerDefinition} secures handlers through the payload type they declare, which does not have
+ * this limitation, and is registered automatically by the Spring Boot starter.
  *
- * @param <T> The message type this interceptor can process
+ * @param <M> The message type this interceptor can process
  * @author Roald Bankras
  * @since 4.11.0
+ * @deprecated in favor of {@link SecuredMessageHandlerDefinition}, which applies {@link Secured} annotations on the
+ * payload type a handler declares
  */
+@Deprecated(since = "5.5.0", forRemoval = true)
 public class MessageAuthorizationHandlerInterceptor<M extends Message> implements MessageHandlerInterceptor<M> {
 
     /**
      * Metadata key for authorities.
      */
-    public static final String METADATA_AUTHORITIES_KEY = "authorities";
+    public static final String METADATA_AUTHORITIES_KEY =
+            MessageAuthorizationDispatchInterceptor.METADATA_AUTHORITIES_KEY;
     private static final Logger logger = LoggerFactory.getLogger(MessageAuthorizationHandlerInterceptor.class);
 
     @Override
