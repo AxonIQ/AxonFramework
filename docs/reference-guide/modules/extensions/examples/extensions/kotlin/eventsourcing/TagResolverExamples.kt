@@ -23,7 +23,6 @@ import org.axonframework.messaging.eventstreaming.EventCriteria
 import org.axonframework.messaging.eventstreaming.Tag
 import java.util.UUID
 
-// tag::value-class-tag[]
 @JvmInline
 value class CourseId(val uuid: UUID) {
     override fun toString() = "course-$uuid"
@@ -32,10 +31,6 @@ value class CourseId(val uuid: UUID) {
 data class CourseCreated(@EventTag(key = "course") val courseId: CourseId)
 
 val courseId = CourseId(UUID.randomUUID())
-
-// Selects the events above only when they were tagged by AnnotationBasedKotlinTagResolver
-val courseCriteria: EventCriteria = EventCriteria.havingTags(Tag.of("course", courseId.toString()))
-// end::value-class-tag[]
 
 // tag::register-kotlin-tag-resolver[]
 val configurer: EventSourcingConfigurer = EventSourcingConfigurer.create()
