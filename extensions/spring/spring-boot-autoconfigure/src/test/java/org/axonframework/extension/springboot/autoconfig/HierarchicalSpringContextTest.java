@@ -107,8 +107,10 @@ public class HierarchicalSpringContextTest {
         });
     }
 
+    // Excluding the SecurityAutoConfiguration ensures we don't get a MessageAuthorizationDispatchInterceptor leading to an InterceptingCommandBus.
+    // This is required for the parent context too, as the child context autowires the interceptors of its parent.
     @Configuration("child")
-    @EnableAutoConfiguration
+    @EnableAutoConfiguration(exclude = SecurityAutoConfiguration.class)
     public static class ChildContext {
 
         @Bean
@@ -130,7 +132,7 @@ public class HierarchicalSpringContextTest {
     }
 
     @Configuration("parent")
-    @EnableAutoConfiguration
+    @EnableAutoConfiguration(exclude = SecurityAutoConfiguration.class)
     public static class ParentContext {
 
         @Bean
