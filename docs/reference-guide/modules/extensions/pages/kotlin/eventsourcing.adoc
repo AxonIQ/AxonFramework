@@ -84,16 +84,18 @@ With Spring Boot, declare a bean of type `TagResolver` that returns an `Annotati
 [IMPORTANT]
 ====
 Tags are stored with the events, so the Kotlin extension never registers this resolver for you.
-Switching changes the tags of new events only, so register it before the first event is stored.
-If events are already stored, build criteria that match both the old and the new tag, key and value, as long as each of them selects the events of that id only, as with the UUID-based ids of this page:
+Switching changes the tags of new events only, so register it before the first event is stored, or migrate the stored events to the new tags when you switch.
+
+Until they are migrated, an entity still reads both kinds of event if its xref:events:event-store-internals.adoc#event_criteria[`@EventCriteriaBuilder`] returns criteria that match the old and the new tag, key and value:
 
 [source,kotlin]
 ----
 include::example$extensions/kotlin/eventsourcing/TagResolverExamples.kt[tag=migration-criteria,indent=0]
 ----
 
-If an old value of one id can equal a new value of another, or the old item tags of a wrapped collection can select another id, migrate the stored events instead.
-These criteria do not protect a command that creates an entity without loading it first.
-With `AggregateBasedJpaEventStorageEngine` the tag value is the aggregate identifier, so a switch that changes the tag value starts a new aggregate with its own sequence.
-Matching both values there neither joins the two into one ordered history nor checks a conflict between them, so register the resolver before the first event, or migrate the stored events.
+These criteria are a stopgap with limits.
+Each of them must select the events of that id only, as with the UUID-based ids of this page.
+An old value of one id that equals a new value of another, or the item tags of a wrapped collection, can select other ids.
+A command that creates an entity without loading it first does not use them, so it does not see the old events of that id.
+With `AggregateBasedJpaEventStorageEngine` the tag value is the aggregate identifier, so the old and the new value are two aggregates: matching both neither joins them into one ordered history nor checks a conflict between them, so migrate the stored events there.
 ====
