@@ -85,14 +85,15 @@ With Spring Boot, declare a bean of type `TagResolver` that returns an `Annotati
 ====
 Tags are stored with the events, so the Kotlin extension never registers this resolver for you.
 Switching changes the tags of new events only, so register it before the first event is stored.
-If events are already stored, build criteria that match both the old and the new tag, key and value, as long as no old tag value of one id can equal the new tag value of another, as with the UUID-based ids of this page:
+If events are already stored, build criteria that match both the old and the new tag, key and value, as long as each of them selects the events of that id only, as with the UUID-based ids of this page:
 
 [source,kotlin]
 ----
 include::example$extensions/kotlin/eventsourcing/TagResolverExamples.kt[tag=migration-criteria,indent=0]
 ----
 
-This does not protect a command that creates an entity without loading it first.
+If an old value of one id can equal a new value of another, or the old item tags of a wrapped collection can select another id, migrate the stored events instead.
+These criteria do not protect a command that creates an entity without loading it first.
 With `AggregateBasedJpaEventStorageEngine` the tag value is the aggregate identifier, so a switch that changes the tag value starts a new aggregate with its own sequence.
-Matching both values does not join the two there, so register the resolver before the first event, or migrate the stored events.
+Matching both values there neither joins the two into one ordered history nor checks a conflict between them, so register the resolver before the first event, or migrate the stored events.
 ====
