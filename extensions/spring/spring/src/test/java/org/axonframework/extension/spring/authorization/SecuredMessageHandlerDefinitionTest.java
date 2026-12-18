@@ -318,21 +318,21 @@ class SecuredMessageHandlerDefinitionTest {
         }
 
         @Test
-        void methodLevelAnnotationTakesPrecedenceOverPayloadLevel() throws NoSuchMethodException {
+        void payloadLevelAnnotationTakesPrecedenceOverMethodLevel() throws NoSuchMethodException {
             // given
             var target = new PayloadSecuredHandler();
             var handler = testSubject.wrapHandler(handler(PayloadSecuredHandler.class, "handleOverride",
                                                           SecuredPayload.class));
 
             // when
-            handler.handle(securedMessage("ROLE_METHOD"), new StubProcessingContext(), target)
+            handler.handle(securedMessage("ROLE_ADMIN"), new StubProcessingContext(), target)
                    .first().asCompletableFuture()
                    .orTimeout(5, java.util.concurrent.TimeUnit.SECONDS).join();
 
             // then
             assertThat(target.invocations).isEqualTo(1);
             assertThatThrownBy(() -> resolve(
-                    handler.handle(message("ROLE_ADMIN"), new StubProcessingContext(), target)))
+                    handler.handle(securedMessage("ROLE_METHOD"), new StubProcessingContext(), target)))
                     .isInstanceOf(UnauthorizedMessageException.class);
         }
 
