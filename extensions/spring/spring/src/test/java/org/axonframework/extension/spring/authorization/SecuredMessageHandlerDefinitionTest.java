@@ -16,11 +16,13 @@
 package org.axonframework.extension.spring.authorization;
 
 import org.axonframework.common.AxonConfigurationException;
+import org.axonframework.common.FutureUtils;
 import org.axonframework.eventsourcing.annotation.EventSourcingHandler;
 import org.axonframework.messaging.commandhandling.GenericCommandMessage;
 import org.axonframework.messaging.commandhandling.annotation.CommandHandler;
 import org.axonframework.messaging.core.ClassBasedMessageTypeResolver;
 import org.axonframework.messaging.core.Message;
+import org.axonframework.messaging.core.MessageStream;
 import org.axonframework.messaging.core.MessageType;
 import org.axonframework.messaging.core.Metadata;
 import org.axonframework.messaging.core.annotation.AnnotatedMessageHandlingMemberDefinition;
@@ -51,11 +53,36 @@ class SecuredMessageHandlerDefinitionTest {
             var handler = testSubject.wrapHandler(handler(MethodSecured.class, "handle"));
 
             // when / then
-            assertThatThrownBy(() -> handler.handle(
+            assertThatThrownBy(() -> resolve(handler.handle(
                     message("ROLE_USER"),
                     new StubProcessingContext(),
-                    new MethodSecured()
-            )).isInstanceOf(UnauthorizedMessageException.class);
+                    new MethodSecured())))
+                    .isInstanceOf(UnauthorizedMessageException.class);
+        }
+
+        @Test
+        void failsTheReturnedStreamInsteadOfThrowingForUnauthorizedMessage() throws NoSuchMethodException {
+            // given
+            var handler = testSubject.wrapHandler(handler(MethodSecured.class, "handle"));
+
+            // when
+            var result = handler.handle(message("ROLE_USER"), new StubProcessingContext(), new MethodSecured());
+
+            // then
+            assertThatThrownBy(() -> resolve(result)).isInstanceOf(UnauthorizedMessageException.class);
+        }
+
+        @Test
+        void failsTheReturnedStreamForMessageWithoutAuthoritiesMetadata() throws NoSuchMethodException {
+            // given
+            var handler = testSubject.wrapHandler(handler(MethodSecured.class, "handle"));
+            var message = new GenericCommandMessage(new MessageType("command"), "payload");
+
+            // when
+            var result = handler.handle(message, new StubProcessingContext(), new MethodSecured());
+
+            // then
+            assertThatThrownBy(() -> resolve(result)).isInstanceOf(UnauthorizedMessageException.class);
         }
 
         @Test
@@ -95,11 +122,11 @@ class SecuredMessageHandlerDefinitionTest {
             var handler = testSubject.wrapHandler(handler(ClassSecured.class, "handle"));
 
             // when / then
-            assertThatThrownBy(() -> handler.handle(
+            assertThatThrownBy(() -> resolve(handler.handle(
                     message("ROLE_USER"),
                     new StubProcessingContext(),
-                    new ClassSecured()
-            )).isInstanceOf(UnauthorizedMessageException.class);
+                    new ClassSecured())))
+                    .isInstanceOf(UnauthorizedMessageException.class);
         }
 
         @Test
@@ -109,7 +136,7 @@ class SecuredMessageHandlerDefinitionTest {
             var message = new GenericCommandMessage(new MessageType("command"), "payload");
 
             // when / then
-            assertThatThrownBy(() -> handler.handle(message, new StubProcessingContext(), new ClassSecured()))
+            assertThatThrownBy(() -> resolve(handler.handle(message, new StubProcessingContext(), new ClassSecured())))
                     .isInstanceOf(UnauthorizedMessageException.class);
         }
 
@@ -125,7 +152,8 @@ class SecuredMessageHandlerDefinitionTest {
 
             // then
             assertThat(target.invocations).isEqualTo(1);
-            assertThatThrownBy(() -> handler.handle(message("ROLE_CLASS"), new StubProcessingContext(), target))
+            assertThatThrownBy(() -> resolve(
+                    handler.handle(message("ROLE_CLASS"), new StubProcessingContext(), target)))
                     .isInstanceOf(UnauthorizedMessageException.class);
         }
     }
@@ -165,9 +193,11 @@ class SecuredMessageHandlerDefinitionTest {
             var target = new ClassSecuredWithEventSourcingHandler();
 
             // when / then
-            assertThatThrownBy(() -> commandHandler.handle(message("ROLE_USER"), new StubProcessingContext(), target))
+            assertThatThrownBy(() -> resolve(
+                    commandHandler.handle(message("ROLE_USER"), new StubProcessingContext(), target)))
                     .isInstanceOf(UnauthorizedMessageException.class);
-            assertThatThrownBy(() -> eventHandler.handle(message("ROLE_USER"), new StubProcessingContext(), target))
+            assertThatThrownBy(() -> resolve(
+                    eventHandler.handle(message("ROLE_USER"), new StubProcessingContext(), target)))
                     .isInstanceOf(UnauthorizedMessageException.class);
         }
     }
@@ -181,11 +211,11 @@ class SecuredMessageHandlerDefinitionTest {
             var handler = testSubject.wrapHandler(handler(InheritsClassSecured.class, "handle"));
 
             // when / then
-            assertThatThrownBy(() -> handler.handle(
+            assertThatThrownBy(() -> resolve(handler.handle(
                     message("ROLE_USER"),
                     new StubProcessingContext(),
-                    new InheritsClassSecured()
-            )).isInstanceOf(UnauthorizedMessageException.class);
+                    new InheritsClassSecured())))
+                    .isInstanceOf(UnauthorizedMessageException.class);
         }
 
         @Test
@@ -194,11 +224,11 @@ class SecuredMessageHandlerDefinitionTest {
             var handler = testSubject.wrapHandler(handler(ImplementsSecuredInterface.class, "handle"));
 
             // when / then
-            assertThatThrownBy(() -> handler.handle(
+            assertThatThrownBy(() -> resolve(handler.handle(
                     message("ROLE_USER"),
                     new StubProcessingContext(),
-                    new ImplementsSecuredInterface()
-            )).isInstanceOf(UnauthorizedMessageException.class);
+                    new ImplementsSecuredInterface())))
+                    .isInstanceOf(UnauthorizedMessageException.class);
         }
 
         @Test
@@ -227,8 +257,8 @@ class SecuredMessageHandlerDefinitionTest {
             var handler = testSubject.wrapHandler(handler(ImplementsAgreeingSecuredInterfaces.class, "handle"));
 
             // when / then
-            assertThatThrownBy(() -> handler.handle(message("ROLE_USER"), new StubProcessingContext(),
-                                                    new ImplementsAgreeingSecuredInterfaces()))
+            assertThatThrownBy(() -> resolve(handler.handle(message("ROLE_USER"), new StubProcessingContext(),
+                                                    new ImplementsAgreeingSecuredInterfaces())))
                     .isInstanceOf(UnauthorizedMessageException.class);
         }
 
@@ -238,12 +268,95 @@ class SecuredMessageHandlerDefinitionTest {
             var handler = testSubject.wrapHandler(handler(ImplementsSecuredMethodInterface.class, "handle"));
 
             // when / then
-            assertThatThrownBy(() -> handler.handle(
+            assertThatThrownBy(() -> resolve(handler.handle(
                     message("ROLE_USER"),
                     new StubProcessingContext(),
-                    new ImplementsSecuredMethodInterface()
-            )).isInstanceOf(UnauthorizedMessageException.class);
+                    new ImplementsSecuredMethodInterface())))
+                    .isInstanceOf(UnauthorizedMessageException.class);
         }
+    }
+
+    @Nested
+    class PayloadLevel {
+
+        @Test
+        void rejectsMessageWithoutRequiredAuthorityForHandlerDeclaringSecuredPayload() throws NoSuchMethodException {
+            // given
+            var handler = testSubject.wrapHandler(handler(PayloadSecuredHandler.class, "handle", SecuredPayload.class));
+
+            // when / then
+            assertThatThrownBy(() -> resolve(handler.handle(message("ROLE_USER"), new StubProcessingContext(),
+                                                    new PayloadSecuredHandler())))
+                    .isInstanceOf(UnauthorizedMessageException.class);
+        }
+
+        @Test
+        void acceptsMessageWithRequiredAuthorityForHandlerDeclaringSecuredPayload() throws NoSuchMethodException {
+            // given
+            var target = new PayloadSecuredHandler();
+            var handler = testSubject.wrapHandler(handler(PayloadSecuredHandler.class, "handle", SecuredPayload.class));
+
+            // when
+            handler.handle(securedMessage("ROLE_ADMIN"), new StubProcessingContext(), target)
+                   .first().asCompletableFuture()
+                   .orTimeout(5, java.util.concurrent.TimeUnit.SECONDS).join();
+
+            // then
+            assertThat(target.invocations).isEqualTo(1);
+        }
+
+        @Test
+        void leavesHandlerDeclaringAnotherRepresentationUntouched() throws NoSuchMethodException {
+            // given
+            var original = handler(PayloadSecuredHandler.class, "handleRaw", String.class);
+
+            // when
+            var result = testSubject.wrapHandler(original);
+
+            // then the payload class is not part of what this handler declares
+            assertThat(result).isSameAs(original);
+        }
+
+        @Test
+        void methodLevelAnnotationTakesPrecedenceOverPayloadLevel() throws NoSuchMethodException {
+            // given
+            var target = new PayloadSecuredHandler();
+            var handler = testSubject.wrapHandler(handler(PayloadSecuredHandler.class, "handleOverride",
+                                                          SecuredPayload.class));
+
+            // when
+            handler.handle(securedMessage("ROLE_METHOD"), new StubProcessingContext(), target)
+                   .first().asCompletableFuture()
+                   .orTimeout(5, java.util.concurrent.TimeUnit.SECONDS).join();
+
+            // then
+            assertThat(target.invocations).isEqualTo(1);
+            assertThatThrownBy(() -> resolve(
+                    handler.handle(message("ROLE_ADMIN"), new StubProcessingContext(), target)))
+                    .isInstanceOf(UnauthorizedMessageException.class);
+        }
+
+        @Test
+        void doesNotGuardEventSourcingHandlerDeclaringSecuredPayload() throws NoSuchMethodException {
+            // given
+            var original = handler(PayloadSecuredHandler.class, "source", SecuredPayload.class);
+
+            // when
+            var result = testSubject.wrapHandler(original);
+
+            // then
+            assertThat(result).isSameAs(original);
+        }
+    }
+
+    private static void resolve(MessageStream<?> stream) {
+        FutureUtils.joinAndUnwrap(stream.first().asCompletableFuture());
+    }
+
+    private static Message securedMessage(String authorities) {
+        return new GenericCommandMessage(
+                new MessageType("command"), new SecuredPayload("value"), Metadata.with("authorities", authorities)
+        );
     }
 
     private static Message message(String authorities) {
@@ -254,9 +367,14 @@ class SecuredMessageHandlerDefinitionTest {
 
     private static <T> MessageHandlingMember<T> handler(Class<T> type, String methodName)
             throws NoSuchMethodException {
+        return handler(type, methodName, String.class);
+    }
+
+    private static <T> MessageHandlingMember<T> handler(Class<T> type, String methodName, Class<?> payloadType)
+            throws NoSuchMethodException {
         return new AnnotatedMessageHandlingMemberDefinition().<T>createHandler(
                 type,
-                type.getDeclaredMethod(methodName, String.class),
+                type.getDeclaredMethod(methodName, payloadType),
                 ClasspathParameterResolverFactory.forClass(type),
                 result -> resolveToStream(result, new ClassBasedMessageTypeResolver())
         ).orElseThrow();
@@ -405,6 +523,35 @@ class SecuredMessageHandlerDefinitionTest {
         @Override
         @CommandHandler
         public void handle(String command) {
+        }
+    }
+
+    @Secured("ROLE_ADMIN")
+    record SecuredPayload(String value) {
+
+    }
+
+    static class PayloadSecuredHandler {
+
+        int invocations;
+
+        @CommandHandler
+        public void handle(SecuredPayload command) {
+            invocations++;
+        }
+
+        @CommandHandler(commandName = "securedPayload")
+        public void handleRaw(String command) {
+        }
+
+        @Secured("ROLE_METHOD")
+        @CommandHandler
+        public void handleOverride(SecuredPayload command) {
+            invocations++;
+        }
+
+        @EventSourcingHandler
+        public void source(SecuredPayload event) {
         }
     }
 }
