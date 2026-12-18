@@ -47,6 +47,7 @@ class MessageAuthorizationDispatchInterceptorTest {
     @Test
     void storesAuthenticationNameAndAuthoritiesInMetadata() {
         // given
+        testSubject = new MessageAuthorizationDispatchInterceptor<>(true);
         SecurityContextHolder.getContext().setAuthentication(
                 new TestingAuthenticationToken("alice", "credentials", "ROLE_USER", "ROLE_ADMIN")
         );
@@ -62,6 +63,7 @@ class MessageAuthorizationDispatchInterceptorTest {
     @Test
     void doesNotSerializeThePrincipalIntoMetadata() {
         // given
+        testSubject = new MessageAuthorizationDispatchInterceptor<>(true);
         SecurityContextHolder.getContext().setAuthentication(
                 new TestingAuthenticationToken(
                         new RichPrincipal("alice", "secret-bearer-token"),
@@ -79,9 +81,8 @@ class MessageAuthorizationDispatchInterceptorTest {
     }
 
     @Test
-    void omitsUsernameWhenDisabled() {
+    void omitsUsernameByDefault() {
         // given
-        testSubject = new MessageAuthorizationDispatchInterceptor<>(false);
         SecurityContextHolder.getContext().setAuthentication(
                 new TestingAuthenticationToken("alice", "credentials", "ROLE_USER", "ROLE_ADMIN")
         );
@@ -92,6 +93,21 @@ class MessageAuthorizationDispatchInterceptorTest {
         // then
         assertThat(result.metadata()).doesNotContainKey("username");
         assertThat(result.metadata().get("authorities")).isEqualTo("ROLE_USER,ROLE_ADMIN");
+    }
+
+    @Test
+    void omitsUsernameWhenDisabledExplicitly() {
+        // given
+        testSubject = new MessageAuthorizationDispatchInterceptor<>(false);
+        SecurityContextHolder.getContext().setAuthentication(
+                new TestingAuthenticationToken("alice", "credentials", "ROLE_USER")
+        );
+
+        // when
+        CommandMessage result = intercept();
+
+        // then
+        assertThat(result.metadata()).doesNotContainKey("username");
     }
 
     @Test
