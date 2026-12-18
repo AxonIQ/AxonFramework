@@ -8,43 +8,45 @@ This page assumes the Spring extension, either through `axon-spring` or the `axo
 Both declare Spring Security as an optional dependency, so add `spring-security-core` to your project yourself.
 The components are only available, and the secured handler definition only registered, when it is on the classpath.
 
-Three components make this work.
-The registration described below is done by the `axon-spring-boot-starter`.
-With `axon-spring` alone, none of the three is registered, so register them through the configuration API yourself.
+Two components make this work.
+The `axon-spring-boot-starter` registers both when Spring Security's `@Secured` annotation is on the classpath.
+With `axon-spring` alone, neither is registered, so register them through the configuration API yourself.
 
 [cols="2,3",options="header"]
 |===
 |Component |Purpose
 
 |`SecuredMessageHandlerDefinition`
-|Enforces `@Secured` on message handlers.
-Registered automatically by the Spring Boot starter when Spring Security's `@Secured` annotation is on the classpath.
+|Enforces `@Secured` on message handlers, and on the payload class a handler declares.
+Registered automatically by the Spring Boot starter.
 
 |`MessageAuthorizationDispatchInterceptor`
 |Adds the `username` and `authorities` of the current `Authentication` to the metadata of every dispatched message.
-Declare it as a bean to have it registered with the dispatch interceptor registry.
-
-|`MessageAuthorizationHandlerInterceptor`
-|Enforces `@Secured` on the payload class of handled messages.
-Declare it as a bean to have it registered with the handler interceptor registry.
+Registered automatically by the Spring Boot starter for all message types.
+Declare your own `MessageAuthorizationDispatchInterceptor` bean to replace it.
 |===
 
 == Propagating the authentication
 
-The `MessageAuthorizationDispatchInterceptor` by default stores the following in the metadata of each message, when an `Authentication` is present:
+The `MessageAuthorizationDispatchInterceptor` stores the following in the metadata of each message, when an `Authentication` is present:
 
-* `username`: the result of `Authentication#getName()`.
 * `authorities`: the comma-separated authorities of the `Authentication`.
+* `username`: the result of `Authentication#getName()`, only when enabled.
+
+The `username` is left out by default.
+Set `axon.security.include-username` to `true` to add it to the interceptor the Spring Boot starter registers.
+When constructing the `MessageAuthorizationDispatchInterceptor` yourself, pass `true` for the `includeUsername` parameter instead.
 
 Note that Spring Security will have the `Authentication#getName()` as the username for a `UserDetails`, `AuthenticatedPrincipal` or `java.security.Principal` principal.
 For any other principal, `getName()` tends to default to the `toString()` of the principal, which may include a token.
-Adding the token to your `Metadata` is in mostly any case  not desired, of course.
+Adding the token to your `Metadata` is in mostly any case not desired, of course.
 Thus, when using a custom principal, implement `java.security.Principal` or `AuthenticatedPrincipal` so only its name is stored.
-Or, disable attaching the `username`/`Authentication#getName()` entirely, by constructing the `MessageAuthorizationDispatchInterceptor` with `false` for the `includeUsername` parameter.
+Only enable the `username` when your principals meet that requirement.
 
 NOTE: An interceptor declared for `Message`, as in the sample below, applies to commands, events, and queries alike.
-Events published while an `Authentication` is present therefore store the `username` and `authorities` in the event store, without any xref:messaging-concepts:message-correlation.adoc#correlation_data_provider[correlation data provider].
-To exclude the `username` for event storage, you can construct the interceptor with `false` for the `includeUsername` parameter to leave it out.
+Events published while an `Authentication` is present therefore store the `authorities`, and the `username` if enabled, in the event store, without any xref:messaging-concepts:message-correlation.adoc#correlation_data_provider[correlation data provider].
+
+To replace the interceptor the starter registers, for example to always include the `username`, declare your own bean:
 
 [source,java]
 ----
@@ -55,19 +57,23 @@ include::example$extensions/spring/security/SecurityConfiguration.java[tag=dispa
 
 Annotate a message handler with `@Secured` to require at least one of the listed authorities in the `authorities` metadata of the handled message.
 A message that has none of the required authorities, or no `authorities` metadata at all, is rejected with an `UnauthorizedMessageException` and the handler is not invoked.
+The exception does not name the required authorities, as to not expose these details unexpectedly.
 
 [source,java]
 ----
 include::example$extensions/spring/security/AccountCommandHandler.java[tag=method-level,indent=0]
 ----
 
-The annotation can be placed on the handler method or on the class declaring it.
+The annotation can be placed on the payload class the handler declares, on the handler method, or on the class declaring it.
 The first one found is used, in this order:
 
+. The payload class the handler declares.
 . The handler method, including the methods it overrides or implements in super classes and interfaces.
 . The class declaring the handler, including its super classes and interfaces.
 
-An annotation on the method therefore replaces the one on the class instead of adding to it.
+Annotations are never combined.
+An annotation on the payload class replaces the one on the method, and an annotation on the method replaces the one on the class.
+Only the authorities of the annotation that is used are checked.
 When several interfaces or super types at the same level declare `@Secured` with different authorities, registering the handler fails with an `AxonConfigurationException`.
 Declare `@Secured` on the handler method or class itself to resolve the conflict.
 Entities, which Axon instantiates itself and Spring therefore cannot proxy, are secured the same way.
@@ -80,7 +86,15 @@ They evolve an entity from events that already happened, and those events carry 
 include::example$extensions/spring/security/Account.java[tag=class-level,indent=0]
 ----
 
-To secure every handler of a message regardless of where it is handled, annotate the payload class instead and declare the `MessageAuthorizationHandlerInterceptor`.
+Annotate a message class with `@Secured` to secure every handler that declares that class as its payload.
+
+[source,java]
+----
+include::example$extensions/spring/security/AccountFreezeHandler.java[tag=payload-level,indent=0]
+----
+
+A handler that declares another representation of the message, such as a `JsonNode` or `Map`, or no payload at all, is not secured through the message class.
+Place `@Secured` on such a handler instead.
 
 == Trust model
 

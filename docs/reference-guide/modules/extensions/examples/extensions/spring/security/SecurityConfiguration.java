@@ -27,7 +27,7 @@ class SecurityConfiguration {
 
     @Bean
     public MessageAuthorizationDispatchInterceptor<Message> authorizationDispatchInterceptor() {
-        return new MessageAuthorizationDispatchInterceptor<>();
+        return new MessageAuthorizationDispatchInterceptor<>(true);
     }
 }
 // end::dispatch-interceptor-bean[]
