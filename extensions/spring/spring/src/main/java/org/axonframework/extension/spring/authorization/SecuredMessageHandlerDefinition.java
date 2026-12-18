@@ -47,13 +47,13 @@ import static org.axonframework.extension.spring.authorization.MessageAuthorizat
  * A {@link HandlerEnhancerDefinition} that verifies authorization based on the {@link Secured} annotation of a message
  * handler.
  * <p>
- * The annotation is resolved from the most specific to the least specific location. First the handler method itself
- * is inspected, including the methods it overrides or implements in super types. When none of those carry the
- * annotation, the class declaring the handler is inspected, including its super classes and interfaces. Finally, the
- * payload type the handler declares is inspected, so annotating a message class secures every handler that declares
- * that class. Handlers that declare another representation of the message, such as a {@code JsonNode} or
- * {@code Map}, or no payload at all, are not secured through the payload type. The first annotation found wins, so a
- * method-level {@code @Secured} replaces, rather than adds to, a class-level or payload-level one.
+ * The annotation is resolved in a fixed order. First the payload type the handler declares is inspected, so annotating
+ * a message class secures every handler that declares that class. Handlers that declare another representation of the
+ * message, such as a {@code JsonNode} or {@code Map}, or no payload at all, are not secured through the payload type.
+ * When the payload type does not carry the annotation, the handler method itself is inspected, including the methods
+ * it overrides or implements in super types. Finally, the class declaring the handler is inspected, including its
+ * super classes and interfaces. The first annotation found wins, so a payload-level {@code @Secured} replaces, rather
+ * than adds to, a method-level or class-level one.
  * <p>
  * Like Spring Security, competing annotations are rejected: when several interfaces or super types at the same level
  * declare {@code @Secured} with different authorities, wrapping the handler fails with an
@@ -97,8 +97,8 @@ public class SecuredMessageHandlerDefinition implements HandlerEnhancerDefinitio
     private static Optional<Secured> findSecured(Executable executable,
                                                  Class<?> declaringClass,
                                                  Class<?> payloadType) {
-        return findUniqueSecured(executable).or(() -> findUniqueSecured(declaringClass))
-                                            .or(() -> findUniqueSecured(payloadType));
+        return findUniqueSecured(payloadType).or(() -> findUniqueSecured(executable))
+                                             .or(() -> findUniqueSecured(declaringClass));
     }
 
     private static Optional<Secured> findUniqueSecured(AnnotatedElement element) {
