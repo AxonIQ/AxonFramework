@@ -16,8 +16,6 @@
 
 package org.axonframework.eventsourcing.eventstore;
 
-import org.axonframework.messaging.core.MessageType;
-import org.axonframework.messaging.eventhandling.GenericEventMessage;
 import org.axonframework.messaging.eventstreaming.Tag;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.io.TempDir;
@@ -33,7 +31,8 @@ import java.util.Set;
 import javax.tools.JavaCompiler;
 import javax.tools.ToolProvider;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.axonframework.messaging.eventhandling.EventTestUtils.asEventMessage;
 
 /**
  * Validates the behaviour of the {@link AnnotationBasedTagResolver} for a payload of a named module, which the test
@@ -87,11 +86,10 @@ class AnnotationBasedTagResolverModuleTest {
                 .invoke(null);
 
         // when
-        var result = new AnnotationBasedTagResolver().resolve(new GenericEventMessage(new MessageType("event"),
-                                                                                      payload));
+        var result = new AnnotationBasedTagResolver().resolve(asEventMessage(payload));
 
         // then
-        assertEquals(Set.of(new Tag("iface", "hidden"), new Tag("own", "hidden")), result);
+        assertThat(result).containsExactlyInAnyOrder(new Tag("iface", "hidden"), new Tag("own", "hidden"));
     }
 
     private static void write(Path file, String content) throws IOException {
@@ -105,14 +103,14 @@ class AnnotationBasedTagResolverModuleTest {
      */
     private ClassLoader loadModule(Path sources, Path classes) throws IOException {
         JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
-        assertNotNull(compiler, "This test needs a JDK");
+        assertThat(compiler).as("This test needs a JDK").isNotNull();
         var arguments = new ArrayList<>(List.of("-d", classes.toString(),
                                                 "--add-reads", MODULE + "=ALL-UNNAMED",
                                                 "--class-path", System.getProperty("java.class.path")));
         try (var files = Files.walk(sources)) {
             files.map(Path::toString).filter(file -> file.endsWith(".java")).forEach(arguments::add);
         }
-        assertEquals(0, compiler.run(null, null, null, arguments.toArray(String[]::new)));
+        assertThat(compiler.run(null, null, null, arguments.toArray(String[]::new))).isZero();
 
         ClassLoader testLoader = getClass().getClassLoader();
         Configuration configuration = ModuleLayer.boot().configuration()
