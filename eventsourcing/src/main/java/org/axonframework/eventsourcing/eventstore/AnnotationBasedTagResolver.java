@@ -29,7 +29,6 @@ import java.lang.reflect.Member;
 import java.lang.reflect.Method;
 import java.lang.reflect.RecordComponent;
 import java.util.Arrays;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -120,32 +119,25 @@ public class AnnotationBasedTagResolver implements TagResolver {
     }
 
     private List<TaggedMember> taggedMembersOf(Class<?> payloadType) {
-        var tagKeysByTarget = new LinkedHashMap<Member, Set<TagKey>>();
-        var readMemberByTarget = new HashMap<Member, Member>();
+        var groupsByTarget = new LinkedHashMap<Member, TargetGroup>();
         for (Field field : ReflectionUtils.fieldsOf(payloadType)) {
             var keys = eventTagKeysOf(field);
             if (!keys.isEmpty()) {
                 var target = targetOf(field);
-                var tagKeys = withMemberName(field.getName(), keys);
-                tagKeysByTarget.computeIfAbsent(target, member -> new LinkedHashSet<>()).addAll(tagKeys);
-                readMemberByTarget.merge(target, target, AnnotationBasedTagResolver::preferredReadMember);
+                groupsByTarget.computeIfAbsent(target, member -> new TargetGroup(target))
+                              .add(target, withMemberName(field.getName(), keys));
             }
         }
         for (Method method : ReflectionUtils.methodsOf(payloadType)) {
             var keys = eventTagKeysOf(method);
             if (!keys.isEmpty()) {
                 assertValidTagMethod(method);
-                var target = ReflectionUtils.dispatchTarget(payloadType, method);
-                var tagKeys = withMemberName(getMemberIdentifierName(method), keys);
-                tagKeysByTarget.computeIfAbsent(target, member -> new LinkedHashSet<>()).addAll(tagKeys);
-                readMemberByTarget.merge(target, method, AnnotationBasedTagResolver::preferredReadMember);
+                groupsByTarget.computeIfAbsent(ReflectionUtils.dispatchTarget(payloadType, method),
+                                               member -> new TargetGroup(method))
+                              .add(method, withMemberName(getMemberIdentifierName(method), keys));
             }
         }
-        return tagKeysByTarget.entrySet()
-                              .stream()
-                              .map(entry -> new TaggedMember(readMemberByTarget.get(entry.getKey()),
-                                                             List.copyOf(entry.getValue())))
-                              .toList();
+        return groupsByTarget.values().stream().map(TargetGroup::toTaggedMember).toList();
     }
 
     private static List<String> eventTagKeysOf(AnnotatedElement member) {
@@ -317,6 +309,29 @@ public class AnnotationBasedTagResolver implements TagResolver {
      */
     private record TaggedMember(Member member, List<TagKey> tagKeys) {
 
+    }
+
+    /**
+     * The tagged declarations whose reads come down to the same member, collected while the payload type is inspected:
+     * the declaration to read them all through and the keys of all of them.
+     */
+    private static final class TargetGroup {
+
+        private Member readMember;
+        private final Set<TagKey> tagKeys = new LinkedHashSet<>();
+
+        private TargetGroup(Member firstDeclaration) {
+            readMember = firstDeclaration;
+        }
+
+        private void add(Member declaration, List<TagKey> keys) {
+            readMember = preferredReadMember(readMember, declaration);
+            tagKeys.addAll(keys);
+        }
+
+        private TaggedMember toTaggedMember() {
+            return new TaggedMember(readMember, List.copyOf(tagKeys));
+        }
     }
 
     /**
