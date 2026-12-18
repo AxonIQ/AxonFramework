@@ -92,18 +92,9 @@ class SingleValueMessageStream<M extends Message> extends AbstractMessageStream<
         return read.compareAndSet(false, true) ? FetchResult.of(current) : FetchResult.completed();
     }
 
-    @Override
-    protected FetchResult.NoValue<Entry<M>> terminalState() {
-        if (source.isCompletedExceptionally()) {
-            return FetchResult.error(failureOfSource());
-        }
-
-        return read.get() ? FetchResult.completed() : FetchResult.notReady();
-    }
-
-    /**
-     * Returns the failure of the exceptionally completed {@code source}: its exception when it failed, or the
-     * {@link CancellationException} it holds when it was cancelled.
+    /*
+     * Returns the failure of the exceptionally completed source: its exception when it failed, or the
+     * CancellationException it holds when it was cancelled, which exceptionNow() refuses to return.
      */
     private Throwable failureOfSource() {
         if (source.state() != Future.State.CANCELLED) {
@@ -112,12 +103,12 @@ class SingleValueMessageStream<M extends Message> extends AbstractMessageStream<
 
         try {
             source.join();
-        } catch (CancellationException e) {
+        }
+        catch (CancellationException e) {
             return e;
         }
 
-        // Not reached, as joining a cancelled future throws its CancellationException.
-        return new CancellationException("The source of this stream was cancelled.");
+        return new CancellationException("The source of this stream was cancelled.");  // join() always throws here
     }
 
     @Override
