@@ -17,41 +17,106 @@
 package org.axonframework.extension.spring.authorization;
 
 import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.axonframework.common.AxonConfigurationException;
 import org.axonframework.common.annotation.AnnotationUtils;
+import org.axonframework.eventsourcing.annotation.EventSourcingHandler;
 import org.axonframework.messaging.core.Message;
 import org.axonframework.messaging.core.MessageStream;
 import org.axonframework.messaging.core.annotation.HandlerEnhancerDefinition;
 import org.axonframework.messaging.core.annotation.MessageHandlingMember;
 import org.axonframework.messaging.core.annotation.WrappedMessageHandlingMember;
 import org.axonframework.messaging.core.unitofwork.ProcessingContext;
+import org.springframework.core.annotation.MergedAnnotation;
+import org.springframework.core.annotation.MergedAnnotationPredicates;
+import org.springframework.core.annotation.MergedAnnotations;
 import org.springframework.security.access.annotation.Secured;
 
+import java.lang.reflect.AnnotatedElement;
 import java.lang.reflect.Executable;
+import java.util.List;
 import java.util.Arrays;
 import java.util.HashSet;
-import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
+import static org.axonframework.extension.spring.authorization.MessageAuthorizationDispatchInterceptor.METADATA_AUTHORITIES_KEY;
+
 /**
- * MessageHandlerDefinition that verifies authorization based on
- * {@link org.springframework.security.access.annotation.Secured} annotation on the message handler.
+ * A {@link HandlerEnhancerDefinition} that verifies authorization based on the {@link Secured} annotation of a message
+ * handler.
+ * <p>
+ * The annotation is resolved in a fixed order. First the payload type the handler declares is inspected, so annotating
+ * a message class secures every handler that declares that class. Handlers that declare another representation of the
+ * message, such as a {@code JsonNode} or {@code Map}, or no payload at all, are not secured through the payload type.
+ * When the payload type does not carry the annotation, the handler method itself is inspected, including the methods
+ * it overrides or implements in super types. Finally, the class declaring the handler is inspected, including its
+ * super classes and interfaces. The first annotation found wins, so a payload-level {@code @Secured} replaces, rather
+ * than adds to, a method-level or class-level one.
+ * <p>
+ * Like Spring Security, competing annotations are rejected: when several interfaces or super types at the same level
+ * declare {@code @Secured} with different authorities, wrapping the handler fails with an
+ * {@link AxonConfigurationException}.
+ * <p>
+ * Event sourcing handlers are never guarded, regardless of where the annotation is placed. They evolve an entity from
+ * events that already happened, carrying the authorities of whoever published them, so guarding them would reject
+ * stored events and block the entity from being sourced.
+ * <p>
+ * The required authorities are matched against the {@code authorities} metadata of the handled message, which is
+ * trusted as-is. A message without any of the required authorities, or without {@code authorities} metadata at all,
+ * is not handled and results in a {@link MessageStream#failed(Throwable) failed} {@link MessageStream} containing an
+ * {@link UnauthorizedMessageException}. The exception does not disclose the required authorities. The reason for the
+ * rejection is logged at {@code DEBUG} level.
+ * <p>
+ * See {@link MessageAuthorizationDispatchInterceptor} for how it is populated.
  *
  * @author Roald Bankras
+ * @author Steven van Beelen
  * @since 4.11.0
  */
 public class SecuredMessageHandlerDefinition implements HandlerEnhancerDefinition {
 
+    private static final Logger logger = LoggerFactory.getLogger(SecuredMessageHandlerDefinition.class);
+
     @Override
     public <T> MessageHandlingMember<T> wrapHandler(MessageHandlingMember<T> original) {
         return original.unwrap(Executable.class)
-                       .map(executable -> AnnotationUtils.findAnnotationAttributes(executable, Secured.class)
-                                                         .orElse(Map.of()))
-                       .filter(attributes -> attributes.containsKey("secured"))
-                       .map(attributes -> (String[]) attributes.get("secured"))
-                       .map(securityConfiguration -> (MessageHandlingMember<T>) new SecuredMessageHandlingMember<>(
-                               original, securityConfiguration
+                       .filter(executable -> !AnnotationUtils.isAnnotationPresent(
+                               executable, EventSourcingHandler.class
+                       ))
+                       .flatMap(executable -> findSecured(
+                               executable, original.declaringClass(), original.payloadType()
+                       ))
+                       .map(secured -> (MessageHandlingMember<T>) new SecuredMessageHandlingMember<>(
+                               original, secured.value()
                        ))
                        .orElse(original);
+    }
+
+    private static Optional<Secured> findSecured(Executable executable,
+                                                 Class<?> declaringClass,
+                                                 Class<?> payloadType) {
+        return findUniqueSecured(payloadType).or(() -> findUniqueSecured(executable))
+                                             .or(() -> findUniqueSecured(declaringClass));
+    }
+
+    private static Optional<Secured> findUniqueSecured(AnnotatedElement element) {
+        List<Secured> closest = MergedAnnotations.from(element, MergedAnnotations.SearchStrategy.TYPE_HIERARCHY)
+                                                 .stream(Secured.class)
+                                                 .filter(MergedAnnotationPredicates.firstRunOf(
+                                                         MergedAnnotation::getDistance
+                                                 ))
+                                                 .map(MergedAnnotation::synthesize)
+                                                 .distinct()
+                                                 .toList();
+        if (closest.size() > 1) {
+            throw new AxonConfigurationException(
+                    "Found competing @Secured annotations " + closest + " on [" + element + "]. "
+                            + "Declare a single @Secured annotation on the element itself to resolve the conflict."
+            );
+        }
+        return closest.stream().findFirst();
     }
 
     private static class SecuredMessageHandlingMember<T> extends WrappedMessageHandlingMember<T> {
@@ -69,20 +134,31 @@ public class SecuredMessageHandlerDefinition implements HandlerEnhancerDefinitio
                                        ProcessingContext context,
                                        @Nullable T target) {
             if (!hasRequiredRoles(message)) {
-                throw new UnauthorizedMessageException(
-                        "Unauthorized message with identifier [" + message.identifier() + "]"
-                );
+                return MessageStream.failed(new UnauthorizedMessageException(
+                        "Unauthorized message with identifier [" + message.identifier() + "]."
+                ));
             }
             return super.handle(message, context, target);
         }
 
         private boolean hasRequiredRoles(Message message) {
-            Set<String> authorities = new HashSet<>();
-            if (message.metadata().containsKey("authorities")) {
-                authorities.addAll(Arrays.asList(message.metadata().get("authorities").split(",")));
+            String authorityMetadata = message.metadata().get(METADATA_AUTHORITIES_KEY);
+            if (authorityMetadata == null) {
+                logger.debug("No authorities found for message [{}] with identifier [{}], while [{}] is required.",
+                             message.type().name(), message.identifier(), requiredRoles);
+                return false;
             }
+            logger.debug("Found authorities [{}] for message [{}] with identifier [{}].",
+                         authorityMetadata, message.type().name(), message.identifier());
+            Set<String> authorities = new HashSet<>(Arrays.asList(authorityMetadata.split(",")));
             authorities.retainAll(requiredRoles);
-            return !authorities.isEmpty();
+            boolean authorized = !authorities.isEmpty();
+            if (!authorized) {
+                logger.debug("Authorities [{}] do not include any of the required [{}] for message [{}] with "
+                                     + "identifier [{}].",
+                             authorityMetadata, requiredRoles, message.type().name(), message.identifier());
+            }
+            return authorized;
         }
     }
 }

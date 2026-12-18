@@ -83,6 +83,11 @@
             <groupId>org.springframework</groupId>
             <artifactId>spring-web</artifactId>
         </dependency>
+        <!-- Spring Security, for samples on extensions/spring/security.adoc demonstrating @Secured -->
+        <dependency>
+            <groupId>org.springframework.security</groupId>
+            <artifactId>spring-security-core</artifactId>
+        </dependency>
         <!-- Tracing migration samples demonstrating an application-managed OpenTelemetry SDK -->
         <dependency>
             <groupId>io.micrometer</groupId>
