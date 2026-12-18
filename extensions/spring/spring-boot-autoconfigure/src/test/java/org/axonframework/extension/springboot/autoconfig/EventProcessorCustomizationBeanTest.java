@@ -36,9 +36,13 @@ import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.EnableMBeanExport;
+import org.springframework.context.annotation.Primary;
 import org.springframework.jmx.support.RegistrationPolicy;
 
+import java.util.List;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -91,7 +95,7 @@ class EventProcessorCustomizationBeanTest {
                            publishOneEventAndAwaitHandling(context);
 
                            // then
-                           assertThat(liveBatchSize(context)).isEqualTo(7);
+                           assertThat(liveConfiguration(context).batchSize()).isEqualTo(7);
                        });
         }
     }
@@ -114,6 +118,107 @@ class EventProcessorCustomizationBeanTest {
         }
     }
 
+    /**
+     * A {@link PooledStreamingEventProcessorModule.Customization} bean in an application without any
+     * {@code axon.eventhandling} property. Axon Framework 5.4.3 keeps every value the bean sets.
+     */
+    @Nested
+    class PooledStreamingCustomizationBeanWithoutProperties {
+
+        @Test
+        void batchSizeSetByTheBeanIsKept() {
+            // given
+            testContext.withUserConfiguration(PooledBatchSizeCustomizationContext.class)
+                       .run(context -> {
+                           // when
+                           var configuration = liveConfiguration(context);
+
+                           // then
+                           assertThat(configuration.batchSize()).isEqualTo(7);
+                       });
+        }
+
+        @Test
+        void initialSegmentCountAndTokenClaimIntervalSetByTheBeanAreKept() {
+            // given
+            testContext.withUserConfiguration(PooledSegmentsAndClaimIntervalCustomizationContext.class)
+                       .run(context -> {
+                           // when
+                           var configuration = liveConfiguration(context);
+
+                           // then
+                           assertThat(List.of(configuration.initialSegmentCount(), configuration.tokenClaimInterval()))
+                                   .containsExactly(8, 1234L);
+                       });
+        }
+
+        @Test
+        void tokenStoreSetByTheBeanIsKeptOverTheTokenStoreBean() {
+            // given - the DefaultContext also defines the application's TokenStore bean
+            testContext.withUserConfiguration(PooledTokenStoreCustomizationContext.class)
+                       .run(context -> {
+                           // when
+                           var configuration = liveConfiguration(context);
+
+                           // then
+                           assertThat(configuration.tokenStore())
+                                   .isSameAs(PooledTokenStoreCustomizationContext.CUSTOMIZATION_TOKEN_STORE)
+                                   .isNotSameAs(context.getBean("tokenStore"));
+                       });
+        }
+
+        @Test
+        void workerExecutorSetByTheBeanIsKept() {
+            // given
+            testContext.withUserConfiguration(PooledWorkerExecutorCustomizationContext.class)
+                       .run(context -> {
+                           // when
+                           var configuration = liveConfiguration(context);
+
+                           // then
+                           assertThat(configuration.workerExecutor())
+                                   .isSameAs(PooledWorkerExecutorCustomizationContext.CUSTOMIZATION_EXECUTOR);
+                       });
+        }
+    }
+
+    /**
+     * Several {@link PooledStreamingEventProcessorModule.Customization} beans, as in an application that has its own
+     * bean next to one from an extension (for example the dead-letter queue's).
+     */
+    @Nested
+    class SeveralPooledStreamingCustomizationBeans {
+
+        @Test
+        void everyBeanIsAppliedWhenAPrimaryNoOpBeanIsPresent() {
+            // given - a primary no-op, the workaround for the single lookup by type failing on ambiguous beans
+            testContext.withUserConfiguration(PooledInterceptorCustomizationContext.class,
+                                              PrimaryNoOpCustomizationContext.class)
+                       .run(context -> {
+                           // when
+                           publishOneEventAndAwaitHandling(context);
+
+                           // then
+                           assertThat(context.getBean("interceptorCalls", AtomicInteger.class)).hasValue(1);
+                       });
+        }
+
+        @Test
+        void everyBeanIsAppliedOnceWithoutAPrimaryBean() {
+            // given
+            testContext.withUserConfiguration(PooledInterceptorCustomizationContext.class,
+                                              SecondPooledInterceptorCustomizationContext.class)
+                       .run(context -> {
+                           // when
+                           assertThat(context).hasNotFailed();
+                           publishOneEventAndAwaitHandling(context);
+
+                           // then - each of the two beans adds one counting interceptor
+                           assertThat(context.getBean("interceptorCalls", AtomicInteger.class)).hasValue(2);
+                       });
+        }
+    }
+
     private static void publishOneEventAndAwaitHandling(ApplicationContext context) throws InterruptedException {
         assertThat(context.getBean(AxonConfiguration.class)).isNotNull();
         context.getBean(EventGateway.class).publish(null, "event").orTimeout(5, TimeUnit.SECONDS).join();
@@ -121,17 +226,16 @@ class EventProcessorCustomizationBeanTest {
     }
 
     /**
-     * Returns the batch size of the running processor, read from the configuration it describes.
+     * Returns the configuration of the running processor, read from what the processor describes.
      */
-    private static int liveBatchSize(ApplicationContext context) {
+    private static PooledStreamingEventProcessorConfiguration liveConfiguration(ApplicationContext context) {
         StreamingEventProcessor processor = context.getBean(AxonConfiguration.class)
                                                    .getModuleConfiguration("EventProcessor[" + PROCESSOR + "]")
                                                    .orElseThrow()
                                                    .getComponent(StreamingEventProcessor.class, PROCESSOR);
         MockComponentDescriptor descriptor = new MockComponentDescriptor();
         processor.describeTo(descriptor);
-        PooledStreamingEventProcessorConfiguration configuration = descriptor.getProperty("configuration");
-        return configuration.batchSize();
+        return descriptor.getProperty("configuration");
     }
 
     private static MessageHandlerInterceptor<EventMessage> countingInterceptor(AtomicInteger calls) {
@@ -197,6 +301,57 @@ class EventProcessorCustomizationBeanTest {
         @Bean
         public PooledStreamingEventProcessorModule.Customization batchSizeCustomization() {
             return (configuration, processorConfiguration) -> processorConfiguration.batchSize(7);
+        }
+    }
+
+    static class PrimaryNoOpCustomizationContext {
+
+        @Bean
+        @Primary
+        public PooledStreamingEventProcessorModule.Customization primaryNoOpCustomization() {
+            return PooledStreamingEventProcessorModule.Customization.noOp();
+        }
+    }
+
+    static class SecondPooledInterceptorCustomizationContext {
+
+        @Bean
+        public PooledStreamingEventProcessorModule.Customization secondInterceptorCustomization(
+                AtomicInteger interceptorCalls
+        ) {
+            return (configuration, processorConfiguration) ->
+                    processorConfiguration.withInterceptor(countingInterceptor(interceptorCalls));
+        }
+    }
+
+    static class PooledSegmentsAndClaimIntervalCustomizationContext {
+
+        @Bean
+        public PooledStreamingEventProcessorModule.Customization segmentsAndClaimIntervalCustomization() {
+            return (configuration, processorConfiguration) -> processorConfiguration.initialSegmentCount(8)
+                                                                                    .tokenClaimInterval(1234L);
+        }
+    }
+
+    static class PooledTokenStoreCustomizationContext {
+
+        static final TokenStore CUSTOMIZATION_TOKEN_STORE = new InMemoryTokenStore();
+
+        @Bean
+        public PooledStreamingEventProcessorModule.Customization tokenStoreCustomization() {
+            return (configuration, processorConfiguration) ->
+                    processorConfiguration.tokenStore(CUSTOMIZATION_TOKEN_STORE);
+        }
+    }
+
+    static class PooledWorkerExecutorCustomizationContext {
+
+        static final ScheduledExecutorService CUSTOMIZATION_EXECUTOR = Executors.newScheduledThreadPool(1);
+
+        @Bean
+        public PooledStreamingEventProcessorModule.Customization workerExecutorCustomization() {
+            return (configuration, processorConfiguration) ->
+                    processorConfiguration.workerExecutor(() -> CUSTOMIZATION_EXECUTOR);
         }
     }
 
