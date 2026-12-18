@@ -14,10 +14,14 @@ Any patch release made for an Axon project is tailored towards resolving bugs. T
 
 ==== Behavior changes
 
-The `MessageAuthorizationDispatchInterceptor` no longer serializes the principal of the `Authentication` into the `username` metadata value.
-It stores the result of `Authentication#getName()` instead.
-For a `UserDetails` principal such as `User`, the value changes from a JSON representation of the principal to the plain name, for example `alice`.
+The `MessageAuthorizationDispatchInterceptor` no longer serializes the principal of the `Authentication` into the `username` metadata value. Furthermore, it does not add the `username` by default anymore either.
+Pass `true` to the new `MessageAuthorizationDispatchInterceptor(boolean includeUsername)` constructor to add it, in which case it is the result of `Authentication#getName()`.
+For a `UserDetails` principal such as `User`, the value then is the plain name, for example `alice`, instead of a JSON representation of the principal.
 Events stored before the upgrade keep the old value, so a handler reading `@MetadataValue("username")` can receive both formats.
+
+The Spring Boot starter now registers a `MessageAuthorizationDispatchInterceptor` for all message types when Spring Security's `@Secured` annotation is on the classpath.
+It adds the `authorities` to the metadata of every message, and leaves out the `username` unless `axon.security.include-username` is set to `true`.
+Declaring your own `MessageAuthorizationDispatchInterceptor` bean replaces it.
 
 === Release 5.4.3
 
