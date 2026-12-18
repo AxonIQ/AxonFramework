@@ -66,8 +66,6 @@ public class DefaultProcessorModuleFactory implements ProcessorModuleFactory {
 
     private final List<EventProcessorDefinition> eventProcessorDefinitions;
     private final Map<String, EventProcessorSettings> allSettings;
-    private final List<PooledStreamingEventProcessorModule.Customization> extensionsCustomizations;
-    private final List<SubscribingEventProcessorModule.Customization> subscribingCustomizations;
 
     /**
      * Creates a new factory with the given processor definitions and settings.
@@ -77,27 +75,8 @@ public class DefaultProcessorModuleFactory implements ProcessorModuleFactory {
      */
     public DefaultProcessorModuleFactory(List<EventProcessorDefinition> eventProcessorDefinitions,
                                          Map<String, EventProcessorSettings> settings) {
-        this(eventProcessorDefinitions, settings, Collections.emptyList(), Collections.emptyList());
-    }
-
-    /**
-     * Creates a new factory with the given processor definitions, settings, and additional customizations.
-     *
-     * @param eventProcessorDefinitions the list of processor definitions that define handler assignment rules
-     * @param settings                  the map of processor settings, keyed by processor name
-     * @param extensionsCustomizations  global {@link PooledStreamingEventProcessorModule.Customization} beans (e.g.,
-     *                                  DLQ configuration) to apply to each pooled streaming processor
-     * @param subscribingCustomizations global {@link SubscribingEventProcessorModule.Customization} beans to apply to
-     *                                  each subscribing processor
-     */
-    public DefaultProcessorModuleFactory(List<EventProcessorDefinition> eventProcessorDefinitions,
-                                         Map<String, EventProcessorSettings> settings,
-                                         List<PooledStreamingEventProcessorModule.Customization> extensionsCustomizations,
-                                         List<SubscribingEventProcessorModule.Customization> subscribingCustomizations) {
         this.eventProcessorDefinitions = eventProcessorDefinitions;
         this.allSettings = settings;
-        this.extensionsCustomizations = extensionsCustomizations;
-        this.subscribingCustomizations = subscribingCustomizations;
     }
 
     /**
@@ -148,9 +127,6 @@ public class DefaultProcessorModuleFactory implements ProcessorModuleFactory {
                             (axonConfig, processorConfig) -> {
                                 var result = baseCustomization.apply(axonConfig, processorConfig);
                                 result = definitionCustomization.apply(result);
-                                for (var extension : extensionsCustomizations) {
-                                    result = extension.apply(axonConfig, result);
-                                }
                                 SpringCustomizations.requireResolvedTokenStore(processorName, result);
                                 return result;
                             };
@@ -168,14 +144,9 @@ public class DefaultProcessorModuleFactory implements ProcessorModuleFactory {
                     UnaryOperator<SubscribingEventProcessorConfiguration> definitionCustomization =
                             customizeConfiguration(processorName);
                     SubscribingEventProcessorModule.Customization customization =
-                            (axonConfig, processorConfig) -> {
-                                var result = baseCustomization.apply(axonConfig, processorConfig);
-                                result = definitionCustomization.apply(result);
-                                for (var global : subscribingCustomizations) {
-                                    result = global.apply(axonConfig, result);
-                                }
-                                return result;
-                            };
+                            (axonConfig, processorConfig) -> definitionCustomization.apply(
+                                    baseCustomization.apply(axonConfig, processorConfig)
+                            );
                     yield EventProcessorModule
                             .subscribing(processorName)
                             .eventHandlingComponents(componentRegistration)

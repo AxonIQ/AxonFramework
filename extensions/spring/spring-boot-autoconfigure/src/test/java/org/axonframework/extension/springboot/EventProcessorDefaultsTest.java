@@ -19,6 +19,7 @@ package org.axonframework.extension.springboot;
 import org.axonframework.common.configuration.AxonConfiguration;
 import org.axonframework.extension.spring.config.EventProcessorSettings;
 import org.axonframework.messaging.eventhandling.annotation.EventHandler;
+import org.axonframework.messaging.eventhandling.processing.streaming.pooled.PooledStreamingEventProcessorModule;
 import org.axonframework.messaging.eventhandling.processing.streaming.token.store.TokenStore;
 import org.axonframework.messaging.eventhandling.processing.streaming.token.store.inmemory.InMemoryTokenStore;
 import org.axonframework.messaging.eventhandling.processing.subscribing.SubscribingEventProcessorModule;
@@ -181,7 +182,7 @@ class EventProcessorDefaultsTest {
         }
 
         @Test
-        void startsAnApplicationApplyingTheGlobalSubscribingCustomizationBean() {
+        void appliesTheGlobalSubscribingCustomizationBeanExactlyOncePerProcessor() {
             // given - a subscribing processor and a global customization bean
             new ApplicationContextRunner()
                     .withUserConfiguration(TestContext.class, GlobalSubscribingCustomizationContext.class)
@@ -190,7 +191,24 @@ class EventProcessorDefaultsTest {
                     .run(context -> {
                         assertThat(context).hasNotFailed();
                         context.getBean(AxonConfiguration.class);
-                        assertThat(context.getBean(AtomicInteger.class)).hasValueGreaterThanOrEqualTo(1);
+                        assertThat(context.getBean(AtomicInteger.class)).hasValue(1);
+                    });
+        }
+    }
+
+    @Nested
+    class GlobalPooledCustomization {
+
+        @Test
+        void appliesTheGlobalPooledCustomizationBeanExactlyOncePerProcessor() {
+            // given - a pooled processor (the default mode) and a global customization bean
+            new ApplicationContextRunner()
+                    .withUserConfiguration(TestContext.class, GlobalPooledCustomizationContext.class)
+                    // when / then
+                    .run(context -> {
+                        assertThat(context).hasNotFailed();
+                        context.getBean(AxonConfiguration.class);
+                        assertThat(context.getBean(AtomicInteger.class)).hasValue(1);
                     });
         }
     }
@@ -276,6 +294,23 @@ class EventProcessorDefaultsTest {
             public void on(String event) {
                 // a handler is required for a processor to be constructed at all
             }
+        }
+    }
+
+    @Configuration
+    static class GlobalPooledCustomizationContext {
+
+        @Bean
+        public AtomicInteger customizationInvocations() {
+            return new AtomicInteger();
+        }
+
+        @Bean
+        public PooledStreamingEventProcessorModule.Customization globalCustomization(AtomicInteger invocations) {
+            return (configuration, processorConfiguration) -> {
+                invocations.incrementAndGet();
+                return processorConfiguration;
+            };
         }
     }
 

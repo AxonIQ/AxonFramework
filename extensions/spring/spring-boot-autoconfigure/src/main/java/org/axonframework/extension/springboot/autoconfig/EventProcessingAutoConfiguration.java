@@ -21,9 +21,6 @@ import org.axonframework.extension.spring.config.EventProcessorDefinition;
 import org.axonframework.extension.spring.config.EventProcessorSettings;
 import org.axonframework.extension.spring.config.ProcessorModuleFactory;
 import org.axonframework.extension.springboot.EventProcessorProperties;
-import org.axonframework.messaging.eventhandling.processing.streaming.pooled.PooledStreamingEventProcessorModule;
-import org.axonframework.messaging.eventhandling.processing.subscribing.SubscribingEventProcessorModule;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -38,7 +35,7 @@ import java.util.Map;
  *
  * @author Milan Savic
  * @author Simon Zambrovski
- * @since 4.0
+ * @since 4.0.0
  */
 @AutoConfiguration
 @EnableConfigurationProperties(EventProcessorProperties.class)
@@ -64,15 +61,8 @@ public class EventProcessingAutoConfiguration {
     @Bean
     ProcessorModuleFactory processorModuleFactory(
             List<EventProcessorDefinition> eventProcessorDefinitions,
-            EventProcessorSettings.MapWrapper eventProcessorSettings,
-            List<PooledStreamingEventProcessorModule.Customization> extensionsCustomizations,
-            ObjectProvider<SubscribingEventProcessorModule.Customization> subscribingCustomizations
+            EventProcessorSettings.MapWrapper eventProcessorSettings
     ) {
-        return new DefaultProcessorModuleFactory(
-                eventProcessorDefinitions,
-                eventProcessorSettings.settings(),
-                extensionsCustomizations,
-                subscribingCustomizations.orderedStream().toList()
-        );
+        return new DefaultProcessorModuleFactory(eventProcessorDefinitions, eventProcessorSettings.settings());
     }
 }

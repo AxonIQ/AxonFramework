@@ -238,9 +238,9 @@ include::example$configuration/spring/EventProcessorDefinitionExamples.java[tag=
 
 When using multiple configuration approaches:
 
-1. Global customization beans are applied last, after `EventProcessorDefinition` beans
-2. `EventProcessorDefinition` beans take precedence over properties-based configuration
-3. Properties of a specific processor (`axon.eventhandling.processors.<name>.*`) take precedence over the global defaults (`axon.eventhandling.defaults.<type>.*`)
+1. `EventProcessorDefinition` beans take precedence over properties-based configuration
+2. Properties of a specific processor (`axon.eventhandling.processors.<name>.*`) take precedence over the global defaults (`axon.eventhandling.defaults.<type>.*`)
+3. Global customization beans are applied first, as the starting point for every processor of their type, so the properties and `EventProcessorDefinition` beans of a processor can override what they set
 4. If a handler matches multiple `EventProcessorDefinition` selectors, an `AxonConfigurationException` is thrown at startup
 5. Handlers not matched by any `EventProcessorDefinition` are assigned based on their package name (default behavior)
 
