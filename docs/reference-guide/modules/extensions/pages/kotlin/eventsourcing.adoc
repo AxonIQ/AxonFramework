@@ -94,7 +94,7 @@ include::example$extensions/kotlin/eventsourcing/TagResolverExamples.kt[tag=migr
 ----
 
 Kotlin compiles a builder that takes a value class to a method that takes the underlying value, and core calls it only for an id of that type.
-With the value class as the id type of the entity, declare the parameter of the builder as `Any` and cast it.
+With the value class as the id type of the entity, read through `@InjectEntity(idProperty = ...)`, the id arrives boxed, so declare the parameter of the builder as `Any` and cast it.
 
 These criteria are a stopgap with limits.
 Each of them must select the events of that id only, as with the UUID-based ids of this page.
