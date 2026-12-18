@@ -17,6 +17,8 @@
 package org.axonframework.extension.spring.authorization;
 
 import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.axonframework.common.AxonConfigurationException;
 import org.axonframework.common.annotation.AnnotationUtils;
 import org.axonframework.eventsourcing.annotation.EventSourcingHandler;
@@ -39,14 +41,19 @@ import java.util.HashSet;
 import java.util.Optional;
 import java.util.Set;
 
+import static org.axonframework.extension.spring.authorization.MessageAuthorizationDispatchInterceptor.METADATA_AUTHORITIES_KEY;
+
 /**
  * A {@link HandlerEnhancerDefinition} that verifies authorization based on the {@link Secured} annotation of a message
  * handler.
  * <p>
  * The annotation is resolved from the most specific to the least specific location. First the handler method itself
  * is inspected, including the methods it overrides or implements in super types. When none of those carry the
- * annotation, the class declaring the handler is inspected, including its super classes and interfaces. The first
- * annotation found wins, so a method-level {@code @Secured} replaces, rather than adds to, a class-level one.
+ * annotation, the class declaring the handler is inspected, including its super classes and interfaces. Finally, the
+ * payload type the handler declares is inspected, so annotating a message class secures every handler that declares
+ * that class. Handlers that declare another representation of the message, such as a {@code JsonNode} or
+ * {@code Map}, or no payload at all, are not secured through the payload type. The first annotation found wins, so a
+ * method-level {@code @Secured} replaces, rather than adds to, a class-level or payload-level one.
  * <p>
  * Like Spring Security, competing annotations are rejected: when several interfaces or super types at the same level
  * declare {@code @Secured} with different authorities, wrapping the handler fails with an
@@ -57,12 +64,20 @@ import java.util.Set;
  * stored events and block the entity from being sourced.
  * <p>
  * The required authorities are matched against the {@code authorities} metadata of the handled message, which is
- * trusted as-is. See {@link MessageAuthorizationDispatchInterceptor} for how it is populated.
+ * trusted as-is. A message without any of the required authorities, or without {@code authorities} metadata at all,
+ * is not handled and results in a {@link MessageStream#failed(Throwable) failed} {@link MessageStream} containing an
+ * {@link UnauthorizedMessageException}. The exception does not disclose the required authorities. The reason for the
+ * rejection is logged at {@code DEBUG} level.
+ * <p>
+ * See {@link MessageAuthorizationDispatchInterceptor} for how it is populated.
  *
  * @author Roald Bankras
+ * @author Steven van Beelen
  * @since 4.11.0
  */
 public class SecuredMessageHandlerDefinition implements HandlerEnhancerDefinition {
+
+    private static final Logger logger = LoggerFactory.getLogger(SecuredMessageHandlerDefinition.class);
 
     @Override
     public <T> MessageHandlingMember<T> wrapHandler(MessageHandlingMember<T> original) {
@@ -70,15 +85,20 @@ public class SecuredMessageHandlerDefinition implements HandlerEnhancerDefinitio
                        .filter(executable -> !AnnotationUtils.isAnnotationPresent(
                                executable, EventSourcingHandler.class
                        ))
-                       .flatMap(executable -> findSecured(executable, original.declaringClass()))
+                       .flatMap(executable -> findSecured(
+                               executable, original.declaringClass(), original.payloadType()
+                       ))
                        .map(secured -> (MessageHandlingMember<T>) new SecuredMessageHandlingMember<>(
                                original, secured.value()
                        ))
                        .orElse(original);
     }
 
-    private static Optional<Secured> findSecured(Executable executable, Class<?> declaringClass) {
-        return findUniqueSecured(executable).or(() -> findUniqueSecured(declaringClass));
+    private static Optional<Secured> findSecured(Executable executable,
+                                                 Class<?> declaringClass,
+                                                 Class<?> payloadType) {
+        return findUniqueSecured(executable).or(() -> findUniqueSecured(declaringClass))
+                                            .or(() -> findUniqueSecured(payloadType));
     }
 
     private static Optional<Secured> findUniqueSecured(AnnotatedElement element) {
@@ -114,20 +134,31 @@ public class SecuredMessageHandlerDefinition implements HandlerEnhancerDefinitio
                                        ProcessingContext context,
                                        @Nullable T target) {
             if (!hasRequiredRoles(message)) {
-                throw new UnauthorizedMessageException(
-                        "Unauthorized message with identifier [" + message.identifier() + "]"
-                );
+                return MessageStream.failed(new UnauthorizedMessageException(
+                        "Unauthorized message with identifier [" + message.identifier() + "]."
+                ));
             }
             return super.handle(message, context, target);
         }
 
         private boolean hasRequiredRoles(Message message) {
-            Set<String> authorities = new HashSet<>();
-            if (message.metadata().containsKey("authorities")) {
-                authorities.addAll(Arrays.asList(message.metadata().get("authorities").split(",")));
+            String authorityMetadata = message.metadata().get(METADATA_AUTHORITIES_KEY);
+            if (authorityMetadata == null) {
+                logger.debug("No authorities found for message [{}] with identifier [{}], while [{}] is required.",
+                             message.type().name(), message.identifier(), requiredRoles);
+                return false;
             }
+            logger.debug("Found authorities [{}] for message [{}] with identifier [{}].",
+                         authorityMetadata, message.type().name(), message.identifier());
+            Set<String> authorities = new HashSet<>(Arrays.asList(authorityMetadata.split(",")));
             authorities.retainAll(requiredRoles);
-            return !authorities.isEmpty();
+            boolean authorized = !authorities.isEmpty();
+            if (!authorized) {
+                logger.debug("Authorities [{}] do not include any of the required [{}] for message [{}] with "
+                                     + "identifier [{}].",
+                             authorityMetadata, requiredRoles, message.type().name(), message.identifier());
+            }
+            return authorized;
         }
     }
 }
