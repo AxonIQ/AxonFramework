@@ -74,8 +74,6 @@ The first one found is used, in this order:
 Annotations are never combined.
 An annotation on the payload class replaces the one on the method, and an annotation on the method replaces the one on the class.
 Only the authorities of the annotation that is used are checked.
-When several interfaces or super types at the same level declare `@Secured` with different authorities, registering the handler fails with an `AxonConfigurationException`.
-Declare `@Secured` on the handler method or class itself to resolve the conflict.
 Entities, which Axon instantiates itself and Spring therefore cannot proxy, are secured the same way.
 
 Note that `@EventSourcingHandlers` are never secured, whether the annotation is on the class or on the method.
@@ -95,6 +93,17 @@ include::example$extensions/spring/security/AccountFreezeHandler.java[tag=payloa
 
 A handler that declares another representation of the message, such as a `JsonNode` or `Map`, or no payload at all, is not secured through the message class.
 Place `@Secured` on such a handler instead.
+
+=== Conflicting annotations
+
+When several interfaces or super types at the same level declare `@Secured` with different authorities, registering the handler fails with an `AxonConfigurationException`.
+Declare `@Secured` on the element where the conflict occurs:
+
+* For conflicting interface methods, on the handler method itself.
+* For conflicting interfaces or super classes of the declaring class, on the declaring class itself.
+* For conflicting interfaces or super classes of the payload class, on the payload class itself.
+
+An annotation on the declaring class does not resolve a conflict between handler method declarations, because the handler method is inspected first.
 
 == Trust model
 
