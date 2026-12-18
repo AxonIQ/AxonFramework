@@ -95,6 +95,30 @@ class EventProcessorDefaultsTest {
         }
 
         @Test
+        void bindsProcessorsConfiguredWithDottedPropertiesForNamesWithDashOrUppercase() {
+            // given
+            Environment environment = environmentWith(
+                    DEFAULTS + "pooled.thread-count", "6",
+                    "axon.eventhandling.processors.my-processor.mode", "pooled",
+                    "axon.eventhandling.processors.my-processor.batch-size", "100",
+                    "axon.eventhandling.processors.my-processor.initial-token", "latest",
+                    "axon.eventhandling.processors.myProcessor.batch-size", "50",
+                    "axon.eventhandling.processors[bracket-processor].batch-size", "25"
+            );
+
+            // when
+            var processors = EventProcessorProperties.getProcessors(environment);
+
+            // then
+            assertThat(pooled(processors.get("my-processor")).batchSize()).isEqualTo(100);
+            assertThat(pooled(processors.get("my-processor")).initialToken())
+                    .isEqualTo(EventProcessorSettings.InitialToken.LATEST);
+            assertThat(pooled(processors.get("my-processor")).threadCount()).isEqualTo(6);
+            assertThat(pooled(processors.get("myProcessor")).batchSize()).isEqualTo(50);
+            assertThat(pooled(processors.get("bracket-processor")).batchSize()).isEqualTo(25);
+        }
+
+        @Test
         void processorsWithoutSettingsFallBackToThePooledDefaults() {
             // given
             Environment environment = environmentWith(DEFAULTS + "pooled.batch-size", "10");

@@ -30,6 +30,7 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.Bindable;
 import org.springframework.boot.context.properties.bind.Binder;
+import org.springframework.boot.context.properties.source.ConfigurationPropertyName;
 import org.springframework.core.env.Environment;
 
 import java.time.Instant;
@@ -46,6 +47,8 @@ import java.util.concurrent.TimeUnit;
  */
 @ConfigurationProperties("axon.eventhandling")
 public class EventProcessorProperties {
+
+    private static final String PROCESSORS_PREFIX = "axon.eventhandling.processors";
 
     /**
      * Provides ProcessorSettings per processor name via Environment.
@@ -75,7 +78,10 @@ public class EventProcessorProperties {
         Map<String, EventProcessorSettings> result = new HashMap<>();
         raw.forEach((name, settings) -> {
             ProcessorSettings merged = defaultsFor(binder, settings.getMode());
-            binder.bind("axon.eventhandling.processors[" + name + "]", Bindable.ofInstance(merged));
+            // Bind both the dotted (processors.my-processor.x) and the indexed (processors[my-processor].x) form
+            Bindable<ProcessorSettings> target = Bindable.ofInstance(merged);
+            binder.bind(ConfigurationPropertyName.adapt(PROCESSORS_PREFIX + "." + name, '.'), target);
+            binder.bind(ConfigurationPropertyName.adapt(PROCESSORS_PREFIX + "[" + name + "]", '.'), target);
             result.put(name, merged);
         });
         return result;
