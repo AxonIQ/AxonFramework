@@ -34,14 +34,13 @@ import java.util.Map;
 import java.util.stream.Collectors;
 
 /**
- * A {@link MessageDispatchInterceptor} that adds the {@code username} and {@code authorities} of the current
- * {@link Authentication} to the {@link Metadata} of outgoing {@link Message Messages}.
+ * A {@link MessageDispatchInterceptor} that adds the {@code authorities} of the current {@link Authentication} to the
+ * {@link Metadata} of outgoing {@link Message Messages}.
  * <p>
- * The {@code username} is the {@link Authentication#getName() name} of the authentication. The {@code authorities} are
- * the comma-separated {@link GrantedAuthority#getAuthority() authorities} of the authentication.
- * <p>
- * Storing the {@code username} can be disabled through {@link #MessageAuthorizationDispatchInterceptor(boolean)}, in
- * which case only the {@code authorities} are added.
+ * The {@code authorities} are the comma-separated {@link GrantedAuthority#getAuthority() authorities} of the
+ * authentication. Optionally, the {@code username}, being the {@link Authentication#getName() name} of the
+ * authentication, is added too. This is disabled by default, and can be enabled through
+ * {@link #MessageAuthorizationDispatchInterceptor(boolean)}.
  * <p>
  * Spring Security resolves the name from a {@link org.springframework.security.core.userdetails.UserDetails},
  * {@link org.springframework.security.core.AuthenticatedPrincipal} or {@link java.security.Principal} principal. For
@@ -73,13 +72,13 @@ public class MessageAuthorizationDispatchInterceptor<T extends Message> implemen
     private final boolean includeUsername;
 
     /**
-     * Construct a {@code MessageAuthorizationDispatchInterceptor} that adds the {@code username} and
-     * {@code authorities} of the current {@link Authentication} to the message {@link Metadata}.
+     * Construct a {@code MessageAuthorizationDispatchInterceptor} that adds the {@code authorities} of the current
+     * {@link Authentication} to the message {@link Metadata}, without the {@code username}.
      *
      * @since 5.5.0
      */
     public MessageAuthorizationDispatchInterceptor() {
-        this(true);
+        this(false);
     }
 
     /**
