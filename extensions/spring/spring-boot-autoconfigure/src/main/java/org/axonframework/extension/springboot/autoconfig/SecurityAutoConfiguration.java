@@ -16,32 +16,61 @@
 
 package org.axonframework.extension.springboot.autoconfig;
 
-import org.axonframework.messaging.core.annotation.HandlerEnhancerDefinition;
+import org.axonframework.extension.spring.authorization.MessageAuthorizationDispatchInterceptor;
 import org.axonframework.extension.spring.authorization.SecuredMessageHandlerDefinition;
+import org.axonframework.extension.springboot.SecurityProperties;
+import org.axonframework.messaging.core.Message;
+import org.axonframework.messaging.core.annotation.HandlerEnhancerDefinition;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
+import org.springframework.boot.autoconfigure.AutoConfigureBefore;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 
 /**
- * Autoconfiguration class that registers a bean creation method for the {@link SecuredMessageHandlerDefinition}.
+ * Autoconfiguration class that registers the Spring Security support components: the
+ * {@link SecuredMessageHandlerDefinition} enforcing {@code @Secured}, and the
+ * {@link MessageAuthorizationDispatchInterceptor} carrying the authorities of the current {@code Authentication} in the
+ * metadata of every message.
  * <p>
- * Only triggered if the {@code org.springframework.security.access.annotation.Secured} class is on the classpath.
+ * Only triggered if the {@code org.springframework.security.access.annotation.Secured} class is on the classpath. The
+ * {@code username} is only added to the metadata when {@code axon.security.include-username} is {@code true}.
  *
  * @author Roald Bankras
  * @since 4.11.0
  */
 @AutoConfiguration
+@AutoConfigureBefore(InterceptorAutoConfiguration.class)
 @ConditionalOnClass(name = "org.springframework.security.access.annotation.Secured")
+@EnableConfigurationProperties(SecurityProperties.class)
 public class SecurityAutoConfiguration {
 
     /**
      * Bean creation method constructing a {@link SecuredMessageHandlerDefinition} allowing for secured message
      * handlers.
      *
-     * @return The {@link HandlerEnhancerDefinition} allowing for secured message handlers.
+     * @return the {@link HandlerEnhancerDefinition} allowing for secured message handlers
      */
     @Bean
     public HandlerEnhancerDefinition securedMessageHandlerDefinition() {
         return new SecuredMessageHandlerDefinition();
+    }
+
+    /**
+     * Bean creation method constructing a {@link MessageAuthorizationDispatchInterceptor} for all {@link Message}
+     * types, adding the {@code authorities} of the current {@code Authentication} to dispatched messages.
+     * <p>
+     * Backs off when the application declares a {@code MessageAuthorizationDispatchInterceptor} itself.
+     *
+     * @param properties the security properties, deciding whether the {@code username} is added too
+     * @return the {@link MessageAuthorizationDispatchInterceptor} propagating the current authentication
+     */
+    @Bean
+    @ConditionalOnMissingBean(MessageAuthorizationDispatchInterceptor.class)
+    public MessageAuthorizationDispatchInterceptor<Message> messageAuthorizationDispatchInterceptor(
+            SecurityProperties properties
+    ) {
+        return new MessageAuthorizationDispatchInterceptor<>(properties.isIncludeUsername());
     }
 }
