@@ -26,6 +26,7 @@ import org.axonframework.messaging.core.annotation.ClasspathParameterResolverFac
 import org.axonframework.messaging.core.annotation.HandlerDefinition;
 import org.axonframework.messaging.core.annotation.MessageHandlingMember;
 import org.axonframework.messaging.core.annotation.ParameterResolverFactory;
+import org.axonframework.messaging.core.annotation.UnsupportedHandlerException;
 import org.axonframework.messaging.core.unitofwork.ProcessingContext;
 import org.axonframework.messaging.eventhandling.EventMessage;
 import org.axonframework.messaging.eventhandling.annotation.EventHandler;
@@ -40,6 +41,7 @@ import java.lang.reflect.Member;
 import java.lang.reflect.Method;
 import java.util.Collection;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -116,6 +118,8 @@ public class AnnotationBasedEntityEvolvingComponent<E> implements EntityEvolving
      * @param messageTypeResolver      the resolver to use for resolving the event message type
      * @param parameterResolverFactory the resolver factory to use during detection of the annotated model
      * @param handlerDefinition        the handler definition used to create concrete handlers of the annotated model
+     * @throws UnsupportedHandlerException when one handler method would receive events of one name as two payload
+     *                                     types, for example two subtypes of its sealed parameter with the same name
      */
     public AnnotationBasedEntityEvolvingComponent(Class<E> entityType,
                                                   EventConverter converter,
@@ -164,6 +168,8 @@ public class AnnotationBasedEntityEvolvingComponent<E> implements EntityEvolving
      * @param converter           the converter to use for converting event payloads to the handler's expected type
      * @param messageTypeResolver the resolver to use for resolving the event message type
      * @param evolvableTypes      the entity type and registered concrete types that a handler may return
+     * @throws UnsupportedHandlerException when one handler method would receive events of one name as two payload
+     *                                     types, for example two subtypes of its sealed parameter with the same name
      */
     public AnnotationBasedEntityEvolvingComponent(Class<E> entityType,
                                                   AnnotatedHandlerInspector<E> inspector,
@@ -243,8 +249,35 @@ public class AnnotationBasedEntityEvolvingComponent<E> implements EntityEvolving
                        .entrySet().stream()
                        .collect(Collectors.toUnmodifiableMap(
                                Map.Entry::getKey,
-                               entry -> onePerDispatchTargetParentFirst(type, entry.getValue())
+                               entry -> onePerDispatchTargetParentFirst(
+                                       type, onePayloadTypePerMethod(entry.getKey(), entry.getValue())
+                               )
                        ));
+    }
+
+    /**
+     * Returns the given {@code handlers} after checking that no method receives events of the given {@code name} as
+     * two payload types, as {@link #onePerDispatchTargetParentFirst(Class, List)} would keep only one of them. Two
+     * subtypes of a sealed parameter that resolve to the same name cause this.
+     */
+    private static <H extends MessageHandlingMember<?>> List<H> onePayloadTypePerMethod(QualifiedName name,
+                                                                                       List<H> handlers) {
+        Map<Method, Class<?>> payloadTypes = new HashMap<>();
+        for (H handler : handlers) {
+            handler.unwrap(Method.class).ifPresent(method -> {
+                Class<?> registered = payloadTypes.putIfAbsent(method, handler.payloadType());
+                if (registered != null && registered != handler.payloadType()) {
+                    throw new UnsupportedHandlerException(
+                            "The handler " + handler.signature() + " would receive events named [" + name
+                                    + "] as both " + registered.getName() + " and " + handler.payloadType().getName()
+                                    + ", so it cannot tell which type to convert them to. Give each type a distinct"
+                                    + " name, for example with @Event(name = ...).",
+                            method
+                    );
+                }
+            });
+        }
+        return handlers;
     }
 
     /**
