@@ -94,6 +94,119 @@ class SecurityAutoConfigurationTest {
                 });
     }
 
+    @Nested
+    class EndToEnd {
+
+        @AfterEach
+        void clearSecurityContext() {
+            SecurityContextHolder.clearContext();
+            SecuredHandler.handled.set(null);
+        }
+
+        @Test
+        void commandWithSecuredPayloadIsHandledWithMatchingAuthority() {
+            // given
+            SecurityContextHolder.getContext().setAuthentication(
+                    new TestingAuthenticationToken("alice", "credentials", "ROLE_ADMIN"));
+
+            new ApplicationContextRunner()
+                    .withUserConfiguration(HandlingContext.class)
+                    .withPropertyValues("axon.eventstorage.jpa.polling-interval:0")
+                    .run(context -> {
+                        // when
+                        context.getBean(CommandGateway.class).sendAndWait(new SecuredCommand("id"));
+
+                        // then
+                        assertThat(SecuredHandler.handled.get()).isEqualTo("id");
+                    });
+        }
+
+        @Test
+        void commandWithSecuredPayloadIsRejectedWithoutAuthentication() {
+            new ApplicationContextRunner()
+                    .withUserConfiguration(HandlingContext.class)
+                    .withPropertyValues("axon.eventstorage.jpa.polling-interval:0")
+                    .run(context -> {
+                        // when / then
+                        assertThatThrownBy(() -> context.getBean(CommandGateway.class)
+                                                        .sendAndWait(new SecuredCommand("id")))
+                                .isInstanceOf(UnauthorizedMessageException.class);
+                        assertThat(SecuredHandler.handled.get()).isNull();
+                    });
+        }
+
+        @Test
+        void usernameIsOnlyAddedWhenEnabledThroughProperty() {
+            // given
+            SecurityContextHolder.getContext().setAuthentication(
+                    new TestingAuthenticationToken("alice", "credentials", "ROLE_ADMIN"));
+
+            new ApplicationContextRunner()
+                    .withUserConfiguration(HandlingContext.class)
+                    .withPropertyValues("axon.eventstorage.jpa.polling-interval:0")
+                    .run(context -> {
+                        // when
+                        context.getBean(CommandGateway.class).sendAndWait(new SecuredCommand("id"));
+
+                        // then
+                        assertThat(SecuredHandler.metadata.get()).doesNotContainKey("username");
+                    });
+
+            new ApplicationContextRunner()
+                    .withUserConfiguration(HandlingContext.class)
+                    .withPropertyValues("axon.eventstorage.jpa.polling-interval:0",
+                                        "axon.security.include-username:true")
+                    .run(context -> {
+                        // when
+                        context.getBean(CommandGateway.class).sendAndWait(new SecuredCommand("id"));
+
+                        // then
+                        assertThat(SecuredHandler.metadata.get()).containsEntry("username", "alice");
+                    });
+        }
+    }
+
+    @Secured("ROLE_ADMIN")
+    record SecuredCommand(String id) {
+
+    }
+
+    static class SecuredHandler {
+
+        static final AtomicReference<String> handled = new AtomicReference<>();
+        static final AtomicReference<Metadata> metadata = new AtomicReference<>();
+
+        @CommandHandler
+        void handle(SecuredCommand command, CommandMessage message) {
+            handled.set(command.id());
+            metadata.set(message.metadata());
+        }
+    }
+
+    @EnableAutoConfiguration
+    @ContextConfiguration
+    @EnableMBeanExport(registration = RegistrationPolicy.IGNORE_EXISTING)
+    public static class HandlingContext {
+
+        @Bean
+        TokenStore tokenStore() {
+            return new InMemoryTokenStore();
+        }
+
+        @Bean
+        SecuredHandler securedHandler() {
+            return new SecuredHandler();
+        }
+    }
+
+    public static class CustomInterceptorContext {
+
+        @Bean
+        MessageAuthorizationDispatchInterceptor<Message> customInterceptor() {
+            return new MessageAuthorizationDispatchInterceptor<>(true);
+        }
+    }
+
     @EnableAutoConfiguration
     @ContextConfiguration
     public static class Context {
