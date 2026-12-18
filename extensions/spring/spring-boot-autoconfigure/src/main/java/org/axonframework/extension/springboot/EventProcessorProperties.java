@@ -88,15 +88,17 @@ public class EventProcessorProperties {
     }
 
     /**
-     * Provides the {@link ProcessorSettings} for processors that have no settings of their own, being the
-     * {@link Defaults defaults} of the {@link Mode#POOLED} mode.
+     * Provides the {@link ProcessorSettings} for processors of the given {@code mode} that have no settings of their
+     * own, being the {@link Defaults defaults} of that {@link Mode}.
      *
      * @param environment the spring boot environment
-     * @return the {@link ProcessorSettings} to use for processors without settings of their own
+     * @param mode        the mode of the processor to provide the settings for
+     * @return the {@link ProcessorSettings} to use for processors of the given {@code mode} without settings of their
+     * own
      */
     @Internal
-    public static ProcessorSettings getDefaultProcessor(Environment environment) {
-        return defaultsFor(Binder.get(environment), Mode.POOLED);
+    public static ProcessorSettings getDefaultProcessor(Environment environment, Mode mode) {
+        return defaultsFor(Binder.get(environment), mode);
     }
 
     private static ProcessorSettings defaultsFor(Binder binder, Mode mode) {

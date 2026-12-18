@@ -51,9 +51,20 @@ public class EventProcessingAutoConfiguration {
     @Bean
     public EventProcessorSettings.MapWrapper eventProcessorSettings(Environment environment) {
         Map<String, EventProcessorSettings> map = EventProcessorProperties.getProcessors(environment);
-        // Retain the default behavior
-        map.putIfAbsent(EventProcessorSettings.DEFAULT, EventProcessorProperties.getDefaultProcessor(environment));
-
+        // Set overall Processor default if absent
+        map.putIfAbsent(
+                EventProcessorSettings.DEFAULT,
+                EventProcessorProperties.getDefaultProcessor(environment, EventProcessorProperties.Mode.POOLED)
+        );
+        // Set Processor type specific defaults if absent
+        map.putIfAbsent(
+                EventProcessorSettings.DEFAULT_POOLED,
+                EventProcessorProperties.getDefaultProcessor(environment, EventProcessorProperties.Mode.POOLED)
+        );
+        map.putIfAbsent(
+                EventProcessorSettings.DEFAULT_SUBSCRIBING,
+                EventProcessorProperties.getDefaultProcessor(environment, EventProcessorProperties.Mode.SUBSCRIBING)
+        );
         return new EventProcessorSettings.MapWrapper(map);
     }
 

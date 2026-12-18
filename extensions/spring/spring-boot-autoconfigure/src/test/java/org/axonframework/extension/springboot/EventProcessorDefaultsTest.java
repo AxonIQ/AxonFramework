@@ -17,6 +17,7 @@
 package org.axonframework.extension.springboot;
 
 import org.axonframework.common.configuration.AxonConfiguration;
+import org.axonframework.extension.spring.config.EventProcessorDefinition;
 import org.axonframework.extension.spring.config.EventProcessorSettings;
 import org.axonframework.messaging.eventhandling.annotation.EventHandler;
 import org.axonframework.messaging.eventhandling.processing.streaming.pooled.PooledStreamingEventProcessorModule;
@@ -125,7 +126,8 @@ class EventProcessorDefaultsTest {
             Environment environment = environmentWith(DEFAULTS + "pooled.batch-size", "10");
 
             // when
-            var settings = EventProcessorProperties.getDefaultProcessor(environment);
+            var settings = EventProcessorProperties.getDefaultProcessor(environment,
+                                                                              EventProcessorProperties.Mode.POOLED);
 
             // then
             assertThat(settings.getMode()).isEqualTo(EventProcessorProperties.Mode.POOLED);
@@ -193,6 +195,36 @@ class EventProcessorDefaultsTest {
                         context.getBean(AxonConfiguration.class);
                         assertThat(context.getBean(AtomicInteger.class)).hasValue(1);
                     });
+        }
+    }
+
+    @Nested
+    class DefaultsOfTheEffectiveProcessorMode {
+
+        @Test
+        void subscribingProcessorFromADefinitionStartsFromTheSubscribingDefaults() {
+            // given - the pooled default source does not exist, the subscribing default source is the event bus
+            new ApplicationContextRunner()
+                    .withUserConfiguration(TestContext.class, SubscribingDefinitionContext.class)
+                    .withPropertyValues(DEFAULTS + "pooled.source=nonExistingPooledSource")
+                    // when / then
+                    .run(context -> {
+                        assertThat(context).hasNotFailed();
+                        context.getBean(AxonConfiguration.class);
+                    });
+        }
+
+        @Test
+        void subscribingProcessorFromADefinitionDoesNotStartFromThePooledDefaults() {
+            // given - only the subscribing default source does not exist
+            new ApplicationContextRunner()
+                    .withUserConfiguration(TestContext.class, SubscribingDefinitionContext.class)
+                    .withPropertyValues(DEFAULTS + "subscribing.source=nonExistingSubscribingSource")
+                    // when / then
+                    .run(context -> assertThat(context)
+                            .hasFailed()
+                            .getFailure()
+                            .hasStackTraceContaining("nonExistingSubscribingSource"));
         }
     }
 
@@ -294,6 +326,17 @@ class EventProcessorDefaultsTest {
             public void on(String event) {
                 // a handler is required for a processor to be constructed at all
             }
+        }
+    }
+
+    @Configuration
+    static class SubscribingDefinitionContext {
+
+        @Bean
+        public EventProcessorDefinition subscribingDefinition() {
+            return EventProcessorDefinition.subscribing("subscribing-definition")
+                                           .assigningHandlers(handler -> true)
+                                           .notCustomized();
         }
     }
 

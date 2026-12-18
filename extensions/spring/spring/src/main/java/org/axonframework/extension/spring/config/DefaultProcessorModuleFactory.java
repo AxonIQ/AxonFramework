@@ -29,10 +29,10 @@ import org.axonframework.messaging.eventhandling.processing.streaming.pooled.Poo
 import org.axonframework.messaging.eventhandling.processing.streaming.pooled.PooledStreamingEventProcessorModule;
 import org.axonframework.messaging.eventhandling.processing.subscribing.SubscribingEventProcessorConfiguration;
 import org.axonframework.messaging.eventhandling.processing.subscribing.SubscribingEventProcessorModule;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -87,7 +87,9 @@ public class DefaultProcessorModuleFactory implements ProcessorModuleFactory {
      * {@link EventProcessorModule} for each processor with its assigned handlers.
      */
     @Override
-    public Set<EventProcessorModule> buildProcessorModules(Set<EventProcessorDefinition.EventHandlerDescriptor> handlers) {
+    public Set<EventProcessorModule> buildProcessorModules(
+            Set<EventProcessorDefinition.EventHandlerDescriptor> handlers
+    ) {
 
         Set<EventProcessorModule> modules = new LinkedHashSet<>();
 
@@ -111,10 +113,10 @@ public class DefaultProcessorModuleFactory implements ProcessorModuleFactory {
                 return (EventHandlingComponentsConfigurer.CompletePhase) resultOfRegistration;
             };
 
+            var definedMode = definitionFor(processorName).map(EventProcessorDefinition::mode).orElse(null);
             var settings = Optional.ofNullable(allSettings.get(processorName))
-                                   .orElseGet(() -> allSettings.get(EventProcessorSettings.DEFAULT));
-            var processorMode = definitionFor(processorName).map(EventProcessorDefinition::mode)
-                                                            .orElse(settings.processorMode());
+                                   .orElseGet(() -> defaultSettings(definedMode));
+            var processorMode = definedMode != null ? definedMode : settings.processorMode();
             EventProcessorModule module = switch (processorMode) {
                 case POOLED -> {
                     var moduleSettings = (EventProcessorSettings.PooledEventProcessorSettings) settings;
@@ -244,6 +246,26 @@ public class DefaultProcessorModuleFactory implements ProcessorModuleFactory {
                                       attrs -> !StringUtils.emptyOrNull((String) attrs.get("namespace"))
                               )
                               .map(attrs -> (String) attrs.get("namespace"));
+    }
+
+    /**
+     * Resolves the settings for a processor without settings of its own. These are the
+     * {@link EventProcessorSettings#DEFAULT} settings, unless the processor definition selects another mode than those
+     * settings have. In that case, the defaults of the selected mode apply, as the
+     * {@link EventProcessorSettings#DEFAULT} settings were built from the defaults of another mode.
+     *
+     * @param definedMode the mode selected by the processor definition, or {@code null} when there is none
+     * @return the settings the processor starts from
+     */
+    private EventProcessorSettings defaultSettings(EventProcessorSettings.@Nullable ProcessorMode definedMode) {
+        var fallback = allSettings.get(EventProcessorSettings.DEFAULT);
+        if (definedMode == null || definedMode == fallback.processorMode()) {
+            return fallback;
+        }
+        var key = definedMode == EventProcessorSettings.ProcessorMode.POOLED
+                ? EventProcessorSettings.DEFAULT_POOLED
+                : EventProcessorSettings.DEFAULT_SUBSCRIBING;
+        return allSettings.getOrDefault(key, fallback);
     }
 
     /**

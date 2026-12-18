@@ -40,6 +40,26 @@ public sealed interface EventProcessorSettings {
     String DEFAULT = "..default";
 
     /**
+     * Key for the default settings specific to {@link ProcessorMode#POOLED pooled streaming} processors.
+     * <p>
+     * These are the settings every {@link PooledStreamingEventProcessor pooled streaming processor} starts from, as
+     * opposed to the {@link #DEFAULT} settings that apply to processors without settings of their own, regardless of
+     * their mode. Intentionally contains
+     * <code>..</code> to avoid potential package name clashing.
+     */
+    String DEFAULT_POOLED = "..default.pooled";
+
+    /**
+     * Key for the default settings specific to {@link ProcessorMode#SUBSCRIBING subscribing} processors.
+     * <p>
+     * These are the settings every {@link SubscribingEventProcessor subscribing processor} starts from, as opposed to
+     * the {@link #DEFAULT} settings that apply to processors without settings of their own, regardless of their mode.
+     * Intentionally contains
+     * <code>..</code> to avoid potential package name clashing.
+     */
+    String DEFAULT_SUBSCRIBING = "..default.subscribing";
+
+    /**
      * Holder class to be able to retrieve a map of those by a single non-parameterized class.
      *
      * @param settings setting to wrap.
