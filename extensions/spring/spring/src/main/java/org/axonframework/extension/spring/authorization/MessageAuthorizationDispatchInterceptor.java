@@ -33,8 +33,6 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import java.util.Map;
 import java.util.stream.Collectors;
 
-import static org.axonframework.extension.spring.authorization.MessageAuthorizationHandlerInterceptor.METADATA_AUTHORITIES_KEY;
-
 /**
  * A {@link MessageDispatchInterceptor} that adds the {@code username} and {@code authorities} of the current
  * {@link Authentication} to the {@link Metadata} of outgoing {@link Message Messages}.
@@ -65,6 +63,12 @@ public class MessageAuthorizationDispatchInterceptor<T extends Message> implemen
      * Metadata key under which the {@link Authentication#getName() name} of the authentication is stored.
      */
     public static final String METADATA_USERNAME_KEY = "username";
+
+    /**
+     * Metadata key under which the comma-separated {@link GrantedAuthority#getAuthority() authorities} of the
+     * authentication are stored.
+     */
+    public static final String METADATA_AUTHORITIES_KEY = "authorities";
 
     private final boolean includeUsername;
 
