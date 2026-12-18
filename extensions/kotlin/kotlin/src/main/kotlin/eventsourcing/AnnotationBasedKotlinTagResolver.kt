@@ -32,7 +32,6 @@ import java.util.Locale
 import java.util.stream.StreamSupport
 import kotlin.reflect.KCallable
 import kotlin.reflect.KClass
-import kotlin.reflect.KProperty
 import kotlin.reflect.full.companionObject
 import kotlin.reflect.full.declaredMemberFunctions
 import kotlin.reflect.full.declaredMemberProperties
@@ -49,12 +48,13 @@ import kotlin.streams.asSequence
  * mangled name such as `getCourseId-<hash>`. The [AnnotationBasedTagResolver] reads that JVM member, so it tags the
  * property with the `toString()` of the underlying value, and keys a getter tagged without a key as `courseId-<hash>`.
  * Criteria built from the value class, such as `EventCriteria.havingTags(Tag.of("course", courseId.toString()))`, then
- * select none of these events. This resolver boxes the value into its value class first, and keys such a getter by the
- * property name. A tagged function that returns a value class is boxed the same way and keyed as if its name were not
- * mangled. This includes standard library value classes such as `UInt`; tags on the delegate of a delegated property
- * (`@delegate:EventTag`) are tagged as the [AnnotationBasedTagResolver] tags them. Everything else about the supported
- * members is the same as well: the members inspected, the keys, the `null` values that give no tag (also when such a
- * `null` stands for a value of a value class over a nullable type), and the expansion of `Iterable` and `Map` values.
+ * select none of these events. This resolver boxes the value into its value class first, and keys such a getter tagged
+ * without a key as the [AnnotationBasedTagResolver] does but without the mangled part, as `courseId`. A tagged function
+ * that returns a value class is boxed and keyed the same way. This includes standard library value classes such as
+ * `UInt`; tags on the delegate of a delegated property (`@delegate:EventTag`) are tagged as the
+ * [AnnotationBasedTagResolver] tags them. Everything else about the supported members is the same as well: the members
+ * inspected, the keys, the `null` values that give no tag (also when such a `null` stands for a value of a value class
+ * over a nullable type), and the expansion of `Iterable` and `Map` values.
  * Beyond these differences and what is described below, this resolver supports nothing that the
  * [AnnotationBasedTagResolver] does not support, and a tag that the [AnnotationBasedTagResolver] rejects is rejected
  * here too, possibly with a [KotlinTagResolutionException]. For example, Kotlin compiles a property or function that a
@@ -185,12 +185,9 @@ class AnnotationBasedKotlinTagResolver : TagResolver {
                 val holdsUnderlyingValue =
                     !isDelegateField && ReflectionUtils.getMemberValueType(member) == boxMethod.parameterTypes.single()
                 // The getter of a value class property and a function returning a value class have a mangled JVM name,
-                // such as getCourseId-<hash>: a getter is named by its property, a function as if it were not mangled.
-                val name = when {
-                    member !is Method || !member.name.contains('-') -> defaultName
-                    callable is KProperty<*> -> callable.name
-                    else -> memberIdentifierName(callable.name)
-                }
+                // such as getCourseId-<hash>, and an internal one also ends in $<module>. Only the -<hash> is removed
+                // from the default key, so the member gets the key of the same member of any other type.
+                val name = if (member is Method) defaultName.replace(MANGLING_SUFFIX, "") else defaultName
                 return TaggedMember(
                     member,
                     name,
@@ -254,6 +251,12 @@ class AnnotationBasedKotlinTagResolver : TagResolver {
         const val KEY_ATTRIBUTE = "key"
         const val BOX_METHOD = "box-impl"
         const val DELEGATE_FIELD_SUFFIX = $$"$delegate"
+
+        /**
+         * The suffix that the compiler adds to the JVM name of a member taking or returning a value class: a dash and a
+         * hash of seven characters, which may hold a dash itself, before the `$<module>` of an internal member.
+         */
+        val MANGLING_SUFFIX = Regex("""-[A-Za-z0-9_-]{7}(?=(\$[^$]*)?$)""")
 
         /**
          * Builds the tags of a member value the way the [AnnotationBasedTagResolver] builds them: one tag per non-null

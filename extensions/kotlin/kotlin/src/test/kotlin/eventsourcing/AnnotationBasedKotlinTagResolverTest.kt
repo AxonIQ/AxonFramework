@@ -334,6 +334,27 @@ internal class AnnotationBasedKotlinTagResolverTest {
 
         @ParameterizedTest
         @MethodSource
+        fun `a value class getter tagged without a key gets the key of the same getter of another type`(
+            payload: Any,
+            sameGetterOfAnotherType: Any,
+        ) {
+            // when
+            val keys = resolve(payload).map { it.key() }
+            val expectedKeys = defaultResolver.resolve(asEventMessage(sameGetterOfAnotherType)).map { it.key() }
+
+            // then
+            assertThat(keys).isNotEmpty.containsExactlyInAnyOrderElementsOf(expectedKeys)
+        }
+
+        fun `a value class getter tagged without a key gets the key of the same getter of another type`():
+            Stream<Arguments> = Stream.of(
+            argumentSet("an acronym", AcronymGetter(courseId()), AcronymStringGetter("u")),
+            argumentSet("a name with a dash", DashedGetter(courseId()), DashedStringGetter("d")),
+            argumentSet("an internal property", InternalGetter(courseId()), InternalStringGetter("i")),
+        )
+
+        @ParameterizedTest
+        @MethodSource
         fun `value class properties and functions are tagged with the text of the value class`(
             payload: Any,
             expected: Set<Tag>,
@@ -397,7 +418,7 @@ internal class AnnotationBasedKotlinTagResolverTest {
                     Tag.of("getter", course),
                     Tag.of("onGetterWithoutKey", course),
                     Tag.of("privateCourse", course),
-                    Tag.of("internalCourse", course),
+                    Tag.of($$"internalCourse$axon_kotlin", course),
                 ),
                 case(
                     "functions returning a value class, keyed as if their name were not mangled",
@@ -577,6 +598,18 @@ internal class AnnotationBasedKotlinTagResolverTest {
         @field:EventTag private val privateCourse: CourseId,
         @get:EventTag internal val internalCourse: CourseId,
     )
+
+    class AcronymGetter(@get:EventTag val URL: CourseId)
+
+    class AcronymStringGetter(@get:EventTag val URL: String)
+
+    class DashedGetter(@get:EventTag val `course-id`: CourseId)
+
+    class DashedStringGetter(@get:EventTag val `course-id`: String)
+
+    class InternalGetter(@get:EventTag internal val internalCourse: CourseId)
+
+    class InternalStringGetter(@get:EventTag internal val internalCourse: String)
 
     class TaggedFunctions(private val courseId: CourseId) {
         @EventTag(key = "course")
