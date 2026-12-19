@@ -18,6 +18,7 @@ package org.axonframework.eventsourcing.eventstore;
 
 import org.axonframework.common.configuration.DecoratingComponent;
 import org.axonframework.common.infra.ComponentDescriptor;
+import org.axonframework.conversion.jackson.JacksonConverter;
 import org.axonframework.eventsourcing.eventstore.EventStorageEngine.AppendTransaction;
 import org.axonframework.eventsourcing.eventstore.inmemory.InMemoryEventStorageEngine;
 import org.axonframework.eventsourcing.snapshot.api.Snapshot;
@@ -85,6 +86,22 @@ class SnapshotCapableEventStorageEngineTest {
         @Nested
         class AndSnapshotIsFound {
             @Test
+            void usesTheSnapshotStoresConverterForTheLeadingMessage() {
+                JacksonConverter converter = new JacksonConverter();
+                snapshotStore = new InMemorySnapshotStore(converter);
+                engine = new SnapshotCapableEventStorageEngine(delegate, snapshotStore);
+                appendToDelegate(createEvent(0));
+                storeSnapshot(converter.convert(42, byte[].class), GlobalIndexPositions.of(1));
+
+                List<EventMessage> result = sourceMessages(engine.source(condition));
+
+                assertThat(result.getFirst()).isInstanceOfSatisfying(SnapshotEventMessage.class, message -> {
+                    assertThat(message.converter()).isSameAs(converter);
+                    assertThat(message.withConvertedSnapshotPayload(Integer.class).payload().payload()).isEqualTo(42);
+                });
+            }
+
+            @Test
             void prependsSnapshotMessageFollowedBySubsequentEvents() {
                 appendToDelegate(createEvent(0));  // captured in snapshot
                 appendToDelegate(createEvent(1));  // expected in stream after snapshot
@@ -95,6 +112,8 @@ class SnapshotCapableEventStorageEngineTest {
                 List<EventMessage> result = sourceMessages(engine.source(condition));
 
                 assertThat(result).hasSize(3);
+                assertThat(result.getFirst()).isInstanceOfSatisfying(SnapshotEventMessage.class,
+                    message -> assertThat(message.converter()).isNull());
                 assertThat(result.get(0).payload())
                     .isInstanceOfSatisfying(Snapshot.class, s -> assertThat(s.payload()).isEqualTo(snapshotState));
                 assertThat(result.subList(1, 3)).extracting(EventMessage::payload).containsExactly(1, 2);

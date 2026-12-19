@@ -18,6 +18,7 @@ package org.axonframework.eventsourcing.snapshot.store;
 
 import org.axonframework.common.annotation.Internal;
 import org.axonframework.common.infra.DescribableComponent;
+import org.axonframework.conversion.Converter;
 import org.axonframework.eventsourcing.snapshot.api.Snapshot;
 import org.axonframework.eventsourcing.snapshot.api.SnapshotMatch;
 import org.axonframework.eventsourcing.snapshot.api.SnapshotQuery;
@@ -43,6 +44,15 @@ import java.util.concurrent.CompletableFuture;
  */
 @Internal
 public interface SnapshotStore extends DescribableComponent {
+
+    /**
+     * Returns the converter used by this store for snapshot state.
+     *
+     * @return the snapshot converter, or {@code null} if none is configured
+     */
+    default @Nullable Converter snapshotConverter() {
+        return null;
+    }
 
     /**
      * Persists a snapshot under the given name and identifier. This replaces any previous
