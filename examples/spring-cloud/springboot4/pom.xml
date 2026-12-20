@@ -37,7 +37,7 @@
         <axoniq-framework.version>${project.version}</axoniq-framework.version>
         <spring-boot.version>4.2.0</spring-boot.version>
         <spring-cloud.version>2026.0.0</spring-cloud.version>
-        <jackson.version>3.3.0</jackson.version>
+        <jackson.version>3.3.1</jackson.version>
     </properties>
 
     <dependencyManagement>
