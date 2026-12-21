@@ -18,6 +18,13 @@ package org.axonframework.extension.springboot.autoconfig;
 
 import org.axonframework.common.configuration.AxonConfiguration;
 import org.axonframework.common.infra.MockComponentDescriptor;
+import org.axonframework.eventsourcing.eventstore.EventStore;
+import org.axonframework.messaging.core.MessageStream;
+import org.axonframework.messaging.core.unitofwork.ProcessingContext;
+import org.axonframework.messaging.eventhandling.processing.streaming.token.TrackingToken;
+import org.axonframework.messaging.eventstreaming.StreamableEventSource;
+import org.axonframework.messaging.eventstreaming.StreamingCondition;
+import org.jspecify.annotations.Nullable;
 import org.axonframework.messaging.core.MessageHandlerInterceptor;
 import org.axonframework.messaging.core.annotation.Namespace;
 import org.axonframework.messaging.eventhandling.EventMessage;
@@ -39,7 +46,10 @@ import org.springframework.context.annotation.EnableMBeanExport;
 import org.springframework.context.annotation.Primary;
 import org.springframework.jmx.support.RegistrationPolicy;
 
+import java.time.Instant;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -85,7 +95,7 @@ class EventProcessorCustomizationBeanTest {
         }
 
         @Test
-        void batchSizeSetByTheBeanWinsOverTheBatchSizeProperty() {
+        void batchSizePropertyOverridesTheBatchSizeSetByTheBean() {
             // given
             testContext.withUserConfiguration(PooledBatchSizeCustomizationContext.class)
                        .withPropertyValues("axon.eventhandling.processors." + PROCESSOR + ".mode=pooled",
@@ -94,8 +104,8 @@ class EventProcessorCustomizationBeanTest {
                            // when
                            publishOneEventAndAwaitHandling(context);
 
-                           // then
-                           assertThat(liveConfiguration(context).batchSize()).isEqualTo(7);
+                           // then - a property that is set is applied after the bean, as spring.adoc documents
+                           assertThat(liveConfiguration(context).batchSize()).isEqualTo(3);
                        });
         }
     }
@@ -164,6 +174,20 @@ class EventProcessorCustomizationBeanTest {
                            assertThat(configuration.tokenStore())
                                    .isSameAs(PooledTokenStoreCustomizationContext.CUSTOMIZATION_TOKEN_STORE)
                                    .isNotSameAs(context.getBean("tokenStore"));
+                       });
+        }
+
+        @Test
+        void eventSourceSetByTheBeanIsKeptOverTheUniqueEventSource() {
+            // given - the auto-configured EventStore is the application's unique StreamableEventSource
+            testContext.withUserConfiguration(PooledEventSourceCustomizationContext.class)
+                       .run(context -> {
+                           // when
+                           var configuration = liveConfiguration(context);
+
+                           // then
+                           assertThat(configuration.eventSource())
+                                   .isSameAs(PooledEventSourceCustomizationContext.CUSTOMIZATION_EVENT_SOURCE.get());
                        });
         }
 
@@ -341,6 +365,46 @@ class EventProcessorCustomizationBeanTest {
         public PooledStreamingEventProcessorModule.Customization tokenStoreCustomization() {
             return (configuration, processorConfiguration) ->
                     processorConfiguration.tokenStore(CUSTOMIZATION_TOKEN_STORE);
+        }
+    }
+
+    static class PooledEventSourceCustomizationContext {
+
+        static final AtomicReference<StreamableEventSource> CUSTOMIZATION_EVENT_SOURCE = new AtomicReference<>();
+
+        @Bean
+        public PooledStreamingEventProcessorModule.Customization eventSourceCustomization() {
+            return (configuration, processorConfiguration) -> {
+                var eventSource = new DelegatingEventSource(configuration.getComponent(EventStore.class));
+                CUSTOMIZATION_EVENT_SOURCE.set(eventSource);
+                return processorConfiguration.eventSource(eventSource);
+            };
+        }
+    }
+
+    /**
+     * A {@link StreamableEventSource} with its own identity, reading from the application's event store.
+     */
+    record DelegatingEventSource(StreamableEventSource delegate) implements StreamableEventSource {
+
+        @Override
+        public MessageStream<EventMessage> open(StreamingCondition condition, @Nullable ProcessingContext context) {
+            return delegate.open(condition, context);
+        }
+
+        @Override
+        public CompletableFuture<TrackingToken> firstToken(@Nullable ProcessingContext context) {
+            return delegate.firstToken(context);
+        }
+
+        @Override
+        public CompletableFuture<TrackingToken> latestToken(@Nullable ProcessingContext context) {
+            return delegate.latestToken(context);
+        }
+
+        @Override
+        public CompletableFuture<TrackingToken> tokenAt(Instant at, @Nullable ProcessingContext context) {
+            return delegate.tokenAt(at, context);
         }
     }
 
