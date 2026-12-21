@@ -355,7 +355,7 @@ class SpringCustomizationsTest {
 
             // when
             var result = SpringCustomizations
-                    .pooledStreamingCustomizations(PROCESSOR_NAME, new TestClaimExtensionSettings(1234, true))
+                    .pooledStreamingCustomizations(PROCESSOR_NAME, new TestClaimExtensionSettings(1234L, true))
                     .apply(configuration, pooledProcessorConfiguration());
 
             // then
@@ -386,7 +386,7 @@ class SpringCustomizationsTest {
 
             // when
             var result = SpringCustomizations
-                    .pooledStreamingCustomizations(PROCESSOR_NAME, new TestClaimExtensionSettings(5000, false))
+                    .pooledStreamingCustomizations(PROCESSOR_NAME, new TestClaimExtensionSettings(5000L, false))
                     .apply(configuration, alreadyEnabled);
 
             // then - settings never undo an enable applied elsewhere
@@ -591,8 +591,10 @@ class SpringCustomizationsTest {
 
     }
 
-    private record TestClaimExtensionSettings(long claimExtensionThresholdInMillis, boolean coordinatorClaimExtension)
-            implements EventProcessorSettings.PooledEventProcessorSettings {
+    private record TestClaimExtensionSettings(
+            Long claimExtensionThresholdInMillis,
+            boolean coordinatorClaimExtension
+    ) implements EventProcessorSettings.PooledEventProcessorSettings {
 
         @Override
         public @Nullable String source() {
@@ -605,22 +607,22 @@ class SpringCustomizationsTest {
         }
 
         @Override
-        public int initialSegmentCount() {
+        public Integer initialSegmentCount() {
             return 1;
         }
 
         @Override
-        public long tokenClaimIntervalInMillis() {
-            return 5000;
+        public Long tokenClaimIntervalInMillis() {
+            return 5000L;
         }
 
         @Override
-        public int threadCount() {
+        public Integer threadCount() {
             return 1;
         }
 
         @Override
-        public int batchSize() {
+        public Integer batchSize() {
             return 1;
         }
     }
@@ -641,22 +643,22 @@ class SpringCustomizationsTest {
         }
 
         @Override
-        public int initialSegmentCount() {
+        public Integer initialSegmentCount() {
             return 1;
         }
 
         @Override
-        public long tokenClaimIntervalInMillis() {
-            return 5000;
+        public Long tokenClaimIntervalInMillis() {
+            return 5000L;
         }
 
         @Override
-        public int threadCount() {
+        public Integer threadCount() {
             return 1;
         }
 
         @Override
-        public int batchSize() {
+        public Integer batchSize() {
             return 1;
         }
     }

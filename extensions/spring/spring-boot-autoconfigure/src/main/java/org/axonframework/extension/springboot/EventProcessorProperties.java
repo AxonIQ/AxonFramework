@@ -210,16 +210,19 @@ public class EventProcessorProperties {
 
         /**
          * Indicates the number of segments that should be created when the processor starts for the first time.
-         * Defaults to 16 for a {@link PooledStreamingEventProcessor}.
+         * <p>
+         * Unset by default, which keeps the default of 16 for a {@link PooledStreamingEventProcessor}.
          */
-        private int initialSegmentCount = 16;
+        @Nullable
+        private Integer initialSegmentCount;
 
         /**
          * The interval between attempts to claim tokens by a {@link StreamingEventProcessor}.
          * <p>
-         * Defaults to 5000 milliseconds.
+         * Unset by default, which keeps the default of 5000 milliseconds.
          */
-        private long tokenClaimInterval = 5000;
+        @Nullable
+        private Long tokenClaimInterval;
 
         /**
          * The time unit of tokens claim interval.
@@ -232,9 +235,10 @@ public class EventProcessorProperties {
          * The threshold after which a work package of a {@link PooledStreamingEventProcessor} extends the claim on its
          * token, in the absence of event handling that updates the token anyway.
          * <p>
-         * Defaults to 5000 milliseconds.
+         * Unset by default, which keeps the default of 5000 milliseconds.
          */
-        private long claimExtensionThreshold = 5000;
+        @Nullable
+        private Long claimExtensionThreshold;
 
         /**
          * Indicates whether the coordinator of a {@link PooledStreamingEventProcessor} extends the claims of its work
@@ -246,15 +250,20 @@ public class EventProcessorProperties {
         private boolean coordinatorClaimExtension = false;
 
         /**
-         * The maximum number of threads the processor should process events with. Defaults to 4 for a
-         * {@link PooledStreamingEventProcessor}.
+         * The maximum number of threads the processor should process events with.
+         * <p>
+         * Unset by default, which keeps the default of 4 for a {@link PooledStreamingEventProcessor}.
          */
-        private int threadCount = 4;
+        @Nullable
+        private Integer threadCount;
 
         /**
          * The maximum number of events a processor should process as part of a single batch.
+         * <p>
+         * Unset by default, which keeps the default of 1.
          */
-        private int batchSize = 1;
+        @Nullable
+        private Integer batchSize;
 
         /**
          * Name of the {@link TokenStore} bean used for this processor.
@@ -347,10 +356,11 @@ public class EventProcessorProperties {
          * Returns the number of initial segments that should be created, if no segments are already present. Defaults
          * to 16 for a {@link PooledStreamingEventProcessor}.
          *
-         * @return the number of initial segments that should be created.
+         * @return the number of initial segments that should be created, or {@code null} when unset
          */
         @Override
-        public int initialSegmentCount() {
+        @Nullable
+        public Integer initialSegmentCount() {
             return initialSegmentCount;
         }
 
@@ -360,7 +370,7 @@ public class EventProcessorProperties {
          *
          * @param initialSegmentCount the number of initial segments that should be created.
          */
-        public void setInitialSegmentCount(int initialSegmentCount) {
+        public void setInitialSegmentCount(Integer initialSegmentCount) {
             this.initialSegmentCount = initialSegmentCount;
         }
 
@@ -368,9 +378,11 @@ public class EventProcessorProperties {
          * Returns the interval between attempts to claim tokens by a {@link StreamingEventProcessor}. Defaults to 5000
          * milliseconds.
          *
-         * @return the interval between attempts to claim tokens by a {@link StreamingEventProcessor}.
+         * @return the interval between attempts to claim tokens by a {@link StreamingEventProcessor}, or {@code null}
+         * when unset
          */
-        public long getTokenClaimInterval() {
+        @Nullable
+        public Long getTokenClaimInterval() {
             return tokenClaimInterval;
         }
 
@@ -381,7 +393,7 @@ public class EventProcessorProperties {
          * @param tokenClaimInterval the interval between attempts to claim tokens by a
          *                           {@link StreamingEventProcessor}.
          */
-        public void setTokenClaimInterval(long tokenClaimInterval) {
+        public void setTokenClaimInterval(Long tokenClaimInterval) {
             this.tokenClaimInterval = tokenClaimInterval;
         }
 
@@ -395,8 +407,9 @@ public class EventProcessorProperties {
         }
 
         @Override
-        public long tokenClaimIntervalInMillis() {
-            return tokenClaimIntervalTimeUnit.toMillis(tokenClaimInterval);
+        @Nullable
+        public Long tokenClaimIntervalInMillis() {
+            return tokenClaimInterval == null ? null : tokenClaimIntervalTimeUnit.toMillis(tokenClaimInterval);
         }
 
         /**
@@ -411,7 +424,8 @@ public class EventProcessorProperties {
 
 
         @Override
-        public long claimExtensionThresholdInMillis() {
+        @Nullable
+        public Long claimExtensionThresholdInMillis() {
             return claimExtensionThreshold;
         }
 
@@ -421,7 +435,7 @@ public class EventProcessorProperties {
          *
          * @param claimExtensionThreshold the claim extension threshold in milliseconds
          */
-        public void setClaimExtensionThreshold(long claimExtensionThreshold) {
+        public void setClaimExtensionThreshold(Long claimExtensionThreshold) {
             this.claimExtensionThreshold = claimExtensionThreshold;
         }
 
@@ -445,12 +459,12 @@ public class EventProcessorProperties {
          * implementation. Defaults to the configured number of initial segments. If this field is not configured, the
          * thread count defaults to 4 for a {@link PooledStreamingEventProcessor}.
          *
-         * @return the number of threads to use to process Events.
+         * @return the number of threads to use to process Events, or {@code null} when unset
          */
         @Override
-        public int threadCount() {
-            int defaultThreadCount = 1;
-            return threadCount < 1 ? defaultThreadCount : threadCount;
+        @Nullable
+        public Integer threadCount() {
+            return threadCount == null ? null : Math.max(threadCount, 1);
         }
 
         /**
@@ -460,7 +474,7 @@ public class EventProcessorProperties {
          *
          * @param threadCount the number of threads to use to process Events.
          */
-        public void setThreadCount(int threadCount) {
+        public void setThreadCount(Integer threadCount) {
             this.threadCount = threadCount;
         }
 
@@ -468,12 +482,12 @@ public class EventProcessorProperties {
          * Returns the maximum size of a processing batch. This is the number of events that a processor in "tracking"
          * and "pooled" mode will attempt to read and process within a single Unit of Work / Transaction.
          *
-         * @return the maximum size of a processing batch.
+         * @return the maximum size of a processing batch, or {@code null} when unset
          */
         @Override
-        public int batchSize() {
-            int defaultBatchSize = 1;
-            return batchSize < 1 ? defaultBatchSize : batchSize;
+        @Nullable
+        public Integer batchSize() {
+            return batchSize == null ? null : Math.max(batchSize, 1);
         }
 
         /**
@@ -482,7 +496,7 @@ public class EventProcessorProperties {
          *
          * @param batchSize the maximum size of a processing batch.
          */
-        public void setBatchSize(int batchSize) {
+        public void setBatchSize(Integer batchSize) {
             this.batchSize = batchSize;
         }
 

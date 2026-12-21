@@ -36,7 +36,6 @@ import org.axonframework.messaging.eventstreaming.StreamableEventSource;
 import org.jspecify.annotations.Nullable;
 
 import java.util.concurrent.Executors;
-import java.util.concurrent.ScheduledExecutorService;
 import java.util.function.Supplier;
 
 /**
@@ -161,24 +160,38 @@ interface SpringCustomizations {
         @Override
         public PooledStreamingEventProcessorConfiguration apply(
                 Configuration configuration,
-                PooledStreamingEventProcessorConfiguration eventProcessorConfiguration) {
-            String executorName = "WorkPackage[" + name + "]";
-            Supplier<ScheduledExecutorService> scheduledExecutorService = () -> Executors.newScheduledThreadPool(
-                    settings.threadCount(),
-                    new AxonThreadFactory(executorName)
-            );
-
-            var unitOfWorkFactory = getComponent(configuration, UnitOfWorkFactory.class, null, null);
+                PooledStreamingEventProcessorConfiguration eventProcessorConfiguration
+        ) {
+            UnitOfWorkFactory unitOfWorkFactory = getComponent(configuration, UnitOfWorkFactory.class, null, null);
             require(unitOfWorkFactory != null,
                     "Could not find a mandatory UnitOfWorkFactory for event processor '" + name + "'.");
 
-            var result = eventProcessorConfiguration
-                    .workerExecutor(scheduledExecutorService)
-                    .tokenClaimInterval(settings.tokenClaimIntervalInMillis())
-                    .claimExtensionThreshold(settings.claimExtensionThresholdInMillis())
-                    .batchSize(settings.batchSize())
-                    .initialSegmentCount(settings.initialSegmentCount())
-                    .unitOfWorkFactory(unitOfWorkFactory);
+            PooledStreamingEventProcessorConfiguration result =
+                    eventProcessorConfiguration.unitOfWorkFactory(unitOfWorkFactory);
+            // Only applied settings that are set, so a customization is never overwritten by a built-in default.
+            Integer threadCount = settings.threadCount();
+            if (threadCount != null) {
+                String executorName = "WorkPackage[" + name + "]";
+                result = result.workerExecutor(
+                        () -> Executors.newScheduledThreadPool(threadCount, new AxonThreadFactory(executorName))
+                );
+            }
+            Long tokenClaimInterval = settings.tokenClaimIntervalInMillis();
+            if (tokenClaimInterval != null) {
+                result = result.tokenClaimInterval(tokenClaimInterval);
+            }
+            Long claimExtensionThreshold = settings.claimExtensionThresholdInMillis();
+            if (claimExtensionThreshold != null) {
+                result = result.claimExtensionThreshold(claimExtensionThreshold);
+            }
+            Integer batchSize = settings.batchSize();
+            if (batchSize != null) {
+                result = result.batchSize(batchSize);
+            }
+            Integer initialSegmentCount = settings.initialSegmentCount();
+            if (initialSegmentCount != null) {
+                result = result.initialSegmentCount(initialSegmentCount);
+            }
 
             result = applyInitialToken(result);
 

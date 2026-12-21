@@ -236,13 +236,19 @@ include::example$configuration/spring/EventProcessorDefinitionExamples.java[tag=
 
 ==== Configuration precedence
 
-When using multiple configuration approaches:
+When using multiple configuration approaches, they are applied in the following order, where each step overrides what the previous steps set:
 
-1. `EventProcessorDefinition` beans take precedence over properties-based configuration
-2. Properties of a specific processor (`axon.eventhandling.processors.<name>.*`) take precedence over the global defaults (`axon.eventhandling.defaults.<type>.*`)
-3. Global customization beans are applied first, as the starting point for every processor of their type, so the properties and `EventProcessorDefinition` beans of a processor can override what they set
-4. If a handler matches multiple `EventProcessorDefinition` selectors, an `AxonConfigurationException` is thrown at startup
-5. Handlers not matched by any `EventProcessorDefinition` are assigned based on their package name (default behavior)
+1. Global customization beans (`PooledStreamingEventProcessorModule.Customization` and `SubscribingEventProcessorModule.Customization`) are the starting point for every processor of their type
+2. The defaults of the processor type (`axon.eventhandling.defaults.<type>.*`) are applied on top
+3. The properties of a specific processor (`axon.eventhandling.processors.<name>.*`) are applied on top of the defaults of its type
+4. `EventProcessorDefinition` beans are applied last, and therefore take precedence over everything else
+
+Properties only override a setting they actually set: an unset property, such as `batch-size`, never replaces a value from a customization bean with a built-in default.
+
+Two further rules apply to `EventProcessorDefinition` beans:
+
+* If a handler matches multiple `EventProcessorDefinition` selectors, an `AxonConfigurationException` is thrown at startup
+* Handlers not matched by any `EventProcessorDefinition` are assigned based on their package name (default behavior)
 
 To avoid conflicts, ensure each handler is matched by at most one `EventProcessorDefinition` using mutually exclusive selectors.
 

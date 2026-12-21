@@ -126,42 +126,60 @@ public sealed interface EventProcessorSettings {
 
         /**
          * Initial segment count.
+         * <p>
+         * Only applied when set, so a value that is not set leaves the initial segment count of the processor
+         * configuration untouched.
          *
-         * @return returns initial segment count.
+         * @return the initial segment count, or {@code null} when unset
          */
-        int initialSegmentCount();
+        @Nullable
+        Integer initialSegmentCount();
 
         /**
          * Retrieves token claim interval.
+         * <p>
+         * Only applied when set, so a value that is not set leaves the token claim interval of the processor
+         * configuration untouched.
          *
-         * @return interval in milliseconds.
+         * @return interval in milliseconds, or {@code null} when unset
          */
-        long tokenClaimIntervalInMillis();
+        @Nullable
+        Long tokenClaimIntervalInMillis();
 
         /**
          * Thread count for pooled processor.
+         * <p>
+         * Only applied when set, so a value that is not set leaves the worker executor of the processor configuration
+         * untouched.
          *
-         * @return a positive integer describing the size of the thread pool.
+         * @return a positive integer describing the size of the thread pool, or {@code null} when unset
          */
-        int threadCount();
+        @Nullable
+        Integer threadCount();
 
         /**
          * Batch size for the pooled processor.
+         * <p>
+         * Only applied when set, so a value that is not set leaves the batch size of the processor configuration
+         * untouched.
          *
-         * @return a positive integer describing the size of the batch.
+         * @return a positive integer describing the size of the batch, or {@code null} when unset
          */
-        int batchSize();
+        @Nullable
+        Integer batchSize();
 
         /**
          * Threshold, in milliseconds, after which a work package extends the claim on its {@code TrackingToken} in the
          * absence of event handling.
          * <p>
-         * Defaults to 5000 milliseconds, matching the default of the pooled streaming processor configuration.
+         * Only applied when set, so a value that is not set leaves the claim extension threshold of the processor
+         * configuration untouched.
          *
-         * @return the claim extension threshold in milliseconds
+         * @return the claim extension threshold in milliseconds, or {@code null} when unset
          */
-        default long claimExtensionThresholdInMillis() {
-            return 5000;
+        @Nullable
+        default Long claimExtensionThresholdInMillis() {
+            return null;
         }
 
         /**

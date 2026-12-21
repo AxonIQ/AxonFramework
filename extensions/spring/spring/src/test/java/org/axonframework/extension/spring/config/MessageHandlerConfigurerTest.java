@@ -91,22 +91,22 @@ class MessageHandlerConfigurerTest {
                 "my.event.packaging",
                 new EventProcessorSettings.PooledEventProcessorSettings() {
                     @Override
-                    public int initialSegmentCount() {
+                    public Integer initialSegmentCount() {
                         return 7;
                     }
 
                     @Override
-                    public long tokenClaimIntervalInMillis() {
-                        return 5;
+                    public Long tokenClaimIntervalInMillis() {
+                        return 5L;
                     }
 
                     @Override
-                    public int threadCount() {
+                    public Integer threadCount() {
                         return 3;
                     }
 
                     @Override
-                    public int batchSize() {
+                    public Integer batchSize() {
                         return 19;
                     }
 
