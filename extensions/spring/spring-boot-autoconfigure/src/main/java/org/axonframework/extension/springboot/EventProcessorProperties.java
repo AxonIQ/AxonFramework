@@ -55,12 +55,13 @@ public class EventProcessorProperties {
      * Each processor starts from the {@link Defaults defaults} of its {@link Mode}, and only the properties explicitly
      * set for that processor override them. A processor without a {@code mode} property is {@link Mode#POOLED}.
      * <p>
-     * <i>This is required due to changes on how spring boot 4 loads configurations properties.
-     * If the application configures WebMvc we get cyclic application context. By using {@link Environment} and {@link Binder}
-     * to manually create the processors map we avoid this problem. See <a href="https://github.com/AxonFramework/AxonFramework/issues/4010">issue #4010</a> for details.</i>
+     * <i>This is required due to changes on how Spring Boot 4 loads configurations properties.
+     * If the application configures WebMvc we get cyclic application context. By using {@link Environment} and
+     * {@link Binder} to manually create the processors map we avoid this problem. See <a
+     * href="https://github.com/AxonFramework/AxonFramework/issues/4010">issue #4010</a> for details.</i>
      *
-     * @param environment The spring boot environment.
-     * @return The map of {@link ProcessorSettings} per processor name.
+     * @param environment the Spring Boot environment
+     * @return the map of {@link ProcessorSettings} per processor name
      */
     @Internal
     public static Map<String, EventProcessorSettings> getProcessors(Environment environment) {
@@ -75,22 +76,43 @@ public class EventProcessorProperties {
                       .orElseGet(java.util.HashMap::new);
 
         Map<String, EventProcessorSettings> result = new HashMap<>();
-        raw.forEach((name, settings) -> {
-            ProcessorSettings merged = defaultsFor(binder, settings.getMode());
-            // Bind both the dotted (processors.my-processor.x) and the indexed (processors[my-processor].x) form
-            Bindable<ProcessorSettings> target = Bindable.ofInstance(merged);
-            binder.bind(ConfigurationPropertyName.adapt(PROCESSORS_PREFIX + "." + name, '.'), target);
-            binder.bind(ConfigurationPropertyName.adapt(PROCESSORS_PREFIX + "[" + name + "]", '.'), target);
-            result.put(name, merged);
-        });
+        raw.forEach((name, settings) -> result.put(name, bindProcessor(binder, name, settings.getMode())));
         return result;
+    }
+
+    /**
+     * Provides the {@link ProcessorSettings} of the processor with the given {@code name}, starting from the
+     * {@link Defaults defaults} of the given {@code mode} instead of the mode the properties of the processor imply.
+     * <p>
+     * Only the properties explicitly set for that processor override these defaults. This allows the mode of an
+     * {@link org.axonframework.extension.spring.config.EventProcessorDefinition} to decide the defaults of a processor,
+     * as that is the most specific mode.
+     *
+     * @param environment the Spring Boot environment
+     * @param name        the name of the processor to provide the settings for
+     * @param mode        the mode to select the defaults of the processor with
+     * @return the {@link ProcessorSettings} of the processor with the given {@code name}
+     * @since 5.5.0
+     */
+    @Internal
+    public static ProcessorSettings getProcessor(Environment environment, String name, Mode mode) {
+        return bindProcessor(Binder.get(environment), name, mode);
+    }
+
+    private static ProcessorSettings bindProcessor(Binder binder, String name, Mode mode) {
+        ProcessorSettings merged = defaultsFor(binder, mode);
+        // Bind both the dotted (processors.my-processor.x) and the indexed (processors[my-processor].x) form
+        Bindable<ProcessorSettings> target = Bindable.ofInstance(merged);
+        binder.bind(ConfigurationPropertyName.adapt(PROCESSORS_PREFIX + "." + name, '.'), target);
+        binder.bind(ConfigurationPropertyName.adapt(PROCESSORS_PREFIX + "[" + name + "]", '.'), target);
+        return merged;
     }
 
     /**
      * Provides the {@link ProcessorSettings} for processors of the given {@code mode} that have no settings of their
      * own, being the {@link Defaults defaults} of that {@link Mode}.
      *
-     * @param environment the spring boot environment
+     * @param environment the Spring Boot environment
      * @param mode        the mode of the processor to provide the settings for
      * @return the {@link ProcessorSettings} to use for processors of the given {@code mode} without settings of their
      * own
@@ -144,7 +166,8 @@ public class EventProcessorProperties {
     /**
      * The {@link ProcessorSettings} every processor starts from, per {@link Mode}.
      * <p>
-     * Configured through {@code axon.eventhandling.defaults.pooled.*} and {@code axon.eventhandling.defaults.subscribing.*}.
+     * Configured through {@code axon.eventhandling.defaults.pooled.*} and
+     * {@code axon.eventhandling.defaults.subscribing.*}.
      *
      * @since 5.5.0
      */
@@ -242,8 +265,8 @@ public class EventProcessorProperties {
 
         /**
          * Indicates whether the coordinator of a {@link PooledStreamingEventProcessor} extends the claims of its work
-         * packages, rather than leaving that to the work packages themselves. Enable this when event handling
-         * regularly takes longer than the claim timeout of the {@link TokenStore}.
+         * packages, rather than leaving that to the work packages themselves. Enable this when event handling regularly
+         * takes longer than the claim timeout of the {@link TokenStore}.
          * <p>
          * Defaults to {@code false}.
          */
@@ -296,8 +319,7 @@ public class EventProcessorProperties {
         /**
          * The position a {@link PooledStreamingEventProcessor} starts streaming from when it has no token yet.
          * <p>
-         * Defaults to {@link InitialToken.Named#DEFAULT}, which keeps the first position of
-         * the event stream.
+         * Defaults to {@link InitialToken.Named#DEFAULT}, which keeps the first position of the event stream.
          */
         private InitialToken initialToken = InitialToken.Named.DEFAULT;
 

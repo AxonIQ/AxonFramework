@@ -172,6 +172,37 @@ class EventProcessorDefaultsTest {
         }
 
         @Test
+        void processorStartsFromTheDefaultsOfTheGivenMode() {
+            // given
+            Environment environment = environmentWith(DEFAULTS + "pooled.source", "pool-source",
+                                                      DEFAULTS + "subscribing.source", "my-source",
+                                                      PROCESSOR + "batch-size", "10");
+
+            // when
+            var settings = EventProcessorProperties.getProcessor(
+                    environment, "foo", EventProcessorProperties.Mode.SUBSCRIBING
+            );
+
+            // then
+            assertThat(settings.source()).isEqualTo("my-source");
+        }
+
+        @Test
+        void ownPropertiesStillApplyOverTheDefaultsOfTheGivenMode() {
+            // given
+            Environment environment = environmentWith(DEFAULTS + "subscribing.source", "my-source",
+                                                      PROCESSOR + "source", "own-source");
+
+            // when
+            var settings = EventProcessorProperties.getProcessor(
+                    environment, "foo", EventProcessorProperties.Mode.SUBSCRIBING
+            );
+
+            // then
+            assertThat(settings.source()).isEqualTo("own-source");
+        }
+
+        @Test
         void aModeInTheDefaultsDoesNotChangeTheModeOfAProcessor() {
             // given
             Environment environment = environmentWith(DEFAULTS + "pooled.mode", "subscribing",

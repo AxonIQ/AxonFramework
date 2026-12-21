@@ -18,6 +18,7 @@ package org.axonframework.extension.springboot.autoconfig;
 
 import org.axonframework.common.configuration.AxonConfiguration;
 import org.axonframework.common.infra.MockComponentDescriptor;
+import org.axonframework.extension.spring.config.EventProcessorDefinition;
 import org.axonframework.messaging.core.MessageHandlerInterceptor;
 import org.axonframework.messaging.core.SubscribableEventSource;
 import org.axonframework.messaging.core.annotation.Namespace;
@@ -144,6 +145,30 @@ class EventProcessorCustomizationBeanTest {
                            assertThat(configuration.eventSource())
                                    .isSameAs(context.getBean("customizationEventSource",
                                                              AtomicReference.class).get());
+                       });
+        }
+    }
+
+    /**
+     * A processor with properties of its own but without a {@code mode} property, of which the
+     * {@link EventProcessorDefinition} selects the subscribing mode.
+     */
+    @Nested
+    class ProcessorModeFromDefinition {
+
+        @Test
+        void subscribingDefinitionIgnoresThePooledDefaults() {
+            // given - the pooled default source does not exist, so it would fail startup if it applied
+            testContext.withUserConfiguration(SubscribingDefinitionContext.class)
+                       .withPropertyValues("axon.eventhandling.defaults.pooled.source=nonExistingPooledSource",
+                                           "axon.eventhandling.processors." + PROCESSOR + ".batch-size=10")
+                       .run(context -> {
+                           // when
+                           assertThat(context).hasNotFailed();
+                           publishOneEventAndAwaitHandling(context);
+
+                           // then
+                           assertThat(liveSubscribingConfiguration(context).eventSource()).isNotNull();
                        });
         }
     }
@@ -420,6 +445,16 @@ class EventProcessorCustomizationBeanTest {
         public PooledStreamingEventProcessorModule.Customization workerExecutorCustomization() {
             return (configuration, processorConfiguration) ->
                     processorConfiguration.workerExecutor(() -> CUSTOMIZATION_EXECUTOR);
+        }
+    }
+
+    static class SubscribingDefinitionContext {
+
+        @Bean
+        public EventProcessorDefinition probeDefinition() {
+            return EventProcessorDefinition.subscribing(PROCESSOR)
+                                           .assigningHandlers(p -> p.beanType().equals(ProbeHandler.class))
+                                           .notCustomized();
         }
     }
 

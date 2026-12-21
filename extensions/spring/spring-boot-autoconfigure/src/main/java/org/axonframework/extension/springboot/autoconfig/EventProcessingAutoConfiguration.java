@@ -22,6 +22,7 @@ import org.axonframework.extension.spring.config.EventProcessorSettings;
 import org.axonframework.extension.spring.config.ProcessorModuleFactory;
 import org.axonframework.extension.springboot.EventProcessorProperties;
 import org.springframework.beans.factory.ListableBeanFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -45,13 +46,29 @@ public class EventProcessingAutoConfiguration {
     /**
      * Constructs event processing settings.
      *
-     * @param environment The spring boot environment.
-     * @return The event processor settings keyed by processor name.
+     * @param environment the Spring Boot environment
+     * @param definitions the processor definitions, of which the mode decides the defaults of their processor
+     * @return the event processor settings keyed by processor name
      * @see EventProcessorProperties#getProcessors(Environment)
      */
     @Bean
-    public EventProcessorSettings.MapWrapper eventProcessorSettings(Environment environment) {
+    public EventProcessorSettings.MapWrapper eventProcessorSettings(
+            Environment environment,
+            ObjectProvider<EventProcessorDefinition> definitions
+    ) {
         Map<String, EventProcessorSettings> map = EventProcessorProperties.getProcessors(environment);
+        // The mode of a definition is the most specific one, so it decides the defaults of its processor.
+        definitions.orderedStream()
+                   .filter(definition -> map.containsKey(definition.name()))
+                   .filter(definition -> map.get(definition.name()).processorMode() != definition.mode())
+                   .forEach(definition -> map.put(
+                           definition.name(),
+                           EventProcessorProperties.getProcessor(
+                                   environment,
+                                   definition.name(),
+                                   EventProcessorProperties.Mode.valueOf(definition.mode().name())
+                           )
+                   ));
         // Set overall Processor default if absent
         map.putIfAbsent(
                 EventProcessorSettings.DEFAULT,
