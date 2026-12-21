@@ -35,7 +35,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ListableBeanFactory;
 
-import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -91,12 +90,11 @@ public class DefaultProcessorModuleFactory implements ProcessorModuleFactory {
      * {@link SubscribingEventProcessorModule.Customization} bean of the given {@code beanFactory} to the processors it
      * builds.
      * <p>
-     * Each processor module receives a single, combined customization of those beans. This keeps the lookup of the
-     * module from selecting just one of several beans, which would either fail on ambiguity or skip every bean but the
-     * {@code @Primary} one, due to the
+     * The beans are combined and applied after the settings of Spring and before the {@link EventProcessorDefinition},
+     * in the order Spring sorts them in ({@code @Order}). The processor modules are kept from selecting a single bean themselves, which would
+     * either fail on ambiguity or skip every bean but the {@code @Primary} one, due to the
      * {@link org.axonframework.common.configuration.Configuration#getOptionalComponent(Class)} call the PSEP and SEP
-     * modules use to retrieve a <b>single</b> customization. The combined customization applies the bean registered by
-     * the framework itself first, followed by the other beans in order of their bean name.
+     * modules use to retrieve a <b>single</b> customization.
      *
      * @param eventProcessorDefinitions the list of processor definitions that define handler assignment rules
      * @param settings                  the map of processor settings, keyed by processor name
@@ -160,6 +158,11 @@ public class DefaultProcessorModuleFactory implements ProcessorModuleFactory {
                     PooledStreamingEventProcessorModule.Customization customization =
                             (axonConfig, processorConfig) -> {
                                 var result = baseCustomization.apply(axonConfig, processorConfig);
+                                result = customizationBeans(
+                                        PooledStreamingEventProcessorModule.Customization.class,
+                                        PooledStreamingEventProcessorModule.Customization.noOp(),
+                                        PooledStreamingEventProcessorModule.Customization::andThen
+                                ).apply(axonConfig, result);
                                 result = definitionCustomization.apply(result);
                                 SpringCustomizations.requireResolvedTokenStore(processorName, result);
                                 return result;
@@ -168,10 +171,9 @@ public class DefaultProcessorModuleFactory implements ProcessorModuleFactory {
                             EventProcessorModule.pooledStreaming(processorName)
                                                 .eventHandlingComponents(componentRegistration)
                                                 .customized(customization);
-                    pooledModule.componentRegistry(combinedCustomizations(
+                    pooledModule.componentRegistry(shadowCustomizationBeans(
                             PooledStreamingEventProcessorModule.Customization.class,
-                            PooledStreamingEventProcessorModule.Customization.noOp(),
-                            PooledStreamingEventProcessorModule.Customization::andThen
+                            PooledStreamingEventProcessorModule.Customization.noOp()
                     ));
                     yield pooledModule.build();
                 }
@@ -183,17 +185,22 @@ public class DefaultProcessorModuleFactory implements ProcessorModuleFactory {
                     UnaryOperator<SubscribingEventProcessorConfiguration> definitionCustomization =
                             customizeConfiguration(processorName);
                     SubscribingEventProcessorModule.Customization customization =
-                            (axonConfig, processorConfig) -> definitionCustomization.apply(
-                                    baseCustomization.apply(axonConfig, processorConfig)
-                            );
+                            (axonConfig, processorConfig) -> {
+                                var result = baseCustomization.apply(axonConfig, processorConfig);
+                                result = customizationBeans(
+                                        SubscribingEventProcessorModule.Customization.class,
+                                        SubscribingEventProcessorModule.Customization.noOp(),
+                                        SubscribingEventProcessorModule.Customization::andThen
+                                ).apply(axonConfig, result);
+                                return definitionCustomization.apply(result);
+                            };
                     SubscribingEventProcessorModule subscribingModule =
                             EventProcessorModule.subscribing(processorName)
                                                 .eventHandlingComponents(componentRegistration)
                                                 .customized(customization);
-                    subscribingModule.componentRegistry(combinedCustomizations(
+                    subscribingModule.componentRegistry(shadowCustomizationBeans(
                             SubscribingEventProcessorModule.Customization.class,
-                            SubscribingEventProcessorModule.Customization.noOp(),
-                            SubscribingEventProcessorModule.Customization::andThen
+                            SubscribingEventProcessorModule.Customization.noOp()
                     ));
                     yield subscribingModule.build();
                 }
@@ -205,40 +212,49 @@ public class DefaultProcessorModuleFactory implements ProcessorModuleFactory {
     }
 
     /**
-     * Creates an action registering a single customization of every bean of the given {@code type} in the registry of a
-     * processor module.
+     * Combines every bean of the given {@code type} into a single customization, applying them in the order Spring
+     * sorts them in, which honors {@code @Order} and {@link org.springframework.core.Ordered}.
      * <p>
-     * A component of the module takes precedence over a bean of the application when the module looks up its type-level
-     * customization, so this is how all beans are applied, instead of only the one a lookup by type selects. The
-     * component of the framework itself, being the bean named after its own class, is applied first. Registers nothing
-     * when this factory has no bean factory.
+     * Applied after the settings of Spring, so that a bean overrides a property for the same setting, as customizer
+     * beans do in Spring Boot.
      *
      * @param type    the type of customization to combine
      * @param noOp    the customization that applies no changes, used when there is no bean of the given {@code type}
      * @param andThen composes two customizations into one that applies the first, then the second
      * @param <C>     the type of customization
+     * @return the combined customization
+     */
+    private <C> C customizationBeans(Class<C> type, C noOp, BinaryOperator<C> andThen) {
+        if (beanFactory == null) {
+            return noOp;
+        }
+        return beanFactory.getBeanProvider(type)
+                          .orderedStream()
+                          .reduce(andThen)
+                          .orElse(noOp);
+    }
+
+    /**
+     * Creates an action registering a no-op customization of the given {@code type} in the registry of a processor
+     * module.
+     * <p>
+     * A component of the module takes precedence over a bean of the application when the module looks up its type-level
+     * customization. Registering a no-op prevents the module from applying one bean selected by type, which either
+     * fails on several beans or skips every bean but the {@code @Primary} one, and does so before the settings of
+     * Spring are applied. All beans are applied by {@link #customizationBeans(Class, Object, BinaryOperator)} instead.
+     * Registers nothing when this factory has no bean factory.
+     *
+     * @param type the type of customization to shadow
+     * @param noOp the customization that applies no changes
+     * @param <C>  the type of customization
      * @return the action to perform on the component registry of the processor module
      */
-    private <C> Consumer<ComponentRegistry> combinedCustomizations(Class<C> type,
-                                                                   C noOp,
-                                                                   BinaryOperator<C> andThen) {
+    private <C> Consumer<ComponentRegistry> shadowCustomizationBeans(Class<C> type, C noOp) {
         if (beanFactory == null) {
             return registry -> {
             };
         }
-        Comparator<Map.Entry<String, C>> frameworkFirst = Comparator.comparing(
-                entry -> !entry.getKey().equals(entry.getValue().getClass().getName())
-        );
-        return registry -> registry.registerComponent(
-                type,
-                configuration -> beanFactory.getBeansOfType(type)
-                                            .entrySet()
-                                            .stream()
-                                            .sorted(frameworkFirst.thenComparing(Map.Entry::getKey))
-                                            .map(Map.Entry::getValue)
-                                            .reduce(andThen)
-                                            .orElse(noOp)
-        );
+        return registry -> registry.registerComponent(type, configuration -> noOp);
     }
 
     /**

@@ -114,12 +114,12 @@ interface SpringCustomizations {
             var result = subscribingEventProcessorConfiguration.unitOfWorkFactory(unitOfWorkFactory);
 
             String sourceName = StringUtils.nonEmptyOrNull(settings.source()) ? settings.source() : null;
-            SubscribableEventSource messageSource = null;
+            SubscribableEventSource messageSource;
             if (sourceName != null) {
                 messageSource = getComponent(configuration, SubscribableEventSource.class, sourceName, null);
                 require(messageSource != null, "Could not find a mandatory Source with name '" + settings.source()
                         + "' for event processor '" + name + "'.");
-            } else if (result.eventSource() == null) {
+            } else {
                 messageSource = getUniqueComponent(configuration, SubscribableEventSource.class);
             }
             return messageSource != null ? result.eventSource(messageSource) : result;
@@ -201,12 +201,12 @@ interface SpringCustomizations {
             }
 
             String sourceName = StringUtils.nonEmptyOrNull(settings.source()) ? settings.source() : null;
-            StreamableEventSource eventSource = null;
+            StreamableEventSource eventSource;
             if (sourceName != null) {
                 eventSource = getComponent(configuration, StreamableEventSource.class, sourceName, null);
                 require(eventSource != null, "Could not find a mandatory Source with name '" + settings.source()
                         + "' for event processor '" + name + "'.");
-            } else if (result.eventSource() == null) {
+            } else {
                 eventSource = getUniqueComponent(configuration, StreamableEventSource.class);
             }
             if (eventSource != null) {
@@ -214,12 +214,12 @@ interface SpringCustomizations {
             }
 
             String tokenStoreName = StringUtils.nonEmptyOrNull(settings.tokenStore()) ? settings.tokenStore() : null;
-            TokenStore tokenStore = null;
+            TokenStore tokenStore;
             if (tokenStoreName != null) {
                 tokenStore = getComponent(configuration, TokenStore.class, tokenStoreName, null);
                 require(tokenStore != null, "Could not find a mandatory TokenStore with name '" + settings.tokenStore()
                         + "' for event processor '" + name + "'.");
-            } else if (result.tokenStore() == null) {
+            } else {
                 tokenStore = getComponent(configuration,
                                           TokenStore.class,
                                           CONVENTIONAL_TOKEN_STORE_BEAN_NAME,

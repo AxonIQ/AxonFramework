@@ -238,12 +238,14 @@ include::example$configuration/spring/EventProcessorDefinitionExamples.java[tag=
 
 When using multiple configuration approaches, they are applied in the following order, where each step overrides what the previous steps set:
 
-1. Global customization beans (`PooledStreamingEventProcessorModule.Customization` and `SubscribingEventProcessorModule.Customization`) are the starting point for every processor of their type
-2. The defaults of the processor type (`axon.eventhandling.defaults.<type>.*`) are applied on top
-3. The properties of a specific processor (`axon.eventhandling.processors.<name>.*`) are applied on top of the defaults of its type
+1. The defaults of the processor type (`axon.eventhandling.defaults.<type>.*`)
+2. The properties of a specific processor (`axon.eventhandling.processors.<name>.*`), applied on top of the defaults of its type
+3. Global customization beans (`PooledStreamingEventProcessorModule.Customization` and `SubscribingEventProcessorModule.Customization`), applied to every processor of their type. As with customizer beans in Spring Boot, a bean overrides a property for the same setting, but only for the settings it sets. Several beans are applied in their `@Order`
 4. `EventProcessorDefinition` beans are applied last, and therefore take precedence over everything else
 
-Properties only override a setting they actually set: an unset property, such as `batch-size`, never replaces a value from a customization bean with a built-in default.
+To be clear, properties **only** apply when they are set: an unset property, such as `batch-size`, leaves the built-in default of the processor in place.
+
+Set values that properties can express, such as the batch size, through properties. Use customization beans for settings that properties cannot express.
 
 Two further rules apply to `EventProcessorDefinition` beans:
 

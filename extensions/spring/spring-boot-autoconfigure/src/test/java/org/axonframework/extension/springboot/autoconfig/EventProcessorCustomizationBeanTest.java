@@ -41,6 +41,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.EnableMBeanExport;
 import org.springframework.context.annotation.Primary;
+import org.springframework.core.annotation.Order;
 import org.springframework.jmx.support.RegistrationPolicy;
 
 import java.util.List;
@@ -90,7 +91,7 @@ class EventProcessorCustomizationBeanTest {
         }
 
         @Test
-        void batchSizeSetByTheProcessorPropertyWinsOverTheBatchSizeOfTheBean() {
+        void batchSizeSetByTheBeanWinsOverTheBatchSizeProperty() {
             // given
             testContext.withUserConfiguration(PooledBatchSizeCustomizationContext.class)
                        .withPropertyValues("axon.eventhandling.processors." + PROCESSOR + ".mode=pooled",
@@ -100,7 +101,7 @@ class EventProcessorCustomizationBeanTest {
                            publishOneEventAndAwaitHandling(context);
 
                            // then
-                           assertThat(liveConfiguration(context).batchSize()).isEqualTo(3);
+                           assertThat(liveConfiguration(context).batchSize()).isEqualTo(7);
                        });
         }
     }
@@ -233,6 +234,19 @@ class EventProcessorCustomizationBeanTest {
         }
 
         @Test
+        void beansAreAppliedInTheirOrderRegardlessOfTheirName() {
+            // given - the bean named "a" is ordered last, so its batch size is the one that remains
+            testContext.withUserConfiguration(OrderedBatchSizeCustomizationContext.class)
+                       .run(context -> {
+                           // when
+                           var configuration = liveConfiguration(context);
+
+                           // then
+                           assertThat(configuration.batchSize()).isEqualTo(2);
+                       });
+        }
+
+        @Test
         void everyBeanIsAppliedOnceWithoutAPrimaryBean() {
             // given
             testContext.withUserConfiguration(PooledInterceptorCustomizationContext.class,
@@ -340,6 +354,21 @@ class EventProcessorCustomizationBeanTest {
         @Bean
         public PooledStreamingEventProcessorModule.Customization batchSizeCustomization() {
             return (configuration, processorConfiguration) -> processorConfiguration.batchSize(7);
+        }
+    }
+
+    static class OrderedBatchSizeCustomizationContext {
+
+        @Bean
+        @Order(2)
+        public PooledStreamingEventProcessorModule.Customization a() {
+            return (configuration, processorConfiguration) -> processorConfiguration.batchSize(2);
+        }
+
+        @Bean
+        @Order(1)
+        public PooledStreamingEventProcessorModule.Customization b() {
+            return (configuration, processorConfiguration) -> processorConfiguration.batchSize(1);
         }
     }
 

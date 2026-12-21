@@ -30,8 +30,7 @@ class GlobalEventProcessorDefaultsExamples {
         @Bean
         PooledStreamingEventProcessorModule.Customization pooledDefaults() {
             return (configuration, processorConfiguration) -> processorConfiguration
-                    .errorHandler(PropagatingErrorHandler.INSTANCE)
-                    .batchSize(50);
+                    .errorHandler(PropagatingErrorHandler.INSTANCE);
         }
 
         @Bean
