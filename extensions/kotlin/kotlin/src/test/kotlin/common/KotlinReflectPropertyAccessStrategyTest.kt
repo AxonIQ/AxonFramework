@@ -161,6 +161,31 @@ class KotlinReflectPropertyAccessStrategyTest {
         assertThat(enrollment.reads).isEqualTo(1)
     }
 
+    object SharedEnrollment {
+        @JvmStatic
+        val courseId: CourseId? = CourseId(UUID.fromString("00000000-0000-0000-0000-000000000042"))
+    }
+
+    object EmptyEnrollment {
+        @JvmStatic
+        val courseId: CourseId? = null
+    }
+
+    @Test
+    fun `reads a nullable value class property of an object through its static getter`() {
+        // given
+        val shared = PropertyAccessStrategy.getProperty(SharedEnrollment::class.java, "courseId")
+        val empty = PropertyAccessStrategy.getProperty(EmptyEnrollment::class.java, "courseId")
+
+        // when
+        val sharedValue = shared?.getValue<Any>(SharedEnrollment)
+        val emptyValue = empty?.getValue<Any>(EmptyEnrollment)
+
+        // then
+        assertThat(sharedValue).isEqualTo(CourseId(UUID.fromString("00000000-0000-0000-0000-000000000042")))
+        assertThat(emptyValue).isNull()
+    }
+
     @Test
     fun `returns the value class when it wraps null in a nullable property`() {
         // given

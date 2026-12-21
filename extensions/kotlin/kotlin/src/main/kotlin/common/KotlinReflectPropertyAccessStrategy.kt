@@ -19,6 +19,7 @@ package org.axonframework.extension.kotlin.common
 import org.axonframework.common.property.Property
 import org.axonframework.common.property.PropertyAccessStrategy
 import java.lang.reflect.Method
+import java.lang.reflect.Modifier
 import kotlin.reflect.KClass
 import kotlin.reflect.KProperty1
 import kotlin.reflect.full.memberProperties
@@ -70,11 +71,12 @@ class KotlinReflectPropertyAccessStrategy : PropertyAccessStrategy() {
              * Returns the JVM getter of this property when it can be called on the given target, or `null` otherwise.
              * kotlin-reflect boxes a `null` of a nullable value class property into the value class, so such a
              * property is read through its getter: it returns `null`, the unboxed value or the boxed value class, and
-             * the value class is rebuilt from the unboxed value. A getter that cannot be accessed, or a property
+             * the value class is rebuilt from the unboxed value. A static getter, such as one of a `@JvmStatic`
+             * property in an `object`, is checked without a receiver. A getter that cannot be accessed, or a property
              * without one, is left to kotlin-reflect, so it fails the same way as any other property.
              */
             private fun accessibleJavaGetter(target: T): Method? =
-                kProperty.javaGetter?.takeIf { it.canAccess(target) }
+                kProperty.javaGetter?.takeIf { it.canAccess(if (Modifier.isStatic(it.modifiers)) null else target) }
         }
     }
 
