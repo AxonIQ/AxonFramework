@@ -16,6 +16,8 @@
 
 package org.axonframework.extension.spring;
 
+import org.axonframework.common.AxonConfigurationException;
+import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.NoSuchBeanDefinitionException;
 import org.springframework.beans.factory.annotation.AnnotatedBeanDefinition;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -28,6 +30,8 @@ import org.springframework.core.type.MethodMetadata;
 import org.springframework.util.ObjectUtils;
 
 import java.lang.reflect.Method;
+import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
 
 import static org.springframework.core.annotation.AnnotationUtils.getAnnotation;
@@ -46,9 +50,9 @@ public final class SpringUtils {
 
     /**
      * Match if the given {@code qualifier} can be found on the
-     * {@link org.springframework.beans.factory.config.BeanDefinition} of the given {@code beanName}.
-     * Uses a {@link org.springframework.beans.factory.config.ConfigurableListableBeanFactory} to find the required
-     * information on the bean definition.
+     * {@link org.springframework.beans.factory.config.BeanDefinition} of the given {@code beanName}. Uses a
+     * {@link org.springframework.beans.factory.config.ConfigurableListableBeanFactory} to find the required information
+     * on the bean definition.
      * <p/>
      * Copied from {@link org.springframework.beans.factory.annotation.BeanFactoryAnnotationUtils}, plus an additional
      * function to check for the Qualifier annotation on a factory method and some style adjustments.
@@ -79,8 +83,8 @@ public final class SpringUtils {
      * @param beanName             the name of the bean to check the qualifier of
      * @param beanFactory          the bean factory to retrieve information about the given {@code beanName} from
      * @param qualifier            the qualifier to match with the qualifier of the given {@code beanName}
-     * @param allowFactoryBeanInit whether a {@link org.springframework.beans.factory.FactoryBean} may be initialized
-     *                             to determine the type of the bean
+     * @param allowFactoryBeanInit whether a {@link org.springframework.beans.factory.FactoryBean} may be initialized to
+     *                             determine the type of the bean
      * @return {@code true} if the {@code qualifier} is found on the {@code beanName}, {@code false} otherwise
      * @since 5.5.0
      */
@@ -140,5 +144,32 @@ public final class SpringUtils {
             // Ignore - can't compare qualifiers for a manually registered singleton object
         }
         return false;
+    }
+
+    /**
+     * Returns the name of the single bean of the given {@code type} whose name, alias or {@link Qualifier} matches the
+     * given {@code qualifier}, without creating or initializing any bean, like
+     * {@link #isQualifierMatch(String, ConfigurableListableBeanFactory, String, boolean)} does.
+     *
+     * @param beanFactory the bean factory to search for beans
+     * @param type        the type of the bean to find
+     * @param qualifier   the qualifier, bean name or alias to match
+     * @return the name of the matching bean, or {@code null} when there is none
+     * @throws AxonConfigurationException if several beans of the given {@code type} match the {@code qualifier}
+     * @since 5.5.0
+     */
+    public static @Nullable String findQualifiedBeanName(ConfigurableListableBeanFactory beanFactory,
+                                                         Class<?> type,
+                                                         String qualifier) {
+        List<String> matches = Arrays.stream(beanFactory.getBeanNamesForType(type, true, false))
+                                     .filter(bean -> isQualifierMatch(bean, beanFactory, qualifier, false))
+                                     .toList();
+        if (matches.size() > 1) {
+            throw new AxonConfigurationException(
+                    "Several " + type.getSimpleName() + " beans are qualified with [" + qualifier + "]: " + matches
+                            + ". Qualify one of them only."
+            );
+        }
+        return matches.isEmpty() ? null : matches.getFirst();
     }
 }
