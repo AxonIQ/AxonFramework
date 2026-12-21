@@ -20,6 +20,7 @@ import org.axonframework.common.AxonConfigurationException;
 import org.axonframework.common.StringUtils;
 import org.axonframework.common.annotation.AnnotationUtils;
 import org.axonframework.common.annotation.Internal;
+import org.axonframework.common.configuration.ComponentRegistry;
 import org.axonframework.extension.spring.BeanDefinitionUtils;
 import org.axonframework.messaging.core.annotation.Namespace;
 import org.axonframework.messaging.eventhandling.configuration.EventHandlingComponentsConfigurer;
@@ -32,13 +33,17 @@ import org.axonframework.messaging.eventhandling.processing.subscribing.Subscrib
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ListableBeanFactory;
 
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.BinaryOperator;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
@@ -66,6 +71,8 @@ public class DefaultProcessorModuleFactory implements ProcessorModuleFactory {
 
     private final List<EventProcessorDefinition> eventProcessorDefinitions;
     private final Map<String, EventProcessorSettings> allSettings;
+    @Nullable
+    private final ListableBeanFactory beanFactory;
 
     /**
      * Creates a new factory with the given processor definitions and settings.
@@ -75,8 +82,33 @@ public class DefaultProcessorModuleFactory implements ProcessorModuleFactory {
      */
     public DefaultProcessorModuleFactory(List<EventProcessorDefinition> eventProcessorDefinitions,
                                          Map<String, EventProcessorSettings> settings) {
+        this(eventProcessorDefinitions, settings, null);
+    }
+
+    /**
+     * Creates a new factory with the given processor definitions and settings, that applies every
+     * {@link PooledStreamingEventProcessorModule.Customization} and
+     * {@link SubscribingEventProcessorModule.Customization} bean of the given {@code beanFactory} to the processors it
+     * builds.
+     * <p>
+     * Each processor module receives a single, combined customization of those beans. This keeps the lookup of the
+     * module from selecting just one of several beans, which would either fail on ambiguity or skip every bean but the
+     * {@code @Primary} one, due to the
+     * {@link org.axonframework.common.configuration.Configuration#getOptionalComponent(Class)} call the PSEP and SEP
+     * modules use to retrieve a <b>single</b> customization. The combined customization applies the bean registered by
+     * the framework itself first, followed by the other beans in order of their bean name.
+     *
+     * @param eventProcessorDefinitions the list of processor definitions that define handler assignment rules
+     * @param settings                  the map of processor settings, keyed by processor name
+     * @param beanFactory               the bean factory to retrieve the customization beans from, or {@code null} to
+     *                                  leave the lookup of customizations to the processor modules
+     */
+    public DefaultProcessorModuleFactory(List<EventProcessorDefinition> eventProcessorDefinitions,
+                                         Map<String, EventProcessorSettings> settings,
+                                         @Nullable ListableBeanFactory beanFactory) {
         this.eventProcessorDefinitions = eventProcessorDefinitions;
         this.allSettings = settings;
+        this.beanFactory = beanFactory;
     }
 
     /**
@@ -132,11 +164,16 @@ public class DefaultProcessorModuleFactory implements ProcessorModuleFactory {
                                 SpringCustomizations.requireResolvedTokenStore(processorName, result);
                                 return result;
                             };
-                    yield EventProcessorModule
-                            .pooledStreaming(processorName)
-                            .eventHandlingComponents(componentRegistration)
-                            .customized(customization)
-                            .build();
+                    PooledStreamingEventProcessorModule pooledModule =
+                            EventProcessorModule.pooledStreaming(processorName)
+                                                .eventHandlingComponents(componentRegistration)
+                                                .customized(customization);
+                    pooledModule.componentRegistry(combinedCustomizations(
+                            PooledStreamingEventProcessorModule.Customization.class,
+                            PooledStreamingEventProcessorModule.Customization.noOp(),
+                            PooledStreamingEventProcessorModule.Customization::andThen
+                    ));
+                    yield pooledModule.build();
                 }
                 case SUBSCRIBING -> {
                     var moduleSettings = (EventProcessorSettings.SubscribingEventProcessorSettings) settings;
@@ -149,17 +186,59 @@ public class DefaultProcessorModuleFactory implements ProcessorModuleFactory {
                             (axonConfig, processorConfig) -> definitionCustomization.apply(
                                     baseCustomization.apply(axonConfig, processorConfig)
                             );
-                    yield EventProcessorModule
-                            .subscribing(processorName)
-                            .eventHandlingComponents(componentRegistration)
-                            .customized(customization)
-                            .build();
+                    SubscribingEventProcessorModule subscribingModule =
+                            EventProcessorModule.subscribing(processorName)
+                                                .eventHandlingComponents(componentRegistration)
+                                                .customized(customization);
+                    subscribingModule.componentRegistry(combinedCustomizations(
+                            SubscribingEventProcessorModule.Customization.class,
+                            SubscribingEventProcessorModule.Customization.noOp(),
+                            SubscribingEventProcessorModule.Customization::andThen
+                    ));
+                    yield subscribingModule.build();
                 }
             };
 
             modules.add(module);
         });
         return modules;
+    }
+
+    /**
+     * Creates an action registering a single customization of every bean of the given {@code type} in the registry of a
+     * processor module.
+     * <p>
+     * A component of the module takes precedence over a bean of the application when the module looks up its type-level
+     * customization, so this is how all beans are applied, instead of only the one a lookup by type selects. The
+     * component of the framework itself, being the bean named after its own class, is applied first. Registers nothing
+     * when this factory has no bean factory.
+     *
+     * @param type    the type of customization to combine
+     * @param noOp    the customization that applies no changes, used when there is no bean of the given {@code type}
+     * @param andThen composes two customizations into one that applies the first, then the second
+     * @param <C>     the type of customization
+     * @return the action to perform on the component registry of the processor module
+     */
+    private <C> Consumer<ComponentRegistry> combinedCustomizations(Class<C> type,
+                                                                   C noOp,
+                                                                   BinaryOperator<C> andThen) {
+        if (beanFactory == null) {
+            return registry -> {
+            };
+        }
+        Comparator<Map.Entry<String, C>> frameworkFirst = Comparator.comparing(
+                entry -> !entry.getKey().equals(entry.getValue().getClass().getName())
+        );
+        return registry -> registry.registerComponent(
+                type,
+                configuration -> beanFactory.getBeansOfType(type)
+                                            .entrySet()
+                                            .stream()
+                                            .sorted(frameworkFirst.thenComparing(Map.Entry::getKey))
+                                            .map(Map.Entry::getValue)
+                                            .reduce(andThen)
+                                            .orElse(noOp)
+        );
     }
 
     /**

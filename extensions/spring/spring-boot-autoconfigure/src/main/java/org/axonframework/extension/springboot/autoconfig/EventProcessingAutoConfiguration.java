@@ -21,6 +21,7 @@ import org.axonframework.extension.spring.config.EventProcessorDefinition;
 import org.axonframework.extension.spring.config.EventProcessorSettings;
 import org.axonframework.extension.spring.config.ProcessorModuleFactory;
 import org.axonframework.extension.springboot.EventProcessorProperties;
+import org.springframework.beans.factory.ListableBeanFactory;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -72,8 +73,11 @@ public class EventProcessingAutoConfiguration {
     @Bean
     ProcessorModuleFactory processorModuleFactory(
             List<EventProcessorDefinition> eventProcessorDefinitions,
-            EventProcessorSettings.MapWrapper eventProcessorSettings
+            EventProcessorSettings.MapWrapper eventProcessorSettings,
+            ListableBeanFactory beanFactory
     ) {
-        return new DefaultProcessorModuleFactory(eventProcessorDefinitions, eventProcessorSettings.settings());
+        return new DefaultProcessorModuleFactory(
+                eventProcessorDefinitions, eventProcessorSettings.settings(), beanFactory
+        );
     }
 }
