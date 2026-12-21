@@ -22,7 +22,9 @@ import org.axonframework.messaging.eventhandling.processing.subscribing.Subscrib
 import org.jspecify.annotations.Nullable;
 
 import java.time.Instant;
+import java.time.format.DateTimeParseException;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * Event processor settings.
@@ -73,37 +75,13 @@ public sealed interface EventProcessorSettings {
      */
     enum ProcessorMode {
         /**
-         * Indicates a {@link SubscribingEventProcessor} should
-         * be used.
+         * Indicates a {@link SubscribingEventProcessor} should be used.
          */
         SUBSCRIBING,
         /**
          * Indicates a {@link PooledStreamingEventProcessor} should be used.
          */
         POOLED
-    }
-
-    /**
-     * The position a {@link PooledStreamingEventProcessor} starts streaming from when it has no token yet.
-     */
-    enum InitialToken {
-        /**
-         * Keeps the initial token of the processor configuration, which is the first position of the event stream.
-         */
-        DEFAULT,
-        /**
-         * Starts at the first (tail) position of the event stream, handling every event the source holds.
-         */
-        FIRST,
-        /**
-         * Starts at the latest (head) position of the event stream, handling only events appended from then on.
-         */
-        LATEST,
-        /**
-         * Starts at the position of the event stream at the configured
-         * {@link PooledEventProcessorSettings#initialTokenTimestamp() timestamp}.
-         */
-        AT_TIMESTAMP
     }
 
     /**
@@ -142,7 +120,7 @@ public sealed interface EventProcessorSettings {
          *
          * @return processor mode.
          */
-                default ProcessorMode processorMode() {
+        default ProcessorMode processorMode() {
             return ProcessorMode.POOLED;
         }
 
@@ -191,8 +169,8 @@ public sealed interface EventProcessorSettings {
          * packages themselves.
          * <p>
          * Enable this when event handling regularly takes longer than the claim timeout of the {@code TokenStore}: a
-         * work package cannot extend its own claim while it is handling a batch, nor while it waits for a thread of
-         * the worker executor that lengthy handling on other segments occupies. Defaults to {@code false}.
+         * work package cannot extend its own claim while it is handling a batch, nor while it waits for a thread of the
+         * worker executor that lengthy handling on other segments occupies. Defaults to {@code false}.
          *
          * @return {@code true} if the coordinator extends the claims of its work packages, {@code false} otherwise
          */
@@ -233,27 +211,92 @@ public sealed interface EventProcessorSettings {
         /**
          * The position this pooled streaming processor starts streaming from when it has no token yet.
          * <p>
-         * Defaults to {@link InitialToken#DEFAULT}, which keeps the initial token of the processor configuration.
+         * Defaults to {@link InitialToken.Named#DEFAULT}, which keeps the initial token of the processor
+         * configuration.
          *
          * @return the initial token position
          * @since 5.5.0
          */
         default InitialToken initialToken() {
-            return InitialToken.DEFAULT;
+            return InitialToken.Named.DEFAULT;
         }
 
         /**
-         * The timestamp to start streaming from when {@link #initialToken()} is {@link InitialToken#AT_TIMESTAMP}.
+         * The position a {@link PooledStreamingEventProcessor} starts streaming from when it has no token yet.
          * <p>
-         * Required for {@link InitialToken#AT_TIMESTAMP}, and ignored for any other {@link InitialToken}. Defaults to
-         * {@code null}.
+         * Either one of the {@link Named named values}, or a point in time as an {@link AtTimestamp}. The textual
+         * form used by the Spring Boot properties is parsed through {@link #parse(String)}.
          *
-         * @return the timestamp to start streaming from, or {@code null} when unset
          * @since 5.5.0
          */
-        @Nullable
-        default Instant initialTokenTimestamp() {
-            return null;
+        sealed interface InitialToken {
+
+            /**
+             * Parses the textual form of an initial token.
+             * <p>
+             * The values {@code default}, {@code first} and {@code latest} select the matching {@link Named} value,
+             * ignoring case. Any other value is read as an ISO-8601 instant, such as {@code 2026-01-01T00:00:00Z}, and
+             * selects an {@link AtTimestamp}.
+             *
+             * @param value the textual form of the initial token
+             * @return the initial token the given {@code value} describes
+             * @throws IllegalArgumentException if the {@code value} is neither a named value nor an ISO-8601
+             *                                  instant
+             */
+            static InitialToken parse(String value) {
+                Objects.requireNonNull(value, "The initial token cannot be null");
+                String trimmed = value.trim();
+                for (Named named : Named.values()) {
+                    if (named.name().equalsIgnoreCase(trimmed)) {
+                        return named;
+                    }
+                }
+                try {
+                    return new AtTimestamp(Instant.parse(trimmed));
+                } catch (DateTimeParseException e) {
+                    throw new IllegalArgumentException(
+                            "Invalid initial token [" + value + "]. Expected 'default', 'first', 'latest', "
+                                    + "or an ISO-8601 instant such as 2026-01-01T00:00:00Z.", e
+                    );
+                }
+            }
+
+            /**
+             * The named values a {@link PooledStreamingEventProcessor} can start from, each written as a keyword.
+             */
+            enum Named implements InitialToken {
+                /**
+                 * Keeps the initial token of the processor configuration, which is the first position of the event
+                 * stream.
+                 */
+                DEFAULT,
+                /**
+                 * Starts at the first (tail) position of the event stream, handling every event the source holds.
+                 */
+                FIRST,
+                /**
+                 * Starts at the latest (head) position of the event stream, handling only events appended from then
+                 * on.
+                 */
+                LATEST
+            }
+
+            /**
+             * Starts at the position of the event stream at the given {@code timestamp}.
+             *
+             * @param timestamp the point in time to start streaming from
+             */
+            record AtTimestamp(Instant timestamp) implements InitialToken {
+
+                /**
+                 * Constructs an {@code AtTimestamp} initial token.
+                 *
+                 * @param timestamp the point in time to start streaming from
+                 */
+                public AtTimestamp {
+                    Objects.requireNonNull(timestamp, "The timestamp cannot be null");
+                }
+            }
         }
     }
 }

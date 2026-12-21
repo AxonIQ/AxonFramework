@@ -38,7 +38,7 @@ import org.axonframework.messaging.eventhandling.processing.streaming.token.stor
 import org.axonframework.messaging.eventhandling.processing.streaming.token.store.inmemory.InMemoryTokenStore;
 import org.axonframework.messaging.eventhandling.processing.subscribing.SubscribingEventProcessorConfiguration;
 import org.axonframework.messaging.eventstreaming.StreamableEventSource;
-import org.axonframework.extension.spring.config.EventProcessorSettings.InitialToken;
+import org.axonframework.extension.spring.config.EventProcessorSettings.PooledEventProcessorSettings.InitialToken;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.*;
 
@@ -474,7 +474,7 @@ class SpringCustomizationsTest {
                                                                          cfg -> source));
 
             // when
-            var result = customizePooledWithInitialToken(configuration, InitialToken.DEFAULT, null);
+            var result = customizePooledWithInitialToken(configuration, InitialToken.Named.DEFAULT);
 
             // then
             assertThat(result.initialToken().apply(source).orTimeout(5, TimeUnit.SECONDS).join())
@@ -491,7 +491,7 @@ class SpringCustomizationsTest {
             });
 
             // when
-            var result = customizePooledWithInitialToken(configuration, InitialToken.FIRST, null);
+            var result = customizePooledWithInitialToken(configuration, InitialToken.Named.FIRST);
 
             // then
             TrackingToken token = result.initialToken().apply(source).orTimeout(5, TimeUnit.SECONDS).join();
@@ -508,7 +508,7 @@ class SpringCustomizationsTest {
             });
 
             // when
-            var result = customizePooledWithInitialToken(configuration, InitialToken.LATEST, null);
+            var result = customizePooledWithInitialToken(configuration, InitialToken.Named.LATEST);
 
             // then
             assertThat(result.initialToken().apply(source).orTimeout(5, TimeUnit.SECONDS).join())
@@ -526,51 +526,21 @@ class SpringCustomizationsTest {
             });
 
             // when
-            var result = customizePooledWithInitialToken(configuration, InitialToken.AT_TIMESTAMP, timestamp);
+            var result = customizePooledWithInitialToken(configuration, new InitialToken.AtTimestamp(timestamp));
 
             // then
             assertThat(result.initialToken().apply(source).orTimeout(5, TimeUnit.SECONDS).join())
                     .isEqualTo(source.tokenAt(timestamp, null).orTimeout(5, TimeUnit.SECONDS).join());
         }
-
-        @Test
-        void failsForAtTimestampWithoutATimestamp() {
-            // given
-            var configuration = configuration(cr -> {
-            });
-
-            // when / then
-            assertThatThrownBy(() -> customizePooledWithInitialToken(configuration, InitialToken.AT_TIMESTAMP, null))
-                    .isInstanceOf(AxonConfigurationException.class)
-                    .hasMessageContaining("initial-token-timestamp")
-                    .hasMessageContaining(PROCESSOR_NAME);
-        }
-
-        @Test
-        void ignoresATimestampForAnyOtherInitialToken() {
-            // given
-            var source = new AsyncInMemoryStreamableEventSource();
-            source.publishMessage(EventTestUtils.createEvent(0));
-            var configuration = configuration(cr -> {
-            });
-
-            // when
-            var result = customizePooledWithInitialToken(configuration, InitialToken.LATEST, Instant.now());
-
-            // then
-            assertThat(result.initialToken().apply(source).orTimeout(5, TimeUnit.SECONDS).join())
-                    .isEqualTo(source.latestToken(null).orTimeout(5, TimeUnit.SECONDS).join());
-        }
     }
 
     private static PooledStreamingEventProcessorConfiguration customizePooledWithInitialToken(
             Configuration configuration,
-            InitialToken initialToken,
-            @Nullable Instant timestamp
+            InitialToken initialToken
     ) {
         return SpringCustomizations
                 .pooledStreamingCustomizations(PROCESSOR_NAME,
-                                               new TestPooledSettings(null, null, null, initialToken, timestamp))
+                                               new TestPooledSettings(null, null, null, initialToken))
                 .apply(configuration, pooledProcessorConfiguration());
     }
 
@@ -659,8 +629,7 @@ class SpringCustomizationsTest {
             @Nullable String source,
             @Nullable String tokenStore,
             @Nullable String sequencingPolicy,
-            InitialToken initialToken,
-            @Nullable Instant initialTokenTimestamp
+            InitialToken initialToken
     ) implements EventProcessorSettings.PooledEventProcessorSettings {
 
         TestPooledSettings(@Nullable String source, @Nullable String tokenStore) {
@@ -668,7 +637,7 @@ class SpringCustomizationsTest {
         }
 
         TestPooledSettings(@Nullable String source, @Nullable String tokenStore, @Nullable String sequencingPolicy) {
-            this(source, tokenStore, sequencingPolicy, InitialToken.DEFAULT, null);
+            this(source, tokenStore, sequencingPolicy, InitialToken.Named.DEFAULT);
         }
 
         @Override

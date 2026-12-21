@@ -340,15 +340,12 @@ All properties are set per processor under `axon.eventhandling.processors.<name>
 |`initial-token`
 |Pooled
 |`default`
-|Position to start from when the processor has no token: `default` (first position of the event stream), `first` (first position of the event stream), `latest` (latest position, only events appended afterwards are handled), or `at_timestamp`.
-
-|`initial-token-timestamp`
-|Pooled
-|Unset
-|ISO-8601 instant, such as `2026-01-01T00:00:00Z`, to start from. Required when `initial-token` is `at_timestamp`, ignored otherwise.
+|Position to start from when the processor has no token.
+One of `default` (the first position of the event stream), `first` (the first position of the event stream), `latest` (the latest position, so only events appended afterwards are handled), or an ISO-8601 instant, such as `2026-01-01T00:00:00Z`, to start from the position of the event stream at that moment.
+The named values are case-insensitive.
 |===
 
-The application fails to start when `initial-token` is `at_timestamp` and `initial-token-timestamp` is missing.
+The application fails to start when `initial-token` is none of these.
 See xref:events:event-processors/streaming.adoc#initial_token_config[Initial token] for the programmatic configuration.
 
 [#spring-and-axon-impl-details]

@@ -19,6 +19,7 @@ package org.axonframework.extension.springboot;
 import org.axonframework.common.configuration.AxonConfiguration;
 import org.axonframework.extension.spring.config.EventProcessorDefinition;
 import org.axonframework.extension.spring.config.EventProcessorSettings;
+import org.axonframework.extension.spring.config.EventProcessorSettings.PooledEventProcessorSettings.InitialToken;
 import org.axonframework.messaging.eventhandling.annotation.EventHandler;
 import org.axonframework.messaging.eventhandling.processing.streaming.pooled.PooledStreamingEventProcessorModule;
 import org.axonframework.messaging.eventhandling.processing.streaming.token.store.TokenStore;
@@ -114,7 +115,7 @@ class EventProcessorDefaultsTest {
             // then
             assertThat(pooled(processors.get("my-processor")).batchSize()).isEqualTo(100);
             assertThat(pooled(processors.get("my-processor")).initialToken())
-                    .isEqualTo(EventProcessorSettings.InitialToken.LATEST);
+                    .isEqualTo(InitialToken.Named.LATEST);
             assertThat(pooled(processors.get("my-processor")).threadCount()).isEqualTo(6);
             assertThat(pooled(processors.get("myProcessor")).batchSize()).isEqualTo(50);
             assertThat(pooled(processors.get("bracket-processor")).batchSize()).isEqualTo(25);
@@ -146,7 +147,7 @@ class EventProcessorDefaultsTest {
             var builtIn = new EventProcessorProperties.ProcessorSettings();
             assertThat(settings.batchSize()).isEqualTo(builtIn.batchSize());
             assertThat(settings.threadCount()).isEqualTo(builtIn.threadCount());
-            assertThat(settings.initialToken()).isEqualTo(EventProcessorSettings.InitialToken.DEFAULT);
+            assertThat(settings.initialToken()).isEqualTo(InitialToken.Named.DEFAULT);
         }
     }
 
@@ -249,17 +250,43 @@ class EventProcessorDefaultsTest {
     class InitialTokenProperties {
 
         @Test
-        void bindsTheInitialTokenAndItsTimestamp() {
+        void bindsAnInstantAsTheInitialToken() {
             // given
-            Environment environment = environmentWith(PROCESSOR + "initial-token", "at_timestamp",
-                                                      PROCESSOR + "initial-token-timestamp", "2026-01-01T00:00:00Z");
+            Environment environment = environmentWith(PROCESSOR + "initial-token", "2026-01-01T00:00:00Z");
 
             // when
             var settings = pooled(EventProcessorProperties.getProcessors(environment).get("foo"));
 
             // then
-            assertThat(settings.initialToken()).isEqualTo(EventProcessorSettings.InitialToken.AT_TIMESTAMP);
-            assertThat(settings.initialTokenTimestamp()).isEqualTo(Instant.parse("2026-01-01T00:00:00Z"));
+            assertThat(settings.initialToken())
+                    .isEqualTo(new InitialToken.AtTimestamp(
+                            Instant.parse("2026-01-01T00:00:00Z")
+                    ));
+        }
+
+        @Test
+        void bindsTheNamedPositionsIgnoringCase() {
+            // given
+            Environment environment = environmentWith(PROCESSOR + "initial-token", "FIRST");
+
+            // when
+            var settings = pooled(EventProcessorProperties.getProcessors(environment).get("foo"));
+
+            // then
+            assertThat(settings.initialToken()).isEqualTo(InitialToken.Named.FIRST);
+        }
+
+        @Test
+        void processorCanResetAGlobalInitialTokenToTheDefault() {
+            // given
+            Environment environment = environmentWith(DEFAULTS + "pooled.initial-token", "latest",
+                                                      PROCESSOR + "initial-token", "default");
+
+            // when
+            var settings = pooled(EventProcessorProperties.getProcessors(environment).get("foo"));
+
+            // then
+            assertThat(settings.initialToken()).isEqualTo(InitialToken.Named.DEFAULT);
         }
 
         @Test
@@ -272,18 +299,19 @@ class EventProcessorDefaultsTest {
             var settings = pooled(EventProcessorProperties.getProcessors(environment).get("foo"));
 
             // then
-            assertThat(settings.initialToken()).isEqualTo(EventProcessorSettings.InitialToken.LATEST);
+            assertThat(settings.initialToken()).isEqualTo(InitialToken.Named.LATEST);
         }
 
         @Test
-        void failsToStartAnApplicationWithAtTimestampWithoutATimestamp() {
+        void failsToStartAnApplicationWithAnInvalidInitialToken() {
             // given / when / then
             new ApplicationContextRunner()
                     .withUserConfiguration(TestContext.class)
-                    .withPropertyValues(DEFAULTS + "pooled.initial-token=at_timestamp")
+                    .withPropertyValues(PROCESSOR + "initial-token=yesterday")
                     .run(context -> assertThat(context)
                             .getFailure()
-                            .hasStackTraceContaining("initial-token-timestamp"));
+                            .hasStackTraceContaining("initial-token")
+                            .hasStackTraceContaining("yesterday"));
         }
 
         @Test
