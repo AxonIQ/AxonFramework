@@ -16,6 +16,7 @@
 
 package org.axonframework.common;
 
+import java.time.Duration;
 import java.util.Objects;
 import java.util.function.Predicate;
 
@@ -23,7 +24,7 @@ import java.util.function.Predicate;
  * Utility class containing reusable functionality for implementing the Builder Pattern in (infrastructure) components.
  *
  * @author Steven van Beelen
- * @since 4.0
+ * @since 4.0.0
  */
 public final class BuilderUtils {
 
@@ -38,8 +39,8 @@ public final class BuilderUtils {
      * @param value            a {@code T} specifying the value to assert
      * @param assertion        a {@link Predicate} to test {@code value} against
      * @param exceptionMessage The message for the exception.
-     * @param <T>              a generic specifying the type of the {@code value}, which is the input for the {@code
-     *                         assertion}
+     * @param <T>              a generic specifying the type of the {@code value}, which is the input for the
+     *                         {@code assertion}
      * @throws AxonConfigurationException if the {@code value} asserts to {@code false} by the {@code assertion}
      */
     public static <T> void assertThat(T value,
@@ -54,8 +55,8 @@ public final class BuilderUtils {
      *
      * @param value            a {@code T} specifying the value to assert
      * @param exceptionMessage The message for the exception.
-     * @param <T>              a generic specifying the type of the {@code value}, which is the input for the {@code
-     *                         assertion}
+     * @param <T>              a generic specifying the type of the {@code value}, which is the input for the
+     *                         {@code assertion}
      * @throws AxonConfigurationException if the {@code value} equals {@code null}
      */
     public static <T> void assertNonNull(T value, String exceptionMessage) throws AxonConfigurationException {
@@ -63,8 +64,8 @@ public final class BuilderUtils {
     }
 
     /**
-     * Assert that the given {@code value} is positive, meaning greater than, or equal to, zero. If not, an {@link
-     * AxonConfigurationException} is thrown containing the provided {code exceptionMessage}.
+     * Assert that the given {@code value} is positive, meaning greater than, or equal to, zero. If not, an
+     * {@link AxonConfigurationException} is thrown containing the provided {code exceptionMessage}.
      *
      * @param i                the value to assert
      * @param exceptionMessage the message for the exception
@@ -74,8 +75,8 @@ public final class BuilderUtils {
     }
 
     /**
-     * Assert that the given {@code value} is positive, meaning greater than, or equal to, zero. If not, an {@link
-     * AxonConfigurationException} is thrown containing the provided {code exceptionMessage}.
+     * Assert that the given {@code value} is positive, meaning greater than, or equal to, zero. If not, an
+     * {@link AxonConfigurationException} is thrown containing the provided {code exceptionMessage}.
      *
      * @param l                the value to assert
      * @param exceptionMessage the message for the exception
@@ -85,8 +86,8 @@ public final class BuilderUtils {
     }
 
     /**
-     * Assert that the given {@code value} is strictly positive, meaning greater than zero. If not, an {@link
-     * AxonConfigurationException} is thrown containing the provided {code exceptionMessage}.
+     * Assert that the given {@code value} is strictly positive, meaning greater than zero. If not, an
+     * {@link AxonConfigurationException} is thrown containing the provided {code exceptionMessage}.
      *
      * @param i                the value to assert
      * @param exceptionMessage the message for the exception.
@@ -96,8 +97,8 @@ public final class BuilderUtils {
     }
 
     /**
-     * Assert that the given {@code value} is strictly positive, meaning greater than zero. If not, an {@link
-     * AxonConfigurationException} is thrown containing the provided {code exceptionMessage}.
+     * Assert that the given {@code value} is strictly positive, meaning greater than zero. If not, an
+     * {@link AxonConfigurationException} is thrown containing the provided {code exceptionMessage}.
      *
      * @param l                the value to assert
      * @param exceptionMessage the message for the exception.
@@ -107,8 +108,22 @@ public final class BuilderUtils {
     }
 
     /**
-     * Assert that the given {@code string} is not null and does not equal an empty String. If not, an {@link
-     * AxonConfigurationException} is thrown containing the provided {@code exceptionMessage}.
+     * Assert that the given {@code duration} is not {@code null} and strictly positive, meaning greater than zero. If
+     * not, an {@link AxonConfigurationException} is thrown containing the provided {@code exceptionMessage}.
+     *
+     * @param duration         the duration to assert
+     * @param exceptionMessage the message for the exception
+     * @return the given {@code duration} when it was not {@code null} and strictly positive
+     * @since 5.5.0
+     */
+    public static Duration assertStrictPositive(Duration duration, String exceptionMessage) {
+        assertThat(duration, value -> value != null && !value.isZero() && !value.isNegative(), exceptionMessage);
+        return duration;
+    }
+
+    /**
+     * Assert that the given {@code string} is not null and does not equal an empty String. If not, an
+     * {@link AxonConfigurationException} is thrown containing the provided {@code exceptionMessage}.
      *
      * @param string           the value to assert
      * @param exceptionMessage the message for the exception.
