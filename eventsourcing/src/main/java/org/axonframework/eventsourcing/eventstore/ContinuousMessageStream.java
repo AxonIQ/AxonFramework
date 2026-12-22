@@ -140,15 +140,25 @@ public final class ContinuousMessageStream<E> extends AbstractMessageStream<Even
 
     @Override
     protected FetchResult<Entry<EventMessage>> fetchNext() {
-        E element;
+        CompletableFuture<List<E>> reservation = null;
         synchronized (this) {
             if (callbackRegistration == null) {
                 this.callbackRegistration = callbackTracker.apply(this, this::onExternalSignal);
             }
 
-            if (position >= data.size()) {
-                fetchMore();
+            if (position >= data.size() && !sealed && inFlightFetch == null) {
+                reservation = new CompletableFuture<>();
+                this.inFlightFetch = reservation;
+            }
+        }
 
+        if (reservation != null) {
+            fetchMore(reservation);
+        }
+
+        E element;
+        synchronized (this) {
+            if (position >= data.size()) {
                 if (inFlightFetch != null) {
                     return FetchResult.notReady();
                 }
@@ -157,9 +167,7 @@ public final class ContinuousMessageStream<E> extends AbstractMessageStream<Even
                     return error == null ? FetchResult.completed() : FetchResult.error(error);
                 }
 
-                if (data.isEmpty()) {
-                    return FetchResult.notReady();
-                }
+                return FetchResult.notReady();
             }
 
             element = data.get(position++);
@@ -170,19 +178,32 @@ public final class ContinuousMessageStream<E> extends AbstractMessageStream<Even
         return FetchResult.of(nextEntry);
     }
 
-    private void fetchMore() {
-        if (sealed || inFlightFetch != null) {
+    private void fetchMore(CompletableFuture<List<E>> reservation) {
+        CompletableFuture<List<E>> future;
+        try {
+            future = Objects.requireNonNull(fetcher.get(), "fetcher must not return null");
+        } catch (Exception e) {
+            synchronized (this) {
+                if (this.inFlightFetch == reservation) {
+                    this.inFlightFetch = null;
+                    if (!sealed) {
+                        error = e;
+                        seal();
+                    }
+                }
+            }
             return;
         }
 
-        try {
-            CompletableFuture<List<E>> future = Objects.requireNonNull(fetcher.get(), "fetcher must not return null");
+        synchronized (this) {
+            if (sealed || this.inFlightFetch != reservation) {
+                future.cancel(false);
+                return;
+            }
             this.inFlightFetch = future;
-            future.whenComplete((result, throwable) -> onFetchComplete(future, result, throwable));
-        } catch (Exception e) {
-            error = e;
-            seal();
         }
+
+        future.whenComplete((result, throwable) -> onFetchComplete(future, result, throwable));
     }
 
     private void onFetchComplete(CompletableFuture<List<E>> future,
@@ -230,7 +251,7 @@ public final class ContinuousMessageStream<E> extends AbstractMessageStream<Even
         signalProgress();
     }
 
-    private void seal() {
+    private synchronized void seal() {
         if (!sealed) {
             sealed = true;
 

@@ -397,5 +397,94 @@ public class ContinuousMessageStreamTest extends MessageStreamTest<EventMessage>
             assertThat(stream.next()).isEmpty();
             assertThat(stream.isCompleted()).isFalse();
         }
+
+        @Test
+        void externalSignalDoesNotBlockWhileSynchronousFetcherRuns() throws InterruptedException {
+            // given
+            CountDownLatch fetchStarted = new CountDownLatch(1);
+            CountDownLatch releaseFetch = new CountDownLatch(1);
+            CountDownLatch consumerCalledBack = new CountDownLatch(1);
+            AtomicBoolean firstCall = new AtomicBoolean(true);
+            AtomicReference<Runnable> externalSignal = new AtomicReference<>();
+
+            ContinuousMessageStream<EventMessage> stream = new ContinuousMessageStream<>(
+                    () -> {
+                        if (firstCall.getAndSet(false)) {
+                            fetchStarted.countDown();
+                            try {
+                                releaseFetch.await(5, TimeUnit.SECONDS);
+                            } catch (InterruptedException e) {
+                                Thread.currentThread().interrupt();
+                            }
+                        }
+                        return List.of();
+                    },
+                    SimpleEntry::new,
+                    (ms, callback) -> {
+                        externalSignal.set(callback);
+                        return () -> true;
+                    }
+            );
+
+            Thread reader = Thread.ofPlatform().start(() -> stream.setCallback(consumerCalledBack::countDown));
+            assertThat(fetchStarted.await(5, TimeUnit.SECONDS)).isTrue();
+
+            try {
+                // when
+                Thread signaller = Thread.ofPlatform().start(externalSignal.get());
+
+                // then
+                assertThat(signaller.join(Duration.ofSeconds(2))).isTrue();
+
+                releaseFetch.countDown();
+                assertThat(reader.join(Duration.ofSeconds(5))).isTrue();
+                assertThat(consumerCalledBack.await(5, TimeUnit.SECONDS)).isTrue();
+            } finally {
+                releaseFetch.countDown();
+                reader.join(Duration.ofSeconds(2));
+            }
+        }
+
+        @Test
+        void closeDoesNotBlockWhileSynchronousFetcherRunsAndDiscardsResult() throws InterruptedException {
+            // given
+            EventMessage event = createRandomMessage();
+            CountDownLatch fetchStarted = new CountDownLatch(1);
+            CountDownLatch releaseFetch = new CountDownLatch(1);
+
+            ContinuousMessageStream<EventMessage> stream = new ContinuousMessageStream<>(
+                    () -> {
+                        fetchStarted.countDown();
+                        try {
+                            releaseFetch.await(5, TimeUnit.SECONDS);
+                        } catch (InterruptedException e) {
+                            Thread.currentThread().interrupt();
+                        }
+                        return List.of(event);
+                    },
+                    SimpleEntry::new,
+                    (ms, r) -> () -> true
+            );
+
+            Thread reader = Thread.ofPlatform().start(stream::peek);
+            assertThat(fetchStarted.await(5, TimeUnit.SECONDS)).isTrue();
+
+            try {
+                // when
+                Thread closer = Thread.ofPlatform().start(stream::close);
+
+                // then
+                assertThat(closer.join(Duration.ofSeconds(2))).isTrue();
+
+                releaseFetch.countDown();
+                assertThat(reader.join(Duration.ofSeconds(5))).isTrue();
+                assertThat(stream.isCompleted()).isTrue();
+                assertThat(stream.error()).isEmpty();
+                assertThat(stream.next()).isEmpty();
+            } finally {
+                releaseFetch.countDown();
+                reader.join(Duration.ofSeconds(2));
+            }
+        }
     }
 }
