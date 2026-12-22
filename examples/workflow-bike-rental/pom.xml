@@ -31,12 +31,12 @@
 
     <properties>
         <spring.boot.version>4.2.0</spring.boot.version>
-        <springdoc-openapi.version>3.2.1</springdoc-openapi.version>
+        <springdoc-openapi.version>3.3.0</springdoc-openapi.version>
         <testcontainers.version>2.0.5</testcontainers.version>
-        <jackson.version>3.3.0</jackson.version>
+        <jackson.version>3.3.1</jackson.version>
         <kotlin.version>2.5.0</kotlin.version>
         <!-- Workflow examples run against the released Axoniq Framework line. -->
-        <axoniq-framework.version>5.4.2</axoniq-framework.version>
+        <axoniq-framework.version>5.4.3</axoniq-framework.version>
     </properties>
 
     <dependencyManagement>
@@ -63,7 +63,7 @@
             <dependency>
                 <groupId>com.google.protobuf</groupId>
                 <artifactId>protobuf-java</artifactId>
-                <version>4.36.2</version>
+                <version>4.37.0</version>
             </dependency>
             <dependency>
                 <groupId>org.jetbrains.kotlin</groupId>

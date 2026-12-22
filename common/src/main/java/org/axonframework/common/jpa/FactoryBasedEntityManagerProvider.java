@@ -19,6 +19,7 @@ package org.axonframework.common.jpa;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityManagerFactory;
 
+import java.util.Map;
 import java.util.Objects;
 
 /**
@@ -29,6 +30,9 @@ import java.util.Objects;
  * @since 5.0.2
  */
 public class FactoryBasedEntityManagerProvider implements EntityManagerProvider {
+
+    private static final Map<Object, Object> NO_PROPERTIES = Map.of();
+
     private final EntityManagerFactory entityManagerFactory;
 
     /**
@@ -42,6 +46,6 @@ public class FactoryBasedEntityManagerProvider implements EntityManagerProvider 
 
     @Override
     public EntityManager getEntityManager() {
-        return entityManagerFactory.createEntityManager();
+        return entityManagerFactory.createEntityManager(NO_PROPERTIES);
     }
 }

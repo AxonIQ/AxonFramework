@@ -31,6 +31,7 @@ import org.junit.jupiter.api.*;
 
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -101,15 +102,37 @@ class StatefulEventHandlingComponentTest {
             });
 
             // when / then
-            var exception = assertThrows(RuntimeException.class, () -> {
-                GenericEventMessage event = new GenericEventMessage(new MessageType("test-event"),
-                                                                    "my-payload");
-                testSubject.handle(event, messageProcessingContext(event))
-                           .asCompletableFuture()
-                           .join();
+            GenericEventMessage event = new GenericEventMessage(new MessageType("test-event"), "my-payload");
+            var stream = testSubject.handle(event, messageProcessingContext(event));
+
+            var exception = assertThrows(CompletionException.class, () -> stream.asCompletableFuture().join());
+
+            assertEquals("Faking an exception", exception.getCause().getMessage());
+        }
+
+        @Test
+        void throwingHandlerAndHandlerReturningFailedStreamGiveTheCallerTheSameExceptionChain() {
+            // given
+            SimpleEventHandlingComponent thrown = SimpleEventHandlingComponent.create("thrown");
+            thrown.subscribe(new QualifiedName("test-event"), (event, ctx) -> {
+                throw new RuntimeException("Faking an exception");
+            });
+            SimpleEventHandlingComponent failed = SimpleEventHandlingComponent.create("failed");
+            failed.subscribe(new QualifiedName("test-event"),
+                             (event, ctx) -> MessageStream.failed(new RuntimeException("Faking an exception")));
+            GenericEventMessage event = new GenericEventMessage(new MessageType("test-event"), "my-payload");
+
+            // when
+            var thrownChain = assertThrows(CompletionException.class, () -> {
+                thrown.handle(event, messageProcessingContext(event)).asCompletableFuture().join();
+            });
+            var failedChain = assertThrows(CompletionException.class, () -> {
+                failed.handle(event, messageProcessingContext(event)).asCompletableFuture().join();
             });
 
-            assertEquals("Faking an exception", exception.getMessage());
+            // then
+            assertEquals(failedChain.getMessage(), thrownChain.getMessage());
+            assertEquals(failedChain.getCause().getMessage(), thrownChain.getCause().getMessage());
         }
     }
 

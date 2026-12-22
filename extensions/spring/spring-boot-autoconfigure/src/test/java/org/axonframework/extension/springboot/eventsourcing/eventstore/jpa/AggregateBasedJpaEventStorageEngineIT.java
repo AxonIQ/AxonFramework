@@ -24,6 +24,7 @@ import org.axonframework.common.jdbc.PersistenceExceptionResolver;
 import org.axonframework.common.jpa.EntityManagerExecutor;
 import org.axonframework.common.jpa.EntityManagerProvider;
 import org.axonframework.common.jpa.FactoryBasedEntityManagerProvider;
+import org.axonframework.common.jpa.JpaCompatibility;
 import org.axonframework.common.jpa.SimpleEntityManagerProvider;
 import org.axonframework.common.function.ThrowingFunction;
 import org.axonframework.common.tx.TransactionalExecutor;
@@ -250,9 +251,9 @@ class AggregateBasedJpaEventStorageEngineIT
         Transaction transaction = transactionManager.startTransaction();
         String storedMetadata = "{\"text\":\"value\",\"number\":3,\"flag\":true,\"nothing\":null,"
                 + "\"nested\":{\"key\":\"v\"},\"list\":[1,2]}";
-        entityManager.createQuery("UPDATE AggregateEventEntry e SET e.metadata = :metadata")
-                     .setParameter("metadata", storedMetadata.getBytes(StandardCharsets.UTF_8))
-                     .executeUpdate();
+        JpaCompatibility.createQuery(entityManager, "UPDATE AggregateEventEntry e SET e.metadata = :metadata")
+                        .setParameter("metadata", storedMetadata.getBytes(StandardCharsets.UTF_8))
+                        .executeUpdate();
         entityManager.clear();
         transaction.commit();
 
@@ -286,7 +287,8 @@ class AggregateBasedJpaEventStorageEngineIT
     void gapsForVeryOldEventsAreNotIncluded() {
         EntityManager entityManager = entityManagerProvider.getEntityManager();
         Transaction transaction = transactionManager.startTransaction();
-        entityManager.createQuery("DELETE FROM AggregateEventEntry dee").executeUpdate();
+        JpaCompatibility.createQuery(entityManager, "DELETE FROM AggregateEventEntry dee")
+                        .executeUpdate();
         entityManager.clear();
         transaction.commit();
 
@@ -311,8 +313,11 @@ class AggregateBasedJpaEventStorageEngineIT
         entityManager.clear();
         transaction.commit();
         transaction = transactionManager.startTransaction();
-        entityManager.createQuery("DELETE FROM AggregateEventEntry dee WHERE dee.aggregateSequenceNumber < 0")
-                     .executeUpdate();
+        JpaCompatibility.createQuery(
+                                entityManager,
+                                "DELETE FROM AggregateEventEntry dee WHERE dee.aggregateSequenceNumber < 0"
+                        )
+                        .executeUpdate();
         transaction.commit();
 
         MessageStream<EventMessage> stream = testSubject.stream(
@@ -347,7 +352,8 @@ class AggregateBasedJpaEventStorageEngineIT
 
         EntityManager entityManager = entityManagerProvider.getEntityManager();
         Transaction transaction = transactionManager.startTransaction();
-        entityManager.createQuery("DELETE FROM AggregateEventEntry dee").executeUpdate();
+        JpaCompatibility.createQuery(entityManager, "DELETE FROM AggregateEventEntry dee")
+                        .executeUpdate();
         entityManager.clear();
         transaction.commit();
 
@@ -392,11 +398,12 @@ class AggregateBasedJpaEventStorageEngineIT
 
         // Let's create some gaps by removing all events where the aggregate identifier is "remove"
         transaction = transactionManager.startTransaction();
-        entityManager.createQuery(
-                             "DELETE FROM AggregateEventEntry entry WHERE entry.aggregateIdentifier = :aggregateIdentifier"
-                     )
-                     .setParameter("aggregateIdentifier", "remove")
-                     .executeUpdate();
+        JpaCompatibility.createQuery(
+                                entityManager,
+                                "DELETE FROM AggregateEventEntry entry WHERE entry.aggregateIdentifier = :aggregateIdentifier"
+                        )
+                        .setParameter("aggregateIdentifier", "remove")
+                        .executeUpdate();
         entityManager.clear();
         transaction.commit();
 

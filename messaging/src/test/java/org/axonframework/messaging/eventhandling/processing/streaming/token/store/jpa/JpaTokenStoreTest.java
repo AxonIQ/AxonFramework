@@ -42,6 +42,7 @@ import java.time.Duration;
 import java.time.temporal.TemporalAmount;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.axonframework.common.FutureUtils.joinAndUnwrap;
@@ -60,7 +61,7 @@ import static org.mockito.Mockito.*;
 class JpaTokenStoreTest {
 
     private final EntityManagerFactory entityManagerFactory = Persistence.createEntityManagerFactory("tokenstore");
-    private final EntityManager entityManager = entityManagerFactory.createEntityManager();
+    private final EntityManager entityManager = entityManagerFactory.createEntityManager(Map.of());
     private final TransactionalExecutorProvider<EntityManager> executorProvider =
             ctx -> new EntityManagerExecutor(new SimpleEntityManagerProvider(entityManager));
 
@@ -150,7 +151,7 @@ class JpaTokenStoreTest {
         } catch (Exception e) {
             // ignore. This fails
         }
-        verify(spyEntityManager).find(eq(TokenEntry.class), any(), eq(LockModeType.NONE));
+        verify(spyEntityManager).find(eq(TokenEntry.class), any(), eq(LockModeType.NONE), eq(Map.of()));
     }
 
     @Test
