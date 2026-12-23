@@ -174,6 +174,42 @@ class EventProcessorCustomizationBeanTest {
     }
 
     /**
+     * An {@link EventProcessorDefinition} is the most specific configuration of a processor, so it takes precedence
+     * over the generic {@link PooledStreamingEventProcessorModule.Customization} beans.
+     */
+    @Nested
+    class PooledDefinitionAndCustomizationBean {
+
+        @Test
+        void batchSizeSetByTheDefinitionWinsOverTheBatchSizeOfTheBean() {
+            // given
+            testContext.withUserConfiguration(PooledBatchSizeCustomizationContext.class,
+                                              PooledDefinitionContext.class)
+                       .run(context -> {
+                           // when
+                           var configuration = liveConfiguration(context);
+
+                           // then
+                           assertThat(configuration.batchSize()).isEqualTo(20);
+                       });
+        }
+
+        @Test
+        void tokenStoreSetByTheDefinitionWinsOverTheTokenStoreOfTheBean() {
+            // given
+            testContext.withUserConfiguration(PooledTokenStoreCustomizationContext.class,
+                                              PooledDefinitionContext.class)
+                       .run(context -> {
+                           // when
+                           var configuration = liveConfiguration(context);
+
+                           // then
+                           assertThat(configuration.tokenStore()).isSameAs(PooledDefinitionContext.DEFINITION_STORE);
+                       });
+        }
+    }
+
+    /**
      * A {@link PooledStreamingEventProcessorModule.Customization} bean in an application without any
      * {@code axon.eventhandling} property. Axon Framework 5.4.3 keeps every value the bean sets.
      */
@@ -445,6 +481,19 @@ class EventProcessorCustomizationBeanTest {
         public PooledStreamingEventProcessorModule.Customization workerExecutorCustomization() {
             return (configuration, processorConfiguration) ->
                     processorConfiguration.workerExecutor(() -> CUSTOMIZATION_EXECUTOR);
+        }
+    }
+
+    static class PooledDefinitionContext {
+
+        static final TokenStore DEFINITION_STORE = new InMemoryTokenStore();
+
+        @Bean
+        public EventProcessorDefinition probeDefinition() {
+            return EventProcessorDefinition.pooledStreaming(PROCESSOR)
+                                           .assigningHandlers(p -> p.beanType().equals(ProbeHandler.class))
+                                           .customized(config -> config.batchSize(20)
+                                                                       .tokenStore(DEFINITION_STORE));
         }
     }
 
