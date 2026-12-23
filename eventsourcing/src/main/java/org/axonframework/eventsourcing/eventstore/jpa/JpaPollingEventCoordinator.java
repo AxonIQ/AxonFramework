@@ -17,6 +17,7 @@
 package org.axonframework.eventsourcing.eventstore.jpa;
 
 import jakarta.persistence.EntityManager;
+import org.axonframework.common.AxonThreadFactory;
 import org.axonframework.common.annotation.Internal;
 import org.axonframework.common.jpa.EntityManagerProvider;
 import org.axonframework.eventsourcing.eventstore.EventCoordinator;
@@ -45,10 +46,15 @@ public class JpaPollingEventCoordinator implements EventCoordinator {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(JpaPollingEventCoordinator.class);
 
-    private static final ThreadFactory THREAD_FACTORY = Thread.ofPlatform()
-                                                              .daemon()
-                                                              .name(JpaPollingEventCoordinator.class.getSimpleName(), 1)
-                                                              .factory();
+    private static final ThreadFactory AXON_THREAD_FACTORY =
+            new AxonThreadFactory(JpaPollingEventCoordinator.class.getSimpleName());
+    // The polling thread must stay a daemon thread, see TERMINATION_TIMEOUT below. AxonThreadFactory creates non-daemon
+    // threads, hence the daemon flag is set here.
+    private static final ThreadFactory THREAD_FACTORY = runnable -> {
+        Thread thread = AXON_THREAD_FACTORY.newThread(runnable);
+        thread.setDaemon(true);
+        return thread;
+    };
     private static final String COUNT_EVENTS =
         """
         SELECT COUNT(*) FROM AggregateEventEntry

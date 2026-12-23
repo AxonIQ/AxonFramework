@@ -552,15 +552,20 @@ public abstract class AbstractSubscriptionQueryTestSuite extends AbstractQueryTe
 
         List<QueryResponseMessage> responses = Collections.synchronizedList(new ArrayList<>());
 
-        result.setCallback(() -> {
+        // Drain on the test thread. Draining from a callback races with the assertions: the stream may report itself
+        // as completed before the callback thread added the last consumed update to the list.
+        Runnable drain = () -> {
             while (result.hasNextAvailable()) {
                 result.next()
                       .filter(e -> e.message() instanceof SubscriptionQueryUpdateMessage)
                       .ifPresent(e -> responses.add(e.message()));
             }
+        };
+        await().until(() -> {
+            drain.run();
+            return result.isCompleted();
         });
-
-        await().until(result::isCompleted);
+        drain.run();
         assertTrue(result.isCompleted() && result.error().isPresent());
         assertRecorded(responses);
 

@@ -18,9 +18,13 @@ package org.axonframework.extension.kotlin.common
 
 import org.axonframework.common.property.Property
 import org.axonframework.common.property.PropertyAccessStrategy
+import java.lang.reflect.Method
+import java.lang.reflect.Modifier
+import kotlin.reflect.KClass
 import kotlin.reflect.KProperty1
 import kotlin.reflect.full.memberProperties
 import kotlin.reflect.full.primaryConstructor
+import kotlin.reflect.jvm.javaGetter
 
 /**
  * Property access strategy that uses kotlin's [KProperty1] reflection to access properties instead
@@ -44,9 +48,14 @@ class KotlinReflectPropertyAccessStrategy : PropertyAccessStrategy() {
         data class KotlinReflectProperty<T : Any>(val kProperty: KProperty1<out T, *>) : Property<T> {
 
             @Suppress("UNCHECKED_CAST")
-            override fun <V : Any> getValue(target: T): V {
-                val value = kProperty.call(target)
-                val returnClass = kProperty.returnType.classifier as? kotlin.reflect.KClass<*>
+            override fun <V : Any> getValue(target: T): V? {
+                val returnClass = kProperty.returnType.classifier as? KClass<*>
+                val getter = if (returnClass?.isValue == true && kProperty.returnType.isMarkedNullable) {
+                    accessibleJavaGetter(target)
+                } else {
+                    null
+                }
+                val value = if (getter != null) getter.invoke(target) else kProperty.call(target)
 
                 if (value != null && returnClass?.isValue == true && !returnClass.isInstance(value)) {
                     val constructor = returnClass.primaryConstructor
@@ -55,17 +64,32 @@ class KotlinReflectPropertyAccessStrategy : PropertyAccessStrategy() {
                     }
                 }
 
-                return value as V
+                return value as V?
             }
+
+            /**
+             * Returns the JVM getter of this property when it can be called on the given target, or `null` otherwise.
+             * kotlin-reflect boxes a `null` of a nullable value class property into the value class, so such a
+             * property is read through its getter: it returns `null`, the unboxed value or the boxed value class, and
+             * the value class is rebuilt from the unboxed value. A static getter, such as one of a `@JvmStatic`
+             * property in an `object`, is checked without a receiver. A getter that cannot be accessed, or a property
+             * without one, is left to kotlin-reflect, so it fails the same way as any other property.
+             */
+            private fun accessibleJavaGetter(target: T): Method? =
+                kProperty.javaGetter?.takeIf { it.canAccess(if (Modifier.isStatic(it.modifiers)) null else target) }
         }
     }
 
     // needs increased priority to be able to override the default property access strategy
     override fun getPriority(): Int = 1000
 
+    /**
+     * Returns `null` when this strategy cannot resolve the property, because the class is not a Kotlin class or has
+     * no single member property with the given name, so [PropertyAccessStrategy.getProperty] asks the next strategy.
+     */
     override fun <T : Any> propertyFor(
         targetClass: Class<out T>,
         property: String
-    ): Property<T> = KotlinReflectProperty(kProperty(targetClass, property)!!)
+    ): Property<T>? = kProperty(targetClass, property)?.let { KotlinReflectProperty(it) }
 
 }

@@ -16,10 +16,15 @@
 package org.axonframework.messaging.core.timeout;
 
 import org.axonframework.common.FutureUtils;
+import org.axonframework.messaging.commandhandling.CommandMessage;
+import org.axonframework.messaging.commandhandling.GenericCommandMessage;
+import org.axonframework.messaging.commandhandling.interception.CommandSequencingInterceptor;
 import org.axonframework.messaging.core.EmptyApplicationContext;
 import org.axonframework.messaging.core.MessageStream;
+import org.axonframework.messaging.core.MessageType;
 import org.axonframework.messaging.core.unitofwork.SimpleUnitOfWorkFactory;
 import org.axonframework.messaging.core.unitofwork.UnitOfWork;
+import org.axonframework.messaging.core.unitofwork.UnitOfWorkConfiguration;
 import org.axonframework.messaging.core.unitofwork.UnitOfWorkTestUtils;
 import org.axonframework.messaging.eventhandling.EventHandler;
 import org.axonframework.messaging.eventhandling.EventMessage;
@@ -28,8 +33,10 @@ import org.axonframework.messaging.eventhandling.interception.EventMessageHandle
 import org.junit.jupiter.api.*;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
@@ -284,6 +291,168 @@ class TimeoutUnitOfWorkFactoryTest {
             assertInstanceOf(AxonTimeoutException.class, result.exceptionNow());
             assertTrue(slowActionInterrupted.get(), "The still-active, genuinely slow action must be interrupted");
             assertFalse(fastActionInterrupted.get(), "The already-finished action must not be interrupted");
+        }
+    }
+
+    @Test
+    void doesNotInterruptUnrelatedWorkOnTheThreadThatReturnedAPendingResult() throws Exception {
+        try (ExecutorService callerThread = Executors.newSingleThreadExecutor();
+             ExecutorService remoteThread = Executors.newSingleThreadExecutor()) {
+            UnitOfWork uow = createTimeoutFactory(100).create(UUID.randomUUID().toString());
+            CompletableFuture<Void> pendingWork = new CompletableFuture<>();
+            AtomicBoolean unrelatedWorkInterrupted = new AtomicBoolean(false);
+            uow.onInvocation(context -> pendingWork);
+
+            CompletableFuture<Void> result = callerThread.submit(uow::execute).get(2, TimeUnit.SECONDS);
+            CompletableFuture<Void> unrelatedWork = CompletableFuture.runAsync(() -> {
+                try {
+                    Thread.sleep(300);
+                } catch (InterruptedException e) {
+                    unrelatedWorkInterrupted.set(true);
+                }
+            }, callerThread);
+            unrelatedWork.get(2, TimeUnit.SECONDS);
+            remoteThread.submit(() -> pendingWork.complete(null));
+            await().atMost(2, TimeUnit.SECONDS).until(result::isDone);
+
+            assertFalse(unrelatedWorkInterrupted.get(),
+                        "Unrelated work on the thread that returned the pending result must not be interrupted");
+            assertTrue(result.isCompletedExceptionally());
+            assertInstanceOf(AxonTimeoutException.class, result.exceptionNow());
+        }
+    }
+
+    @Test
+    void failsTheUnitOfWorkAtTheTimeoutWhenAPhaseResultNeverCompletes() {
+        UnitOfWork uow = createTimeoutFactory(100).create(UUID.randomUUID().toString());
+        AtomicReference<Thread> finallyThread = new AtomicReference<>();
+        uow.onInvocation(context -> new CompletableFuture<>());
+        uow.doFinally(context -> finallyThread.set(Thread.currentThread()));
+
+        CompletableFuture<Void> result = executeBeforeTheTimeoutCanFire(uow);
+        await().atMost(2, TimeUnit.SECONDS).until(result::isDone);
+
+        assertTrue(result.isCompletedExceptionally());
+        assertInstanceOf(AxonTimeoutException.class, result.exceptionNow());
+        assertNotNull(finallyThread.get(), "The doFinally handlers must run once the timeout ends the unit of work");
+        assertFalse(finallyThread.get().getName().startsWith("axon-janitor"),
+                    "The janitor thread fires every timeout, so it must not run what waits for the unit of work");
+        assertTrue(finallyThread.get().isVirtual(), "By default, a pending phase result is failed on a virtual thread");
+    }
+
+    @Test
+    void failsAPendingPhaseResultOnTheGivenTimeoutFailureExecutor() {
+        try (ExecutorService timeoutFailureExecutor =
+                     Executors.newSingleThreadExecutor(runnable -> new Thread(runnable, "timeout-failure"))) {
+            TimeoutUnitOfWorkFactory factory = new TimeoutUnitOfWorkFactory(
+                    UnitOfWorkTestUtils.SIMPLE_FACTORY, "TestComponent", 100, 500, 10, executor, timeoutFailureExecutor
+            );
+            UnitOfWork uow = factory.create(UUID.randomUUID().toString());
+            AtomicReference<Thread> finallyThread = new AtomicReference<>();
+            uow.onInvocation(context -> new CompletableFuture<>());
+            uow.doFinally(context -> finallyThread.set(Thread.currentThread()));
+
+            CompletableFuture<Void> result = executeBeforeTheTimeoutCanFire(uow);
+            await().atMost(2, TimeUnit.SECONDS).until(result::isDone);
+
+            assertTrue(result.isCompletedExceptionally());
+            assertInstanceOf(AxonTimeoutException.class, result.exceptionNow());
+            assertNotNull(finallyThread.get(), "The doFinally handlers must run once the timeout ends the unit of work");
+            assertEquals("timeout-failure", finallyThread.get().getName());
+        }
+    }
+
+    @Test
+    void failsAPhaseResultThatIsReturnedPendingAfterTheTimeoutWasReached() {
+        UnitOfWork uow = createTimeoutFactory(100).create(UUID.randomUUID().toString());
+        uow.onInvocation(context -> {
+            try {
+                Thread.sleep(2000);
+            } catch (InterruptedException e) {
+                // Swallows the interrupt of the timeout and carries on with a result that never completes.
+            }
+            return new CompletableFuture<>();
+        });
+
+        CompletableFuture<Void> result = uow.execute();
+        await().atMost(2, TimeUnit.SECONDS).until(result::isDone);
+
+        assertTrue(result.isCompletedExceptionally());
+        assertInstanceOf(AxonTimeoutException.class, result.exceptionNow());
+    }
+
+    @Test
+    void releasesTheThreadThatWaitsForAPhaseResultThatNeverCompletes() throws Exception {
+        try (ExecutorService callerThread = Executors.newSingleThreadExecutor()) {
+            TimeoutUnitOfWorkFactory factory = new TimeoutUnitOfWorkFactory(
+                    new SimpleUnitOfWorkFactory(EmptyApplicationContext.INSTANCE,
+                                                UnitOfWorkConfiguration::forcedSameThreadInvocation),
+                    "TestComponent", 100, 500, 10, executor
+            );
+            UnitOfWork uow = factory.create(UUID.randomUUID().toString());
+            CompletableFuture<Void> pendingWork = new CompletableFuture<>();
+            uow.onInvocation(context -> pendingWork);
+
+            try {
+                // With same-thread invocations the caller stays inside execute() until the phase result is in.
+                CompletableFuture<Void> result = callerThread.submit(uow::execute).get(2, TimeUnit.SECONDS);
+
+                assertTrue(result.isCompletedExceptionally());
+                assertInstanceOf(AxonTimeoutException.class, result.exceptionNow());
+            } finally {
+                // Lets the caller thread go if it is still waiting, so closing its executor cannot hang the test.
+                pendingWork.complete(null);
+            }
+        }
+    }
+
+    @Test
+    void handlesTheNextSequencedCommandOnceTheUnitOfWorkOfTheOneInProgressTimesOut() {
+        CommandSequencingInterceptor<CommandMessage> sequencing =
+                new CommandSequencingInterceptor<>((command, context) -> Optional.of("sequence"));
+        CommandMessage command = new GenericCommandMessage(new MessageType("command"), "payload");
+        AtomicBoolean nextHandled = new AtomicBoolean(false);
+
+        CompletableFuture<?> inProgress =
+                createTimeoutFactory(100).create(UUID.randomUUID().toString()).executeWithResult(
+                        context -> sequencing.interceptOnHandle(
+                                command, context, (message, ctx) -> MessageStream.fromFuture(new CompletableFuture<>())
+                        ).first().asCompletableFuture()
+                );
+        CompletableFuture<?> next =
+                createTimeoutFactory(5000).create(UUID.randomUUID().toString()).executeWithResult(
+                        context -> sequencing.interceptOnHandle(command, context, (message, ctx) -> {
+                            nextHandled.set(true);
+                            return MessageStream.empty();
+                        }).first().asCompletableFuture()
+                );
+        // The next command can finish on the thread that ends the first unit of work, before that one's result is in.
+        await().atMost(2, TimeUnit.SECONDS).until(() -> inProgress.isDone() && next.isDone());
+
+        assertTrue(inProgress.isCompletedExceptionally());
+        assertInstanceOf(AxonTimeoutException.class, inProgress.exceptionNow());
+        assertTrue(nextHandled.get(), "The command that waited for the timed out one must be handled");
+        assertFalse(next.isCompletedExceptionally());
+    }
+
+    /**
+     * Executes the given {@code uow} while the single janitor thread is kept busy, so the timeout fires only after
+     * {@code execute()} returned. A timeout that fires before the {@code UnitOfWork} attached its own continuations to a
+     * pending phase result would leave those to run on the calling thread.
+     */
+    private CompletableFuture<Void> executeBeforeTheTimeoutCanFire(UnitOfWork uow) {
+        CountDownLatch executeReturned = new CountDownLatch(1);
+        executor.execute(() -> {
+            try {
+                executeReturned.await();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        try {
+            return uow.execute();
+        } finally {
+            executeReturned.countDown();
         }
     }
 

@@ -16,14 +16,13 @@
 
 package org.axonframework.messaging.eventhandling.processing.streaming.pooled;
 
-import org.axonframework.common.FutureUtils;
-import org.axonframework.messaging.core.unitofwork.UnitOfWorkFactory;
-import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.lang.invoke.MethodHandles;
 import java.time.Duration;
+import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 
 /**
@@ -112,24 +111,42 @@ abstract class CoordinatorTask {
     }
 
     /**
-     * Persists the final progress of the given {@code workPackage} in its own <em>committed</em> transaction, before
-     * the task reads the segment's
-     * {@link org.axonframework.messaging.eventhandling.processing.streaming.token.TrackingToken}, so the segment(s) the
-     * task produces start from the freshly-reconciled token. The dedicated transaction is essential: a
-     * {@link org.axonframework.messaging.eventhandling.processing.streaming.token.store.TokenStore} may only apply
-     * stores on commit, so a fetch sharing the flush's transaction would not observe it. A {@code null}
-     * {@code workPackage} (the segment was claimed from the token store rather than processed locally, so there is no
-     * local progress to release) is a no-op.
+     * Returns the work packages of the segments this {@link Coordinator} processes that this task gives up, as it
+     * rewrites their tokens. The {@code Coordinator} releases these segments, storing their final progress and
+     * notifying the segment release listeners, before it runs this task. It keeps their claims for this task to take
+     * over.
      *
-     * @param workPackage       the locally-aborted work package whose final progress to persist, or {@code null} if none
-     * @param unitOfWorkFactory the factory creating the transaction the final store commits in
-     * @return a {@link CompletableFuture} completing when the final persistence (if any) has been committed
+     * @return the work packages of the segments this task gives up, empty by default
      */
-    protected static CompletableFuture<Void> releaseProgressOf(@Nullable WorkPackage workPackage,
-                                                               UnitOfWorkFactory unitOfWorkFactory) {
-        return workPackage == null
-                ? FutureUtils.emptyCompletedFuture()
-                : unitOfWorkFactory.create().executeWithResult(workPackage::onSegmentReleased);
+    List<WorkPackage> workPackagesToRelease() {
+        return List.of();
+    }
+
+    /**
+     * Indicates whether this task touches the claim or token of any of the given segments. The {@link Coordinator}
+     * does not run a task touching a segment it is still releasing.
+     *
+     * @param segmentIds the identifiers of the segments being released
+     * @return {@code true} if this task touches any of the given segments, {@code false} otherwise
+     */
+    abstract boolean touchesAnyOf(Set<Integer> segmentIds);
+
+    /**
+     * Returns the identifier of the segment this task was instructed for.
+     *
+     * @return the identifier of the segment this task was instructed for
+     */
+    abstract int segmentId();
+
+    /**
+     * Indicates whether this task and the given {@code other} task may touch the same segment, in which case they run
+     * in the order they were given.
+     *
+     * @param other the task to compare with
+     * @return {@code true} if both tasks may touch the same segment, {@code false} otherwise
+     */
+    boolean conflictsWith(CoordinatorTask other) {
+        return touchesAnyOf(Set.of(other.segmentId())) || other.touchesAnyOf(Set.of(segmentId()));
     }
 
     /**

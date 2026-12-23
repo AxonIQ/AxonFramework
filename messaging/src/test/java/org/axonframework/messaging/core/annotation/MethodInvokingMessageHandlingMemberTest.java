@@ -22,6 +22,7 @@ import org.axonframework.messaging.eventhandling.annotation.EventHandler;
 import org.axonframework.messaging.core.ClassBasedMessageTypeResolver;
 import org.junit.jupiter.api.*;
 
+import java.lang.reflect.Method;
 import java.util.Optional;
 
 import static org.axonframework.messaging.core.annotation.MessageStreamResolverUtils.resolveToStream;
@@ -52,6 +53,27 @@ class MethodInvokingMessageHandlingMemberTest {
     }
 
     @Test
+    void namesTheParameterThatCannotBeResolved() throws NoSuchMethodException {
+        // given
+        Method method = AnnotatedHandler.class.getMethod("unresolvableParameter", String.class, Thread.class);
+
+        // when / then
+        UnsupportedHandlerException exception = assertThrows(
+                UnsupportedHandlerException.class,
+                () -> new MethodInvokingMessageHandlingMember<>(
+                        method,
+                        EventMessage.class,
+                        String.class,
+                        new DefaultParameterResolverFactory(),
+                        result -> resolveToStream(result, new ClassBasedMessageTypeResolver())
+                )
+        );
+        assertTrue(exception.getMessage().startsWith("Unable to resolve parameter thread (Thread) in handler "),
+                   exception.getMessage());
+        assertEquals(method, exception.getViolatingMethod());
+    }
+
+    @Test
     void canHandleMessageType() {
         assertTrue(testSubject.canHandleMessageType(EventMessage.class));
         assertFalse(testSubject.canHandleMessageType(CommandMessage.class));
@@ -75,6 +97,10 @@ class MethodInvokingMessageHandlingMemberTest {
         @EventHandler
         public void handlingMethod(String event) {
 
+        }
+
+        @EventHandler
+        public void unresolvableParameter(String event, Thread thread) {
         }
     }
 }

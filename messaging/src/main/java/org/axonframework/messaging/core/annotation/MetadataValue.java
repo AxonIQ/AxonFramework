@@ -25,6 +25,10 @@ import java.lang.annotation.Target;
 /**
  * Annotation that indicates the parameter needs to be resolved to the value of the Message Metadata stored under the
  * given {@code key}. If {@code required}, and no such Metadata value is available, the handler will not be invoked.
+ * <p>
+ * Metadata values are {@link String Strings}, so the annotated parameter must be a {@code String} or a supertype of
+ * {@code String}, like {@code Object}. A parameter of any other type, like {@code int} or {@code UUID}, fails when the
+ * handler is created.
  *
  * @author Allard Buijze
  * @since 2.0.0
@@ -44,8 +48,6 @@ public @interface MetadataValue {
     /**
      * Indicates whether the Metadata must be available in order for the Message handler method to be invoked. Defaults
      * to {@code false}, in which case {@code null} is injected as parameter.
-     * <p/>
-     * Note that if the annotated parameter is a primitive type, the required property will always be {@code true}.
      *
      * @return Whether the metadata value is required, yes or no.
      */

@@ -16,7 +16,6 @@
 
 package org.axonframework.messaging.core.unitofwork.transaction.jpa;
 
-import org.jspecify.annotations.Nullable;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityManagerFactory;
 import jakarta.persistence.EntityTransaction;
@@ -26,18 +25,19 @@ import org.axonframework.common.tx.TransactionalExecutor;
 import org.axonframework.messaging.core.Context.ResourceKey;
 import org.axonframework.messaging.core.unitofwork.ProcessingContext;
 import org.axonframework.messaging.core.unitofwork.transaction.TransactionalExecutorProvider;
+import org.jspecify.annotations.Nullable;
 
+import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Supplier;
 
 /**
- * A {@link TransactionalExecutorProvider} implementation for JPA {@link EntityManager EntityManagers} which
- * provides a {@link TransactionalExecutor}.
+ * A {@link TransactionalExecutorProvider} implementation for JPA {@link EntityManager EntityManagers} which provides a
+ * {@link TransactionalExecutor}.
  * <p>
- * When a processing context is supplied, supplies the {@link TransactionalExecutor} it must contain.
- * If no processing context is supplied, creates an executor that executes the supplied functions
- * in their own transaction.
+ * When a processing context is supplied, supplies the {@link TransactionalExecutor} it must contain. If no processing
+ * context is supplied, creates an executor that executes the supplied functions in their own transaction.
  *
  * @author John Hendrikx
  * @since 5.0.2
@@ -50,19 +50,24 @@ public class JpaTransactionalExecutorProvider implements TransactionalExecutorPr
     public static final ResourceKey<Supplier<EntityManagerExecutor>> SUPPLIER_KEY =
             ResourceKey.withLabel(EntityManagerExecutor.class.getSimpleName());
 
+    private static final Map<Object, Object> NO_PROPERTIES = Map.of();
+
     private final EntityManagerFactory entityManagerFactory;
 
     /**
      * Constructs a new instance.
      *
-     * @param entityManagerFactory A factory constructing an {@link EntityManager} used when no processing context is supplied.
+     * @param entityManagerFactory a factory constructing an {@link EntityManager} used when no processing context is
+     *                             supplied
      */
     public JpaTransactionalExecutorProvider(EntityManagerFactory entityManagerFactory) {
         this.entityManagerFactory = Objects.requireNonNull(entityManagerFactory, "entityManagerFactory");
     }
 
     @Override
-    public @Nullable TransactionalExecutor<EntityManager> findTransactionalExecutor(@Nullable ProcessingContext processingContext) {
+    public @Nullable TransactionalExecutor<EntityManager> findTransactionalExecutor(
+            @Nullable ProcessingContext processingContext
+    ) {
         if (processingContext != null) {
             Supplier<EntityManagerExecutor> executorSupplier = processingContext.getResource(SUPPLIER_KEY);
 
@@ -73,7 +78,7 @@ public class JpaTransactionalExecutorProvider implements TransactionalExecutorPr
             @Override
             public <R> CompletableFuture<R> apply(ThrowingFunction<EntityManager, R, Exception> function) {
                 // This uses the entity manager factory directly, so this always runs in its own transaction:
-                EntityManager entityManager = entityManagerFactory.createEntityManager();
+                EntityManager entityManager = entityManagerFactory.createEntityManager(NO_PROPERTIES);
                 EntityTransaction tx = entityManager.getTransaction();
 
                 try {
@@ -84,15 +89,13 @@ public class JpaTransactionalExecutorProvider implements TransactionalExecutorPr
                     tx.commit();
 
                     return CompletableFuture.completedFuture(result);
-                }
-                catch (Exception e) {
+                } catch (Exception e) {
                     if (tx.isActive()) {
                         tx.rollback();
                     }
 
                     return CompletableFuture.failedFuture(e);
-                }
-                finally {
+                } finally {
                     entityManager.close();
                 }
             }

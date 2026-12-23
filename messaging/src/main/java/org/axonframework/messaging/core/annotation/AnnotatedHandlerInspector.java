@@ -16,6 +16,7 @@
 
 package org.axonframework.messaging.core.annotation;
 
+import org.axonframework.common.AxonConfigurationException;
 import org.axonframework.common.annotation.Internal;
 import org.axonframework.messaging.commandhandling.CommandMessage;
 import org.axonframework.messaging.core.Message;
@@ -25,6 +26,8 @@ import org.axonframework.messaging.core.interception.annotation.ChainedMessageHa
 import org.axonframework.messaging.core.interception.annotation.MessageHandlerInterceptorMemberChain;
 import org.axonframework.messaging.core.interception.annotation.MessageInterceptingMember;
 import org.axonframework.messaging.core.interception.annotation.NoMoreInterceptors;
+import org.axonframework.messaging.eventhandling.EventMessage;
+import org.axonframework.messaging.queryhandling.QueryMessage;
 import org.jspecify.annotations.Nullable;
 
 import java.lang.reflect.Executable;
@@ -43,6 +46,7 @@ import java.util.SortedSet;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import static java.util.Collections.emptySet;
 import static java.util.Collections.emptySortedSet;
@@ -206,12 +210,12 @@ public class AnnotatedHandlerInspector<T> {
         handlers.put(inspectedType, new TreeSet<>(HandlerComparator.instance()));
         MessageStreamResolver messageStreamResolver = this::resolveResultToStream;
         for (Method method : inspectedType.getDeclaredMethods()) {
-            handlerDefinition.createHandler(
+            handlerDefinition.createHandlers(
                     inspectedType,
                     method,
                     parameterResolverFactory,
                     messageStreamResolver
-            ).ifPresent(h -> registerHandler(inspectedType, h));
+            ).forEach(h -> registerHandler(inspectedType, h));
         }
 
         // we need to consider handlers from parent/subclasses as well
@@ -246,16 +250,38 @@ public class AnnotatedHandlerInspector<T> {
      * Resolves a handler's return value into a {@link MessageStream}, taking the {@code messageType} the handler is
      * subscribed for into account to decide how many {@link Message Messages} it may produce.
      * <p>
-     * Handlers of {@link CommandMessage CommandMessages} produce exactly one result, as expressed by
-     * {@link org.axonframework.messaging.commandhandling.CommandHandler} returning a {@link MessageStream.Single}. A
-     * collection returned by such a handler is therefore carried as the payload of a single {@link Message}, since
-     * spreading it over one {@code Message} per element would silently discard all elements but the first. Handlers of
-     * other message types may produce several results, and thus do spread a returned collection.
+     * Command handlers resolve to a single, strictly typed {@link Message}: they produce exactly one result, as
+     * expressed by {@link org.axonframework.messaging.commandhandling.CommandHandler} returning a
+     * {@link MessageStream.Single}. A collection returned by such a handler is therefore carried as the payload of a
+     * single {@link Message}, since spreading it over one {@code Message} per element would silently discard all
+     * elements but the first.
+     * <p>
+     * Event handlers tolerate result types the {@code messageTypeResolver} cannot resolve, as the framework may use
+     * their result as entity state or discard it. They may produce several results, and thus do spread a returned
+     * collection.
+     * <p>
+     * Query handlers and all other handler kinds may produce several results too, and thus do spread a returned
+     * collection as well. They resolve strictly, requiring the {@code messageTypeResolver} to resolve the type of
+     * each result.
+     *
+     * @param result      the handler's return value to resolve into a {@link MessageStream}
+     * @param messageType the message type the handler is subscribed for
+     * @return the {@link MessageStream} resolved from the handler's return value
      */
     private MessageStream<?> resolveResultToStream(@Nullable Object result, Class<? extends Message> messageType) {
-        return CommandMessage.class.isAssignableFrom(messageType)
-                ? resolveToSingleStream(result, messageTypeResolver)
-                : resolveToStream(result, messageTypeResolver);
+        if (CommandMessage.class.isAssignableFrom(messageType)) {
+            return resolveToSingleStream(result, messageTypeResolver);
+        }
+        if (EventMessage.class.isAssignableFrom(messageType)) {
+            return MessageStreamResolverUtils.resolveToStreamIgnoringUnresolvedTypes(result, messageTypeResolver);
+        }
+        if (QueryMessage.class.isAssignableFrom(messageType)) {
+            return resolveToStream(result, messageTypeResolver);
+        }
+        // Other handler kinds, such as @ResetHandler (ResetContext), @ReplayStatusChangedHandler
+        // (ReplayStatusChanged), and handlers of the plain Message type (@MessageHandlerInterceptor,
+        // @ExceptionHandler, @MessageHandler, and MessageStreamResolver#apply), reach this method at handle time too.
+        return resolveToStream(result, messageTypeResolver);
     }
 
     private void registerHandler(Class<?> type, MessageHandlingMember<? super T> handler) {
@@ -297,16 +323,34 @@ public class AnnotatedHandlerInspector<T> {
         // supertype's implementation to be invoked instead of the subtype's.
         // Note: the messageType is filtered first on purpose, so a member handling a different message type
         // cannot displace the member that actually handles the requested messageType.
-        Map<ExecutableSignature, MessageHandlingMember<? super T>> uniqueBySignature = set.stream()
-            .filter(member -> member.canHandleMessageType(messageType))
-            .collect(Collectors.toMap(
-                member -> member.unwrap(Executable.class).map(ExecutableSignature::of).orElseThrow(),  // there is always an executable
-                member -> member,
-                (existing, replacement) ->
-                    existing.declaringClass().isAssignableFrom(replacement.declaringClass()) ? replacement : existing,
-                LinkedHashMap::new
-            ));
-        return List.copyOf(uniqueBySignature.values());
+        // A method repeating its handler annotation results in several members of the same declaring type. All of
+        // those are kept, as each of them describes a separate handler.
+        Map<ExecutableSignature, List<MessageHandlingMember<? super T>>> uniqueBySignature = new LinkedHashMap<>();
+        set.stream()
+           .filter(member -> member.canHandleMessageType(messageType))
+           .forEach(member -> uniqueBySignature.merge(
+                   member.unwrap(Executable.class).map(ExecutableSignature::of).orElseThrow(
+                           () -> new AxonConfigurationException(
+                                   "The handler [" + member.getClass().getName() + "] does not expose the method or"
+                                           + " constructor it wraps through unwrap(Executable.class). A wrapper must pass"
+                                           + " unwrap on to the handler it wraps, for example by extending"
+                                           + " WrappedMessageHandlingMember."
+                           )
+                   ),
+                   List.of(member),
+                   AnnotatedHandlerInspector::mostSpecificDeclaration
+           ));
+        return uniqueBySignature.values().stream().flatMap(List::stream).toList();
+    }
+
+    private static <M extends MessageHandlingMember<?>> List<M> mostSpecificDeclaration(List<M> existing,
+                                                                                        List<M> candidate) {
+        Class<?> existingType = existing.getFirst().declaringClass();
+        Class<?> candidateType = candidate.getFirst().declaringClass();
+        if (existingType.equals(candidateType)) {
+            return Stream.concat(existing.stream(), candidate.stream()).toList();
+        }
+        return existingType.isAssignableFrom(candidateType) ? candidate : existing;
     }
 
     /**

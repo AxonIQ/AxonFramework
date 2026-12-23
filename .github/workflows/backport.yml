@@ -56,6 +56,17 @@ jobs:
           add_labels: 'Type: Port'
           copy_labels_pattern: '.*'
 
+      - name: Link failure details
+        if: failure() || steps.backport.outputs.was_successful == 'false'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ steps.parse.outputs.pr_number }}
+          TARGET_BRANCH: ${{ steps.parse.outputs.branch }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          gh pr comment "$PR_NUMBER" --repo "${{ github.repository }}" --body \
+            "The backport to \`$TARGET_BRANCH\` failed. The reason, such as a cherry-pick conflict or a file missing on the target branch, is in the log of the **Backport** step: $RUN_URL"
+
       - name: Configure backport PRs
         if: steps.backport.outputs.created_pull_numbers != ''
         env:

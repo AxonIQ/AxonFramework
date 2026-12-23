@@ -28,6 +28,7 @@ import org.jspecify.annotations.Nullable;
 
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -39,8 +40,12 @@ import java.util.function.Supplier;
  * If the timeout is reached, every thread currently processing the {@code UnitOfWork} is interrupted. A
  * {@code UnitOfWork} may run more than one phase action for the same phase concurrently, each on a different thread
  * (for example, dispatched through a configured {@code Executor}). The interceptor installed by this factory registers
- * and unregisters each such thread with the {@link AxonTimeLimitedTask} as its phase actions start and complete, so a
- * fired timeout reaches every thread genuinely still executing guarded work, not only the most recently started one.
+ * each such thread with the {@link AxonTimeLimitedTask} while its phase action runs, and unregisters it as soon as the
+ * action returns, so a fired timeout reaches every thread genuinely still executing guarded work, not only the most
+ * recently started one. A thread whose action returned a result that is still pending is not interrupted: it may be
+ * running unrelated work by then. That phase fails with an {@link AxonTimeoutException} at the timeout instead, without
+ * waiting for the pending result, so a result that never completes cannot keep the {@code UnitOfWork} open and its
+ * error and completion handlers from running. A result that completes after the timeout is ignored.
  * <p>
  * The timeout starts counting from the moment the first phase action of the created {@code UnitOfWork} begins
  * executing, not from the moment {@link #create(String, Function)} itself is called, so time spent between creation and
@@ -77,6 +82,7 @@ public class TimeoutUnitOfWorkFactory implements UnitOfWorkFactory {
     private final int warningThreshold;
     private final int warningInterval;
     private final ScheduledExecutorService executorService;
+    private final Executor timeoutFailureExecutor;
 
     /**
      * Creates a new {@code TimeoutUnitOfWorkFactory} decorating the given {@code delegate}, for the given
@@ -86,6 +92,10 @@ public class TimeoutUnitOfWorkFactory implements UnitOfWorkFactory {
      * The warnings and timeout will be scheduled on the provided {@code executorService}, which is strongly recommended
      * to be the {@link ScheduledExecutorService} provided by the {@link AxonTaskJanitor} to ensure a single executor is
      * used throughout.
+     * <p>
+     * A phase result that is still pending when the timeout is reached is failed on a new virtual thread. Use
+     * {@link #TimeoutUnitOfWorkFactory(UnitOfWorkFactory, String, int, int, int, ScheduledExecutorService, Executor)}
+     * to choose the {@link Executor} for that instead.
      *
      * @param delegate         the delegate {@link UnitOfWorkFactory} used to create the actual {@link UnitOfWork}
      * @param componentName    the name of the component to be included in the logging
@@ -101,6 +111,46 @@ public class TimeoutUnitOfWorkFactory implements UnitOfWorkFactory {
                                     int warningThreshold,
                                     int warningInterval,
                                     ScheduledExecutorService executorService) {
+        this(delegate,
+             componentName,
+             timeout,
+             warningThreshold,
+             warningInterval,
+             executorService,
+             Thread::startVirtualThread);
+    }
+
+    /**
+     * Creates a new {@code TimeoutUnitOfWorkFactory} decorating the given {@code delegate}, for the given
+     * {@code componentName} with the given {@code timeout}, {@code warningThreshold}, {@code warningInterval} used to
+     * decide when a timeout and warning should occur.
+     * <p>
+     * The warnings and timeout will be scheduled on the provided {@code executorService}, which is strongly recommended
+     * to be the {@link ScheduledExecutorService} provided by the {@link AxonTaskJanitor} to ensure a single executor is
+     * used throughout.
+     * <p>
+     * A phase result that is still pending when the timeout is reached is failed on the provided
+     * {@code timeoutFailureExecutor}. Failing it runs whatever waits for it, such as the error handlers of the
+     * {@code UnitOfWork} and the handling of a next message that was waiting for this one, on a thread of that
+     * executor. It should accept every task: a rejected task leaves that result pending.
+     *
+     * @param delegate               the delegate {@link UnitOfWorkFactory} used to create the actual
+     *                               {@link UnitOfWork}
+     * @param componentName          the name of the component to be included in the logging
+     * @param timeout                the timeout in milliseconds
+     * @param warningThreshold       the threshold in milliseconds after which a warning is logged. Setting this to a
+     *                               value higher than {@code timeout} will disable warnings
+     * @param warningInterval        the interval in milliseconds between warnings
+     * @param executorService        the executor service to schedule the timeout and warnings
+     * @param timeoutFailureExecutor the executor to fail a phase result on that is still pending at the timeout
+     */
+    public TimeoutUnitOfWorkFactory(UnitOfWorkFactory delegate,
+                                    String componentName,
+                                    int timeout,
+                                    int warningThreshold,
+                                    int warningInterval,
+                                    ScheduledExecutorService executorService,
+                                    Executor timeoutFailureExecutor) {
         BuilderUtils.assertNonEmpty(componentName, "The component name may not be empty or null.");
         this.delegate = Objects.requireNonNull(delegate, "The delegate UnitOfWorkFactory may not be null.");
         this.componentName = componentName;
@@ -108,6 +158,8 @@ public class TimeoutUnitOfWorkFactory implements UnitOfWorkFactory {
         this.warningThreshold = warningThreshold;
         this.warningInterval = warningInterval;
         this.executorService = Objects.requireNonNull(executorService, "The executor service may not be null.");
+        this.timeoutFailureExecutor = Objects.requireNonNull(timeoutFailureExecutor,
+                                                             "The timeout failure executor may not be null.");
     }
 
     @Override
@@ -125,7 +177,9 @@ public class TimeoutUnitOfWorkFactory implements UnitOfWorkFactory {
 
         UnitOfWork unitOfWork = delegate.create(
                 identifier,
-                customization.andThen(config -> config.addLifecycleInterceptor(new TimeoutInterceptor(task)))
+                customization.andThen(config -> config.addLifecycleInterceptor(
+                        new TimeoutInterceptor(task, timeoutFailureExecutor)
+                ))
         );
 
         unitOfWork.on(TIMEOUT_CLEANUP_PHASE, context -> {
@@ -147,9 +201,11 @@ public class TimeoutUnitOfWorkFactory implements UnitOfWorkFactory {
     private static final class TimeoutInterceptor implements ProcessingLifecycleInterceptor {
 
         private final AxonTimeLimitedTask task;
+        private final Executor timeoutFailureExecutor;
 
-        private TimeoutInterceptor(AxonTimeLimitedTask task) {
+        private TimeoutInterceptor(AxonTimeLimitedTask task, Executor timeoutFailureExecutor) {
             this.task = task;
+            this.timeoutFailureExecutor = timeoutFailureExecutor;
         }
 
         @Override
@@ -159,7 +215,15 @@ public class TimeoutUnitOfWorkFactory implements UnitOfWorkFactory {
             Thread activeThread = Thread.currentThread();
             task.bindToCurrentThread();
             task.startIfNotStarted();
-            return detectSwallowedInterruption(action.get(), activeThread);
+            CompletableFuture<?> result;
+            try {
+                result = action.get();
+            } finally {
+                // An asynchronous action returns before its result completes. Unbinding only on completion would leave
+                // this thread bound while it is back in its pool running unrelated work.
+                task.unbind(activeThread);
+            }
+            return detectSwallowedInterruption(result, activeThread);
         }
 
         @Override
@@ -183,24 +247,32 @@ public class TimeoutUnitOfWorkFactory implements UnitOfWorkFactory {
          * This is used to detect a fired timeout whose interruption was swallowed by a phase action (for example, an
          * event handler using the default {@code LoggingErrorHandler}) and reported success despite the given
          * {@code task} having timed out.
+         * <p>
+         * A {@code result} that is still pending when the {@code task} times out fails the returned
+         * {@code CompletableFuture} at that moment. Interrupting does not reach it, as no thread is bound while it is
+         * pending, and it may never complete at all.
          *
          * @param result       the {@link CompletableFuture} to check
          * @param activeThread the thread that was {@link AxonTimeLimitedTask#bindToCurrentThread() bound} to run the
-         *                     phase action producing the given {@code result}, unregistered once it completes
+         *                     phase action producing the given {@code result}
          * @param <R>          the type of the result
          * @return a {@link CompletableFuture} that fails with an {@link AxonTimeoutException} when the given
          * {@code task} was interrupted, or otherwise completes exactly as the given {@code result} did
          */
         private <R> CompletableFuture<R> detectSwallowedInterruption(CompletableFuture<R> result, Thread activeThread) {
             CompletableFuture<R> converted = new CompletableFuture<>();
+            if (!result.isDone()) {
+                task.onTimeout(() -> failWhenStillPending(converted));
+            }
             result.whenComplete((value, error) -> {
-                task.unbind(activeThread);
                 if (task.isInterrupted()) {
-                    // The interrupt already served its purpose of unblocking the thread; clear its transient status so
-                    // it doesn't cause a spurious InterruptedException in unrelated code running on this same thread
-                    // afterward (for example, this thread being returned to a pool and reused for other work).
-                    //noinspection ResultOfMethodCallIgnored
-                    Thread.interrupted();
+                    if (Thread.currentThread() == activeThread) {
+                        // The interrupt already served its purpose of unblocking the thread; clear its transient status
+                        // so it doesn't cause a spurious InterruptedException in unrelated code running on this same
+                        // thread afterward. Another thread completing the result was never interrupted by this task.
+                        //noinspection ResultOfMethodCallIgnored
+                        Thread.interrupted();
+                    }
                     converted.completeExceptionally(new AxonTimeoutException(task.getTaskName() + " has timed out."));
                 } else if (error != null) {
                     converted.completeExceptionally(error);
@@ -209,6 +281,23 @@ public class TimeoutUnitOfWorkFactory implements UnitOfWorkFactory {
                 }
             });
             return converted;
+        }
+
+        /**
+         * Fails the given {@code pending} result with an {@link AxonTimeoutException}, unless it completed already.
+         * <p>
+         * Failing a result runs whatever waits for it: the error handlers of the {@code UnitOfWork} and, through
+         * those, the handling of a next message that was waiting for this one. This is invoked on the thread that
+         * fires the timeout of every task, so the result is failed on the {@code timeoutFailureExecutor} to keep that
+         * one free.
+         *
+         * @param pending the result to fail
+         */
+        private void failWhenStillPending(CompletableFuture<?> pending) {
+            if (!pending.isDone()) {
+                AxonTimeoutException timeout = new AxonTimeoutException(task.getTaskName() + " has timed out.");
+                timeoutFailureExecutor.execute(() -> pending.completeExceptionally(timeout));
+            }
         }
     }
 }

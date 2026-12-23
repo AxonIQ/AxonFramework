@@ -20,8 +20,18 @@ package org.axonframework.messaging.core;
  * Describes a component that has a {@link QualifiedName qualified name} and a {@code version}.
  * <p>
  * This interface provides a general-purpose abstraction for any versioned, named type in the framework.
+ * <p>
+ * Implementations must be immutable, and must implement {@link Object#equals(Object)} and {@link Object#hashCode()}
+ * as follows, so that instances of different implementations can be compared, and used as keys, interchangeably:
+ * <ul>
+ *     <li>two {@code VersionedType}s are equal if and only if their {@link #qualifiedName() qualified names} are equal
+ *     and their {@link #version() versions} are equal;</li>
+ *     <li>the hash code of a {@code VersionedType} is
+ *     {@code 31 * qualifiedName().hashCode() + version().hashCode()}.</li>
+ * </ul>
  *
  * @author Ishaan Bhela
+ * @author John Hendrikx
  * @since 5.4.0
  * @see QualifiedName
  */

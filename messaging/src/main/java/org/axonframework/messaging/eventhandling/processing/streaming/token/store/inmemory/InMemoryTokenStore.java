@@ -16,15 +16,16 @@
 
 package org.axonframework.messaging.eventhandling.processing.streaming.token.store.inmemory;
 
-import org.jspecify.annotations.Nullable;
 import org.axonframework.common.FutureUtils;
+import org.axonframework.common.infra.ComponentDescriptor;
+import org.axonframework.messaging.core.unitofwork.ProcessingContext;
 import org.axonframework.messaging.eventhandling.processing.streaming.segmenting.Segment;
 import org.axonframework.messaging.eventhandling.processing.streaming.token.GlobalSequenceTrackingToken;
 import org.axonframework.messaging.eventhandling.processing.streaming.token.TrackingToken;
 import org.axonframework.messaging.eventhandling.processing.streaming.token.store.TokenStore;
 import org.axonframework.messaging.eventhandling.processing.streaming.token.store.UnableToClaimTokenException;
 import org.axonframework.messaging.eventhandling.processing.streaming.token.store.UnableToInitializeTokenException;
-import org.axonframework.messaging.core.unitofwork.ProcessingContext;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -217,4 +218,10 @@ public class InMemoryTokenStore implements TokenStore {
 
     private record SegmentAndToken(Segment segment, TrackingToken trackingToken) {}
     private record ProcessAndSegmentId(String processorName, int segmentId) {}
+
+    @Override
+    public void describeTo(ComponentDescriptor descriptor) {
+        descriptor.describeProperty("tokens", tokens);
+        descriptor.describeProperty("identifier", identifier);
+    }
 }

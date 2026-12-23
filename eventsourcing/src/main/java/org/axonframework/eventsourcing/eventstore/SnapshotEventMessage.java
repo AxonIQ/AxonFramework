@@ -19,6 +19,8 @@ package org.axonframework.eventsourcing.eventstore;
 import org.axonframework.common.annotation.Internal;
 import org.axonframework.eventsourcing.snapshot.api.Snapshot;
 import org.axonframework.messaging.core.MessageType;
+import org.axonframework.messaging.core.QualifiedName;
+import org.axonframework.messaging.core.VersionedType;
 import org.axonframework.messaging.eventhandling.GenericEventMessage;
 
 import java.util.Objects;
@@ -29,6 +31,9 @@ import java.util.Objects;
  * This message can be emitted when calling {@link EventStoreTransaction#source(SourcingCondition)}
  * when using the {@link SourcingStrategy.Snapshot snapshot sourcing strategy} and a suitable snapshot
  * was available.
+ * <p>
+ * The {@link #type()} of this message is the same for every snapshot, so it is never mistaken for an event type. The
+ * type of the snapshot itself is available separately, as its {@link #snapshotType() snapshot type}.
  *
  * @author John Hendrikx
  * @since 5.1.0
@@ -36,14 +41,44 @@ import java.util.Objects;
 @Internal
 public class SnapshotEventMessage extends GenericEventMessage {
 
+    private static final MessageType TYPE = new MessageType(SnapshotEventMessage.class);
+
+    private final VersionedType snapshotType;
+
     /**
      * Constructs a new instance.
+     * <p>
+     * The {@link #snapshotType() snapshot type} of this message describes the snapshot as it was stored, combining
+     * the {@link QualifiedName} it was found under with the {@link Snapshot#version() version} it carries. This is
+     * what allows a snapshot taken under an older name or version to be recognized and transformed, rather than only
+     * compared against the type an entity is currently declared with.
      *
-     * @param snapshot the snapshot, cannot be {@code null}
+     * @param qualifiedName the name the snapshot was found under, cannot be {@code null}
+     * @param snapshot      the snapshot, cannot be {@code null}
      * @throws NullPointerException when any argument is {@code null}
+     * @since 5.4.3
      */
-    public SnapshotEventMessage(Snapshot snapshot) {
-        super(new MessageType(SnapshotEventMessage.class), Objects.requireNonNull(snapshot, "The snapshot parameter cannot be null."));
+    public SnapshotEventMessage(QualifiedName qualifiedName, Snapshot snapshot) {
+        super(TYPE, Objects.requireNonNull(snapshot, "The snapshot parameter cannot be null."));
+
+        this.snapshotType = VersionedType.of(
+            Objects.requireNonNull(qualifiedName, "The qualifiedName parameter cannot be null."),
+            snapshot.version()
+        );
+    }
+
+    /**
+     * Returns the type of this snapshot: the name it was found under, together with its
+     * {@link Snapshot#version() version}.
+     * <p>
+     * This is the stored identity of the snapshot, which may differ from the type it is used for when the snapshot was
+     * taken under an older name or version.
+     *
+     * @return the snapshot type, never {@code null}
+     * @since 5.4.3
+     */
+    public VersionedType snapshotType() {
+        return snapshotType;
     }
 
     @Override

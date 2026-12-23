@@ -197,6 +197,18 @@ public record MessageType(QualifiedName qualifiedName, String version) implement
         return new MessageType(new QualifiedName(matcher.group("qualifiedName")), matcher.group("version"));
     }
 
+    @Override
+    public boolean equals(@Nullable Object other) {
+        return other instanceof VersionedType that
+                && qualifiedName.equals(that.qualifiedName())
+                && version.equals(that.version());
+    }
+
+    @Override
+    public int hashCode() {
+        return 31 * qualifiedName.hashCode() + version.hashCode();
+    }
+
     /**
      * The output of {@code MessageType#toString()} is a concatenation of the {@link #qualifiedName()} and
      * {@link #version()}, split by means of the {@link VersionedType#VERSION_DELIMITER}.

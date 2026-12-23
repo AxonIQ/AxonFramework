@@ -50,7 +50,7 @@ public class QueryExecutionException extends HandlerExecutionException {
      * @param details an object providing more error details (might be {@code null})
      */
     public QueryExecutionException(String message,
-                                   Throwable cause,
+                                   @Nullable Throwable cause,
                                    @Nullable Object details) {
         super(message, cause, details);
     }
@@ -65,7 +65,7 @@ public class QueryExecutionException extends HandlerExecutionException {
      * @param writableStackTrace whether the stack trace should be generated ({@code true}) or not ({@code false})
      */
     public QueryExecutionException(String message,
-                                   Throwable cause,
+                                   @Nullable Throwable cause,
                                    @Nullable Object details,
                                    boolean writableStackTrace) {
         super(message, cause, details, writableStackTrace);
@@ -91,7 +91,7 @@ public class QueryExecutionException extends HandlerExecutionException {
      */
     @Internal
     public QueryExecutionException(String message,
-                                   Throwable cause,
+                                   @Nullable Throwable cause,
                                    @Nullable Object details,
                                    @Nullable Converter converter,
                                    boolean writableStackTrace) {

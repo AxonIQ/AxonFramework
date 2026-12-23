@@ -28,7 +28,9 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
+import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
@@ -79,7 +81,122 @@ class AxonTimeLimitedTaskTest {
 
         assertTrue(testSubject.isInterrupted());
         assertFalse(testSubject.isCompleted());
-        verify(logger, atLeast(3)).warn(anyString(), any(), any(), any(), any());
+        verify(logger, atLeast(3)).warn(anyString(), any(), any(), any(), any(), any());
+        // Awaiting termination to ensure none of the AxonTimeLimitedTask hang
+        executor.awaitTermination(250, TimeUnit.MILLISECONDS);
+    }
+
+    @Test
+    void logsThatTheTaskWaitsForAnAsynchronousResultWhenNoThreadIsBound() throws InterruptedException {
+        ScheduledThreadPoolExecutor executor = AxonTaskJanitor.createExecutor();
+        Logger logger = spy(LoggerFactory.getLogger("MyLogger"));
+        AxonTimeLimitedTask testSubject = new AxonTimeLimitedTask(
+                "My test task", 100, 50, 10, executor, logger, null
+        );
+
+        testSubject.start();
+
+        await().atMost(1, TimeUnit.SECONDS).until(testSubject::isInterrupted);
+        assertFalse(Thread.currentThread().isInterrupted());
+        verify(logger, atLeastOnce()).warn(
+                anyString(), eq("My test task"), any(), eq("Will time out in"), any(),
+                eq("No thread is processing it, as it is waiting for an asynchronous result.")
+        );
+        verify(logger).error(contains("is waiting for an asynchronous result"), eq("My test task"), eq(100));
+        // Awaiting termination to ensure none of the AxonTimeLimitedTask hang
+        executor.awaitTermination(250, TimeUnit.MILLISECONDS);
+    }
+
+    @Test
+    void invokesTimeoutListenersWhenTheTimeoutIsExceeded() throws InterruptedException {
+        ScheduledThreadPoolExecutor executor = AxonTaskJanitor.createExecutor();
+        AxonTimeLimitedTask testSubject = new AxonTimeLimitedTask(
+                "My test task", 100, 100, 1, executor, AxonTaskJanitor.LOGGER, null
+        );
+        AtomicBoolean listenerInvoked = new AtomicBoolean(false);
+        testSubject.onTimeout(() -> listenerInvoked.set(true));
+
+        testSubject.start();
+
+        await().atMost(1, TimeUnit.SECONDS).untilTrue(listenerInvoked);
+        assertTrue(testSubject.isInterrupted());
+        // Awaiting termination to ensure none of the AxonTimeLimitedTask hang
+        executor.awaitTermination(250, TimeUnit.MILLISECONDS);
+    }
+
+    @Test
+    void doesNotInvokeTimeoutListenersWhenTheTaskCompletesBeforeTheTimeout() throws InterruptedException {
+        ScheduledThreadPoolExecutor executor = AxonTaskJanitor.createExecutor();
+        AxonTimeLimitedTask testSubject = new AxonTimeLimitedTask(
+                "My test task", 100, 100, 1, executor, AxonTaskJanitor.LOGGER, null
+        );
+        AtomicBoolean listenerInvoked = new AtomicBoolean(false);
+        testSubject.onTimeout(() -> listenerInvoked.set(true));
+
+        testSubject.start();
+        testSubject.complete();
+
+        await().during(200, TimeUnit.MILLISECONDS).atMost(1, TimeUnit.SECONDS).untilFalse(listenerInvoked);
+        // Awaiting termination to ensure none of the AxonTimeLimitedTask hang
+        executor.awaitTermination(250, TimeUnit.MILLISECONDS);
+    }
+
+    @Test
+    void invokesATimeoutListenerRegisteredAfterTheTimeoutRightAway() throws InterruptedException {
+        ScheduledThreadPoolExecutor executor = AxonTaskJanitor.createExecutor();
+        AxonTimeLimitedTask testSubject = new AxonTimeLimitedTask(
+                "My test task", 100, 100, 1, executor, AxonTaskJanitor.LOGGER, null
+        );
+        AtomicReference<Thread> listenerThread = new AtomicReference<>();
+        testSubject.start();
+        await().atMost(1, TimeUnit.SECONDS).until(testSubject::isInterrupted);
+
+        testSubject.onTimeout(() -> listenerThread.set(Thread.currentThread()));
+
+        assertSame(Thread.currentThread(), listenerThread.get());
+        // Awaiting termination to ensure none of the AxonTimeLimitedTask hang
+        executor.awaitTermination(250, TimeUnit.MILLISECONDS);
+    }
+
+    @Test
+    void invokesTimeoutListenersWhenTheTaskWasInterruptedExternallyBeforeTheTimeout() throws InterruptedException {
+        ScheduledThreadPoolExecutor executor = AxonTaskJanitor.createExecutor();
+        AxonTimeLimitedTask testSubject = new AxonTimeLimitedTask(
+                "My test task", 500, 500, 1, executor, AxonTaskJanitor.LOGGER, null
+        );
+        AtomicBoolean listenerInvoked = new AtomicBoolean(false);
+        testSubject.onTimeout(() -> listenerInvoked.set(true));
+        testSubject.start();
+
+        Thread.currentThread().interrupt();
+        try {
+            assertThrows(InterruptedException.class, testSubject::ensureNoInterruptionWasSwallowed);
+        } finally {
+            Thread.interrupted();
+        }
+
+        await().atMost(2, TimeUnit.SECONDS).untilTrue(listenerInvoked);
+        // Awaiting termination to ensure none of the AxonTimeLimitedTask hang
+        executor.awaitTermination(250, TimeUnit.MILLISECONDS);
+    }
+
+    @Test
+    void invokesTheOtherTimeoutListenersWhenOneOfThemThrows() throws InterruptedException {
+        ScheduledThreadPoolExecutor executor = AxonTaskJanitor.createExecutor();
+        Logger logger = spy(LoggerFactory.getLogger("MyLogger"));
+        AxonTimeLimitedTask testSubject = new AxonTimeLimitedTask(
+                "My test task", 100, 100, 1, executor, logger, null
+        );
+        AtomicBoolean listenerInvoked = new AtomicBoolean(false);
+        testSubject.onTimeout(() -> {
+            throw new IllegalStateException("Listener failure");
+        });
+        testSubject.onTimeout(() -> listenerInvoked.set(true));
+
+        testSubject.start();
+
+        await().atMost(1, TimeUnit.SECONDS).untilTrue(listenerInvoked);
+        verify(logger).warn(contains("timeout listener"), eq("My test task"), any(IllegalStateException.class));
         // Awaiting termination to ensure none of the AxonTimeLimitedTask hang
         executor.awaitTermination(250, TimeUnit.MILLISECONDS);
     }
@@ -192,7 +309,7 @@ class AxonTimeLimitedTaskTest {
         assertFalse(testSubject.isCompleted());
         // Complete manually to ensure it does not block the AxonTaskJanitor!
         testSubject.complete();
-        verify(logger, atLeast(3)).warn(anyString(), any(), any(), any(), any());
+        verify(logger, atLeast(3)).warn(anyString(), any(), any(), any(), any(), any());
         // Awaiting termination to ensure none of the AxonTimeLimitedTask hang
         executor.awaitTermination(250, TimeUnit.MILLISECONDS);
     }

@@ -16,6 +16,8 @@
 
 package org.axonframework.messaging.core;
 
+import org.jspecify.annotations.Nullable;
+
 import static java.util.Objects.requireNonNull;
 
 /**
@@ -104,6 +106,18 @@ record SimpleVersionedType(QualifiedName qualifiedName, String version) implemen
     @Override
     public String name() {
         return qualifiedName.toString();
+    }
+
+    @Override
+    public boolean equals(@Nullable Object other) {
+        return other instanceof VersionedType that
+                && qualifiedName.equals(that.qualifiedName())
+                && version.equals(that.version());
+    }
+
+    @Override
+    public int hashCode() {
+        return 31 * qualifiedName.hashCode() + version.hashCode();
     }
 
     @Override
