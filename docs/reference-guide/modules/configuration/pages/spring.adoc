@@ -236,16 +236,40 @@ include::example$configuration/spring/EventProcessorDefinitionExamples.java[tag=
 
 ==== Configuration precedence
 
-When using multiple configuration approaches, they are applied in the following order, where each step overrides what the previous steps set:
+With Spring added to the mix, there are a multitude of layers where you can provide the properties for an `EventProcessor`.
+The following table clarifies the order wherein they're applied, from least specific to most specific, where a later source wins over an earlier one:
 
-1. The defaults of the processor type (`axon.eventhandling.defaults.<type>.*`)
-2. The properties of a specific processor (`axon.eventhandling.processors.<name>.*`), applied on top of the defaults of its type
-3. Global customization beans (`PooledStreamingEventProcessorModule.Customization` and `SubscribingEventProcessorModule.Customization`), applied to every processor of their type. As with customizer beans in Spring Boot, a bean overrides a property for the same setting, but only for the settings it sets. Several beans are applied in their `@Order`
-4. `EventProcessorDefinition` beans are applied last, and therefore take precedence over everything else
+[cols="1,6"]
+|===
+|Order |Source
+
+|1
+|The framework defaults, such as a batch size of 1 and 16 initial segments
+
+|2
+|An `EventProcessorCustomization` bean, which applies to both processor types
+
+|3
+|The properties of the processor type (`axon.eventhandling.defaults.pooled.*` or `axon.eventhandling.defaults.subscribing.*`)
+
+|4
+|The properties of a specific processor (`axon.eventhandling.processors.<name>.*`)
+
+|5
+|`PooledStreamingEventProcessorModule.Customization` and `SubscribingEventProcessorModule.Customization` beans, which apply to every processor of their type. Several beans are applied in their `@Order`
+
+|6
+|An `EventProcessorDefinition` bean, which takes precedence over everything else
+|===
 
 To be clear, properties **only** apply when they are set: an unset property, such as `batch-size`, leaves the built-in default of the processor in place.
+A later source changes only the settings it sets and keeps the rest.
+For example, `axon.eventhandling.processors.<name>.batch-size=3` combined with a bean that only calls `initialSegmentCount(8)` results in a batch size of 3 and 8 initial segments.
 
-Set values that properties can express, such as the batch size, through properties. Use customization beans for settings that properties cannot express.
+Two kinds of settings do not follow this rule:
+
+* Interceptors add up. If an `EventProcessorCustomization` bean, a `Customization` bean, and an `EventProcessorDefinition` each add an interceptor, all three run, in that order
+* An extension, such as the dead letter queue, is replaced as a whole. If a `Customization` bean and an `EventProcessorDefinition` both set the same extension, only the one from the definition remains
 
 Two further rules apply to `EventProcessorDefinition` beans:
 
