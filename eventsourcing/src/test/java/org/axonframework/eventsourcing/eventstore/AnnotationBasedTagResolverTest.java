@@ -33,11 +33,13 @@ import java.lang.annotation.Target;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.IntStream;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -76,6 +78,104 @@ class AnnotationBasedTagResolverTest {
 
         }
 
+        static final class CountingValue {
+
+            private int toStringCalls;
+
+            @Override
+            public String toString() {
+                toStringCalls++;
+                return "c-1";
+            }
+        }
+
+        record CountedRecord(@EventTag CountingValue courseId) {
+
+        }
+
+        record ExplicitAccessorRecord(@EventTag String courseId) {
+
+            public String courseId() {
+                return courseId.toUpperCase();
+            }
+        }
+
+        record AnnotatedAccessorRecord(@EventTag(key = "course") String courseId) {
+
+            @EventTag
+            public String courseId() {
+                return courseId.toUpperCase();
+            }
+        }
+
+        record StaticFieldRecord(String kind) {
+
+            @EventTag(key = "family")
+            static final String category = "course";
+
+            @EventTag(key = "category")
+            public String category() {
+                return kind;
+            }
+        }
+
+        interface CourseIdTagged {
+
+            @EventTag(key = "id")
+            String courseId();
+        }
+
+        record InterfaceTaggedRecord(@EventTag(key = "course") String courseId) implements CourseIdTagged {
+
+            @Override
+            public String courseId() {
+                return courseId.toUpperCase();
+            }
+        }
+
+        record GetterNamedComponentRecord(@EventTag String getCategory) {
+
+        }
+
+        @Target(ElementType.FIELD)
+        @Retention(RetentionPolicy.RUNTIME)
+        @EventTag(key = "courseRef")
+        @interface CourseRef {
+
+        }
+
+        record FieldOnlyMetaTaggedRecord(@CourseRef @EventTag String courseId) {
+
+        }
+
+        // Public, as the public interface below exposes it
+        public static final class CountedCourseId {
+
+            private int accessorCalls;
+
+            @Override
+            public String toString() {
+                return "c-1";
+            }
+        }
+
+        // Public, so that this declaration of the accessor needs no setAccessible and the resolver prefers it
+        public interface CountedCourseIdTagged {
+
+            @EventTag(key = "id")
+            CountedCourseId courseId();
+        }
+
+        record InterfaceAndAccessorTaggedRecord(CountedCourseId courseId) implements CountedCourseIdTagged {
+
+            @Override
+            @EventTag(key = "course")
+            public CountedCourseId courseId() {
+                courseId.accessorCalls++;
+                return courseId;
+            }
+        }
+
         @Test
         void shouldResolveTagsFromRecord() {
             // given
@@ -103,6 +203,123 @@ class AnnotationBasedTagResolverTest {
             // then
             var nullValueTagNotPresent = result.stream().noneMatch(it -> it.key().equals("nullValue"));
             assertTrue(nullValueTagNotPresent);
+        }
+
+        @Test
+        void shouldEvaluateTaggedRecordComponentOnce() {
+            // given
+            var courseId = new CountingValue();
+            var event = anEventMessage(new CountedRecord(courseId));
+
+            // when
+            var result = tagResolver.resolve(event);
+
+            // then
+            assertEquals(Set.of(new Tag("courseId", "c-1")), result);
+            assertEquals(1, courseId.toStringCalls);
+        }
+
+        @Test
+        void shouldResolveTagFromFieldWhenExplicitAccessorIsNotAnnotated() {
+            // given
+            var courseId = "c-1";
+            var payload = new ExplicitAccessorRecord(courseId);
+            assertNotEquals(courseId, payload.courseId());
+            var event = anEventMessage(payload);
+
+            // when
+            var result = tagResolver.resolve(event);
+
+            // then
+            assertEquals(Set.of(new Tag("courseId", courseId)), result);
+        }
+
+        @Test
+        void shouldResolveTagsOfComponentFromExplicitAccessorWhenBothAreAnnotated() {
+            // given
+            var courseId = "c-1";
+            var payload = new AnnotatedAccessorRecord(courseId);
+            var event = anEventMessage(payload);
+
+            // when
+            var result = tagResolver.resolve(event);
+
+            // then
+            assertEquals(Set.of(new Tag("course", payload.courseId()), new Tag("courseId", payload.courseId())),
+                         result);
+        }
+
+        @Test
+        void shouldKeepTagOfFieldWhenOnlyAnInterfaceDeclarationOfTheAccessorIsAnnotated() {
+            // given
+            var courseId = "c-1";
+            CourseIdTagged payload = new InterfaceTaggedRecord(courseId);
+            var event = anEventMessage(payload);
+
+            // when
+            var result = tagResolver.resolve(event);
+
+            // then
+            assertEquals(Set.of(new Tag("course", courseId), new Tag("id", payload.courseId())), result);
+        }
+
+        @Test
+        void shouldResolveTagsFromStaticFieldAndSameNamedMethodOfRecord() {
+            // given
+            var kind = "created";
+            var payload = new StaticFieldRecord(kind);
+            var event = anEventMessage(payload);
+
+            // when
+            var result = tagResolver.resolve(event);
+
+            // then
+            assertEquals(Set.of(new Tag("family", StaticFieldRecord.category),
+                                new Tag("category", payload.category())), result);
+        }
+
+        @Test
+        void shouldKeepDefaultKeysOfFieldAndAccessorForGetterNamedRecordComponent() {
+            // given
+            var category = "created";
+            var event = anEventMessage(new GetterNamedComponentRecord(category));
+
+            // when
+            var result = tagResolver.resolve(event);
+
+            // then
+            assertEquals(Set.of(new Tag("getCategory", category), new Tag("category", category)), result);
+        }
+
+        @Test
+        void shouldKeepTagsOfFieldOnlyAnnotationWhenAccessorIsAnnotatedToo() {
+            // given
+            var courseId = "c-1";
+            var accessor = FieldOnlyMetaTaggedRecord.class.getRecordComponents()[0].getAccessor();
+            assertFalse(accessor.isAnnotationPresent(CourseRef.class));
+            var event = anEventMessage(new FieldOnlyMetaTaggedRecord(courseId));
+
+            // when
+            var result = tagResolver.resolve(event);
+
+            // then
+            assertEquals(Set.of(new Tag("courseRef", courseId), new Tag("courseId", courseId)), result);
+        }
+
+        @Test
+        void shouldInvokeAccessorOnceWhenItsInterfaceDeclarationIsAnnotatedToo() {
+            // given
+            var courseId = new CountedCourseId();
+            CountedCourseIdTagged payload = new InterfaceAndAccessorTaggedRecord(courseId);
+            var event = anEventMessage(payload);
+
+            // when
+            var result = tagResolver.resolve(event);
+
+            // then
+            assertEquals(1, courseId.accessorCalls);
+            var value = payload.courseId().toString();
+            assertEquals(Set.of(new Tag("course", value), new Tag("id", value)), result);
         }
     }
 
@@ -305,6 +522,64 @@ class AnnotationBasedTagResolverTest {
             assertTrue(result.contains(new Tag("range", "1")));
             assertTrue(result.contains(new Tag("range", "2")));
             assertTrue(result.contains(new Tag("range", "3")));
+        }
+
+        static class SinglePassIterableTagClass {
+
+            private static final List<String> COURSE_IDS = List.of("c-1", "c-2");
+
+            @EventTag(key = "ids")
+            @EventTag(key = "courseIds")
+            public Iterable<String> getCourseIds() {
+                var iterator = COURSE_IDS.iterator();
+                return () -> iterator;
+            }
+        }
+
+        static class ReusedElementIterableTagClass {
+
+            @EventTag(key = "ids")
+            public Iterable<StringBuilder> getCourseIds() {
+                var element = new StringBuilder();
+                return () -> Stream.of("c-1", "c-2").map(id -> {
+                    element.setLength(0);
+                    return element.append(id);
+                }).iterator();
+            }
+        }
+
+        @Test
+        void shouldResolveEveryElementOfIterableThatReusesItsElement() {
+            // given
+            var payload = new ReusedElementIterableTagClass();
+            var event = anEventMessage(payload);
+
+            // when
+            var result = tagResolver.resolve(event);
+
+            // then
+            var expected = new HashSet<Tag>();
+            payload.getCourseIds().forEach(courseId -> expected.add(new Tag("ids", courseId.toString())));
+            assertEquals(2, expected.size());
+            assertEquals(expected, result);
+        }
+
+        @Test
+        void shouldResolveEveryKeyOfSinglePassIterable() {
+            // given
+            var payload = new SinglePassIterableTagClass();
+            var event = anEventMessage(payload);
+
+            // when
+            var result = tagResolver.resolve(event);
+
+            // then
+            var expected = new HashSet<Tag>();
+            payload.getCourseIds().forEach(courseId -> {
+                expected.add(new Tag("ids", courseId));
+                expected.add(new Tag("courseIds", courseId));
+            });
+            assertEquals(expected, result);
         }
     }
 
@@ -515,6 +790,83 @@ class AnnotationBasedTagResolverTest {
             public String getChildValue() {
                 return "childMethodValue";
             }
+        }
+
+        abstract static class OverriddenTagClass {
+
+            int invocations;
+
+            @EventTag(key = "base")
+            public abstract String getOverriddenValue();
+        }
+
+        // Public, so that its method needs no setAccessible and the resolver prefers it
+        public static class OverridingTagClass extends OverriddenTagClass {
+
+            @Override
+            @EventTag(key = "override")
+            public String getOverriddenValue() {
+                invocations++;
+                return getClass().getSimpleName();
+            }
+        }
+
+        interface GenericTagged<T> {
+
+            @EventTag(key = "generic")
+            T getGenericValue();
+        }
+
+        static final class InvocationCounter {
+
+            private int invocations;
+        }
+
+        static class GenericTagClass implements GenericTagged<String> {
+
+            private final InvocationCounter counter;
+
+            GenericTagClass(InvocationCounter counter) {
+                this.counter = counter;
+            }
+
+            @Override
+            @EventTag(key = "specific")
+            public String getGenericValue() {
+                counter.invocations++;
+                return getClass().getSimpleName();
+            }
+        }
+
+        @Test
+        void shouldInvokeGenericMethodOnceThroughItsBridgeAndDeclarations() {
+            // given
+            var counter = new InvocationCounter();
+            GenericTagged<String> payload = new GenericTagClass(counter);
+            var event = anEventMessage(payload);
+
+            // when
+            var result = tagResolver.resolve(event);
+
+            // then
+            assertEquals(1, counter.invocations);
+            var value = payload.getGenericValue();
+            assertEquals(Set.of(new Tag("generic", value), new Tag("specific", value)), result);
+        }
+
+        @Test
+        void shouldInvokeOverriddenMethodOnceWithTagsOfAllItsDeclarations() {
+            // given
+            OverriddenTagClass payload = new OverridingTagClass();
+            var event = anEventMessage(payload);
+
+            // when
+            var result = tagResolver.resolve(event);
+
+            // then
+            assertEquals(1, payload.invocations);
+            var value = payload.getOverriddenValue();
+            assertEquals(Set.of(new Tag("base", value), new Tag("override", value)), result);
         }
 
         @Test
