@@ -44,6 +44,9 @@ import static org.axonframework.common.ConstructorUtils.getConstructorFunctionWi
  * The parameter can either be a {@link ManagedEntity} or the entity itself, and the latter may optionally be wrapped in
  * an {@link Optional} (for example {@code Optional<MyEntity>}). The order of resolving the identity id is as specified
  * on the {@link InjectEntity} annotation.
+ * <p>
+ * Parameters that leave {@link InjectEntity#defaultState()} at {@link DefaultState#INHERIT} follow the
+ * {@link DefaultState} component of the {@link Configuration}, when there is one.
  *
  * @author Mitchell Herrijgers
  * @author Steven van Beelen
@@ -84,14 +87,38 @@ public class InjectEntityParameterResolverFactory implements ParameterResolverFa
 
         EntityTypeInfo entityTypeInfo = getEntityTypeInfo(isOptional, parameter, executable);
         EntityIdResolver<?> entityIdResolver = getEntityIdResolver(annotation);
+        var missingEntityStrategy = missingEntityStrategyFor(isOptional, parameter);
+        boolean expressesMissingEntity = entityTypeInfo.managedEntity()
+                || missingEntityStrategy != InjectEntityParameterResolver.MissingEntityStrategy.FAIL;
 
         return new InjectEntityParameterResolver(
                 configuration,
                 entityTypeInfo.entityClass(),
                 entityIdResolver,
                 entityTypeInfo.managedEntity(),
-                missingEntityStrategyFor(isOptional, parameter)
+                missingEntityStrategy,
+                isDefaultStateRequested(annotation.defaultState(), expressesMissingEntity)
         );
+    }
+
+    private boolean isDefaultStateRequested(DefaultState onParameter, boolean expressesMissingEntity) {
+        return switch (onParameter) {
+            case ENABLED -> true;
+            case DISABLED -> false;
+            case INHERIT -> isDefaultStateEnabledApplicationWide() && !expressesMissingEntity;
+        };
+    }
+
+    private boolean isDefaultStateEnabledApplicationWide() {
+        DefaultState applicationWide = configuration.getOptionalComponent(DefaultState.class)
+                                                    .orElse(DefaultState.DISABLED);
+        if (applicationWide == DefaultState.INHERIT) {
+            throw new AxonConfigurationException(
+                    "The application-wide DefaultState for @InjectEntity must be ENABLED or DISABLED, but is INHERIT, "
+                            + "which is only valid on the annotation itself."
+            );
+        }
+        return applicationWide == DefaultState.ENABLED;
     }
 
     /**

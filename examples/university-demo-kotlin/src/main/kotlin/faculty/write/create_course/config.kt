@@ -22,22 +22,23 @@ import org.axonframework.extension.kotlin.eventsourcing.EventSourcedEntityModule
 import org.axonframework.messaging.commandhandling.annotation.CommandHandler
 import org.axonframework.messaging.commandhandling.configuration.CommandHandlingModule
 import org.axonframework.messaging.eventhandling.gateway.EventAppender
+import org.axonframework.modelling.annotation.DefaultState
 import org.axonframework.modelling.annotation.InjectEntity
 
 class CreateCourseCommandHandler {
 
     /**
-     * Declaring the injected state as the nullable `CreateCourseState?` opts into create-or-update semantics: the
-     * parameter is `null` until the course exists, rather than the command failing with an
-     * `EntityNotFoundException`. No `@Nullable` annotation is needed, as the Kotlin type says it already.
+     * With the default state enabled, the injected state is a new `CreateCourseState()` until the course exists,
+     * rather than the command failing with an `EntityNotFoundException`. See `EnrollStudentCommandHandler` for the
+     * alternative of a nullable state.
      */
     @CommandHandler
     internal fun handle(
         command: CreateCourse,
-        @InjectEntity(idProperty = CreateCourse.ID) state: CreateCourseState?,
+        @InjectEntity(idProperty = CreateCourse.ID, defaultState = DefaultState.ENABLED) state: CreateCourseState,
         eventAppender: EventAppender
     ) {
-        eventAppender.append((state ?: CreateCourseState()).decide(command))
+        eventAppender.append(state.decide(command))
     }
 
 }

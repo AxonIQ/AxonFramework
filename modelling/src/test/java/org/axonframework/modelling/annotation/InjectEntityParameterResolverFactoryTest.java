@@ -395,6 +395,26 @@ class InjectEntityParameterResolverFactoryTest {
         }
     }
 
+    @Nested
+    class ApplicationWideDefaultState {
+
+        @Test
+        void rejectsInheritAlsoForParametersThatExpressAMissingEntity() throws NoSuchMethodException {
+            // given
+            Method method = Handlers.class.getDeclaredMethod("optionalEntity", Optional.class);
+            DefaultComponentRegistry registry = new DefaultComponentRegistry();
+            registry.disableEnhancerScanning()
+                    .registerComponent(DefaultState.class, c -> DefaultState.INHERIT);
+            Configuration configuration = registry.build(new StubLifecycleRegistry());
+
+            // when & then
+            assertThatThrownBy(() -> new InjectEntityParameterResolverFactory(configuration)
+                    .createInstance(method, method.getParameters(), 0))
+                    .isInstanceOf(AxonConfigurationException.class)
+                    .hasMessageContaining("must be ENABLED or DISABLED");
+        }
+    }
+
     private static Configuration configurationWithStateManager(StateManager stateManager) {
         DefaultComponentRegistry registry = new DefaultComponentRegistry();
         registry.disableEnhancerScanning()

@@ -26,6 +26,7 @@ import org.axonframework.messaging.core.Context.ResourceKey;
 import org.axonframework.messaging.core.unitofwork.ProcessingContext;
 import org.axonframework.messaging.eventstreaming.EventCriteria;
 import org.axonframework.modelling.EntityEvolver;
+import org.axonframework.modelling.annotation.DefaultStateRequest;
 import org.axonframework.modelling.repository.EntityNotFoundException;
 import org.axonframework.modelling.repository.ManagedEntity;
 import org.axonframework.modelling.repository.Repository;
@@ -35,6 +36,7 @@ import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 
 import static java.util.Objects.requireNonNull;
@@ -178,6 +180,11 @@ public class EventSourcingRepository<ID, E> implements Repository.LifecycleManag
                                                            boolean create,
                                                            ProcessingContext context) {
         var managedEntities = context.computeResourceIfAbsent(managedEntitiesKey, ConcurrentHashMap::new);
+        DefaultStateRequest request = create ? DefaultStateRequest.find(context, entityType, identifier) : null;
+        if (request != null) {
+            // The event store keeps this context and passes it to event handlers, which did not ask for the default.
+            request.markHandled(context);
+        }
         var start = new CompletableFuture<Void>();
         var sourcing = start.thenCompose(ignored -> lifecycleHandler.source(identifier, context))
                             .thenApply(entity -> create && entity == null
@@ -195,9 +202,19 @@ public class EventSourcingRepository<ID, E> implements Repository.LifecycleManag
                     if (create && entity.entity() == null) {
                         initializeIfAbsent(identifier, context, entity);
                     }
+                    if (request != null) {
+                        entity.provideDefaultState(() -> createDefaultState(identifier, request, context));
+                        return new DefaultStateView<>(entity, request.entityType());
+                    }
                     return entity;
                 }
         );
+    }
+
+    @Nullable
+    private E createDefaultState(ID identifier, DefaultStateRequest request, ProcessingContext context) {
+        E defaultState = initializeQuietly(identifier, request.addTo(context));
+        return request.entityType().isInstance(defaultState) ? defaultState : null;
     }
 
     /**
@@ -267,12 +284,14 @@ public class EventSourcingRepository<ID, E> implements Repository.LifecycleManag
     /**
      * Registers the given entity with the lifecycle handler so it receives live updates
      * from the event stream during its lifetime.
+     * <p>
+     * The handler receives a {@link DefaultStateView}, so that an event evolves the default state when there is one.
      *
      * @param entity            a {@link ManagedEntity} to update
      * @param processingContext the {@link ProcessingContext} required
      */
-    private void updateActiveEntity(ManagedEntity<ID, E> entity, ProcessingContext processingContext) {
-        lifecycleHandler.subscribe(entity, processingContext);
+    private void updateActiveEntity(EventSourcedEntity<ID, E> entity, ProcessingContext processingContext) {
+        lifecycleHandler.subscribe(new DefaultStateView<>(entity, entityType), processingContext);
     }
 
     @Override
@@ -292,6 +311,11 @@ public class EventSourcingRepository<ID, E> implements Repository.LifecycleManag
 
         private final ID identifier;
         private final AtomicReference<@Nullable M> currentState;
+        /**
+         * The default state of an entity without events, kept apart from the {@code currentState} so that only loads
+         * asking for it observe it. It becomes the {@code currentState} on the first state change.
+         */
+        private @Nullable M defaultState;
 
         private EventSourcedEntity(ID identifier, @Nullable M currentState) {
             this.identifier = identifier;
@@ -299,9 +323,11 @@ public class EventSourcingRepository<ID, E> implements Repository.LifecycleManag
         }
 
         private static <ID, T> EventSourcedEntity<ID, T> mapToEventSourcedEntity(ManagedEntity<ID, T> entity) {
-            return entity instanceof EventSourcingRepository.EventSourcedEntity<ID, T> eventSourcedEntity
-                    ? eventSourcedEntity
-                    : new EventSourcedEntity<>(entity.identifier(), entity.entity());
+            return switch (entity) {
+                case EventSourcedEntity<ID, T> eventSourcedEntity -> eventSourcedEntity;
+                case DefaultStateView<ID, T> view -> view.shared();
+                default -> new EventSourcedEntity<>(entity.identifier(), entity.entity());
+            };
         }
 
         @Override
@@ -316,8 +342,59 @@ public class EventSourcingRepository<ID, E> implements Repository.LifecycleManag
 
         @Nullable
         @Override
-        public M applyStateChange(UnaryOperator<@Nullable M> change) {
-            return currentState.updateAndGet(change);
+        public synchronized M applyStateChange(UnaryOperator<@Nullable M> change) {
+            return changeState(currentState.get(), change);
+        }
+
+        private synchronized @Nullable M applyStateChange(UnaryOperator<@Nullable M> change, Class<?> requestedType) {
+            return changeState(currentOrDefaultState(requestedType), change);
+        }
+
+        private @Nullable M changeState(@Nullable M visibleState, UnaryOperator<@Nullable M> change) {
+            M changed = change.apply(visibleState);
+            if (visibleState != null || changed != null) {
+                defaultState = null;
+            }
+            currentState.set(changed);
+            return changed;
+        }
+
+        private synchronized void provideDefaultState(Supplier<@Nullable M> creator) {
+            if (currentState.get() == null && defaultState == null) {
+                defaultState = creator.get();
+            }
+        }
+
+        private synchronized @Nullable M currentOrDefaultState(Class<?> requestedType) {
+            M current = currentState.get();
+            return current != null || !requestedType.isInstance(defaultState) ? current : defaultState;
+        }
+    }
+
+    /**
+     * View of an {@link EventSourcedEntity} that falls back to the default state while the entity has no events.
+     *
+     * @param shared        the entity shared by all loads within a {@link ProcessingContext}
+     * @param requestedType the type the default state must have to be visible through this view
+     * @param <ID>          the type of identifier of the event sourced entity
+     * @param <M>           the type of entity managed by the event sourced entity
+     */
+    private record DefaultStateView<ID, M>(EventSourcedEntity<ID, M> shared,
+                                           Class<?> requestedType) implements ManagedEntity<ID, M> {
+
+        @Override
+        public ID identifier() {
+            return shared.identifier();
+        }
+
+        @Override
+        public @Nullable M entity() {
+            return shared.currentOrDefaultState(requestedType);
+        }
+
+        @Override
+        public @Nullable M applyStateChange(UnaryOperator<@Nullable M> change) {
+            return shared.applyStateChange(change, requestedType);
         }
     }
 }
