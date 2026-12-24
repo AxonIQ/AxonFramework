@@ -8,8 +8,9 @@ All the enhancements and features which have been introduced to our major releas
 
 === Behavioral changes
 
-- In Spring Boot, an `EventProcessorDefinition` now takes precedence over `PooledStreamingEventProcessorModule.Customization` and `SubscribingEventProcessorModule.Customization` beans when both set the same value. In Axon Framework 5.4, the bean won. A definition that sets a token store therefore replaces the token store set by a bean. If the new store holds no tokens for the processor, the processor starts from its initial token, which by default is the start of the stream. See xref:configuration:spring.adoc#_configuration_precedence[Configuration precedence].
-- In Spring Boot, a `PooledStreamingEventProcessorModule.Customization` or `SubscribingEventProcessorModule.Customization` bean that sets an event source now takes precedence over the `axon.eventhandling.processors.<name>.source` property. In Axon Framework 5.4, the property won. This follows the Spring Boot convention that customizer beans run after properties. See xref:configuration:spring.adoc#_configuration_precedence[Configuration precedence].
+- In Spring Boot, an `EventProcessorDefinition` now wins over `Customization` beans for the same setting, where the bean won in 5.4. See xref:configuration:spring.adoc#_configuration_precedence[Configuration precedence].
+- In Spring Boot, a `Customization` bean that sets an event source now wins over the `source` property, where the property won in 5.4.
+- Breaking: the `EventProcessorSettings` accessors for batch size, segment count, thread count and claim intervals return `Integer` or `Long` (`null` means unset), instead of `int` or `long`. Thus, implementors of `EventProcessorSettings` are hit by this.
 
 [#release_5_4]
 == Release 5.4
