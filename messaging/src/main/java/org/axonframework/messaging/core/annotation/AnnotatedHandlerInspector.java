@@ -98,6 +98,8 @@ public class AnnotatedHandlerInspector<T> {
      * @param parameterResolverFactory the resolver factory to use during detection
      * @param handlerDefinition        the handler definition used to create concrete handlers
      * @return a new inspector instance for the inspected class
+     * @throws UnsupportedHandlerException when the {@code handlerDefinition} rejects a handler method of the inspected
+     *                                     class
      */
     public static <T> AnnotatedHandlerInspector<T> inspectType(Class<T> handlerType,
                                                                MessageTypeResolver messageTypeResolver,
@@ -121,6 +123,8 @@ public class AnnotatedHandlerInspector<T> {
      * @param handlerDefinition        the handler definition used to create concrete handlers
      * @param declaredSubtypes         the declared subtypes of this {@code handlerType}
      * @return a new inspector instance for the inspected class
+     * @throws UnsupportedHandlerException when the {@code handlerDefinition} rejects a handler method of the inspected
+     *                                     class
      */
     public static <T> AnnotatedHandlerInspector<T> inspectType(Class<T> handlerType,
                                                                MessageTypeResolver messageTypeResolver,

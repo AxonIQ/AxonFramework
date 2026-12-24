@@ -1,0 +1,1208 @@
+/*
+ * Copyright (c) 2010-2026. Axon Framework
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *    http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package org.axonframework.messaging.eventhandling.annotation;
+
+import com.fasterxml.jackson.annotation.JsonSubTypes;
+import com.fasterxml.jackson.annotation.JsonTypeInfo;
+import org.axonframework.conversion.PassThroughConverter;
+import org.axonframework.conversion.jackson.JacksonConverter;
+import org.axonframework.messaging.commandhandling.annotation.AnnotatedCommandHandlingComponent;
+import org.axonframework.messaging.commandhandling.annotation.CommandHandler;
+import org.axonframework.messaging.core.GenericMessage;
+import org.axonframework.messaging.core.MessageStream;
+import org.axonframework.messaging.core.MessageType;
+import org.axonframework.messaging.core.QualifiedName;
+import org.axonframework.messaging.core.annotation.AnnotatedMessageHandlingMemberDefinition;
+import org.axonframework.messaging.core.annotation.AnnotationMessageTypeResolver;
+import org.axonframework.messaging.core.annotation.ClasspathHandlerDefinition;
+import org.axonframework.messaging.core.annotation.ClasspathParameterResolverFactory;
+import org.axonframework.messaging.core.annotation.MessageHandler;
+import org.axonframework.messaging.core.annotation.MessageHandlingMember;
+import org.axonframework.messaging.core.annotation.UnsupportedHandlerException;
+import org.axonframework.messaging.core.conversion.DelegatingMessageConverter;
+import org.axonframework.messaging.core.unitofwork.StubProcessingContext;
+import org.axonframework.messaging.eventhandling.EventMessage;
+import org.axonframework.messaging.eventhandling.conversion.DelegatingEventConverter;
+import org.axonframework.messaging.eventhandling.interception.annotation.EventHandlerInterceptor;
+import org.axonframework.messaging.queryhandling.annotation.AnnotatedQueryHandlingComponent;
+import org.axonframework.messaging.queryhandling.annotation.QueryHandler;
+import org.junit.jupiter.api.*;
+
+import java.lang.annotation.ElementType;
+import java.lang.annotation.Retention;
+import java.lang.annotation.RetentionPolicy;
+import java.lang.annotation.Target;
+import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.axonframework.messaging.eventhandling.EventTestUtils.asEventMessage;
+
+/**
+ * Test class validating that an event handler with a sealed parameter type is subscribed to the name of every concrete
+ * permitted subtype, and receives the payload converted to the subtype registered for the name of the event.
+ *
+ * @author Mateusz Nowak
+ */
+class SealedEventHandlerTest {
+
+    private static final AnnotationMessageTypeResolver TYPE_RESOLVER = new AnnotationMessageTypeResolver();
+
+    private static final QualifiedName ACCOUNT_OPENED = nameOf(AccountOpened.class);
+    private static final QualifiedName MONEY_DEPOSITED = nameOf(MoneyDeposited.class);
+    private static final QualifiedName FEE_CHARGED = nameOf(FeeCharged.class);
+    private static final QualifiedName INTEREST_PAID = nameOf(InterestPaid.class);
+
+    @Nested
+    class GivenAHandlerForASealedInterface {
+
+        @Test
+        void subscribesToTheNameOfEveryConcreteSubtypeRecursingThroughNestedSealedTypes() {
+            // given
+            var handler = new AccountHandler();
+
+            // when
+            var component = componentFor(handler);
+
+            // then
+            assertThat(component.supportedEvents()).containsExactlyInAnyOrder(
+                    ACCOUNT_OPENED, MONEY_DEPOSITED, FEE_CHARGED, INTEREST_PAID
+            );
+        }
+
+        @Test
+        void convertsEachEventToTheSubtypeRegisteredForItsName() {
+            // given
+            var handler = new AccountHandler();
+            var component = componentFor(handler);
+
+            // when
+            handle(component, event(ACCOUNT_OPENED, Map.of("id", "a1")));
+            handle(component, event(MONEY_DEPOSITED, Map.of("id", "a1", "amount", 5)));
+            handle(component, event(FEE_CHARGED, Map.of("id", "a2")));
+            handle(component, event(INTEREST_PAID, Map.of("id", "a3")));
+
+            // then
+            assertThat(handler.handled).containsExactly(
+                    new AccountOpened("a1"),
+                    new MoneyDeposited("a1", 5),
+                    new FeeCharged("a2"),
+                    new InterestPaid("a3")
+            );
+        }
+    }
+
+    @Nested
+    class GivenSubtypesWithAndWithoutAnEventAnnotation {
+
+        @Test
+        void usesTheEventNameWhenPresentAndTheClassBasedNameOtherwise() {
+            // given
+            var handler = new AccountHandler();
+
+            // when
+            var component = componentFor(handler);
+
+            // then
+            assertThat(component.supportedEvents()).contains(
+                    new QualifiedName("bank", "AccountOpened"),
+                    new QualifiedName("bank", "Fee"),
+                    new QualifiedName(MoneyDeposited.class.getPackageName(), "MoneyDeposited")
+            );
+        }
+    }
+
+    @Nested
+    class GivenDeclaredNameParts {
+
+        @Test
+        void appliesADeclaredNamespaceToEverySubtype() {
+            // given
+            var handler = new NamespaceHandler();
+
+            // when
+            var component = componentFor(handler);
+
+            // then
+            assertThat(component.supportedEvents()).containsExactlyInAnyOrder(
+                    new QualifiedName("legacy", ACCOUNT_OPENED.localName()),
+                    new QualifiedName("legacy", MONEY_DEPOSITED.localName()),
+                    new QualifiedName("legacy", FEE_CHARGED.localName()),
+                    new QualifiedName("legacy", INTEREST_PAID.localName())
+            );
+        }
+
+        @Test
+        void keepsOneSingleNameWhenANameIsDeclared() {
+            // given
+            var handler = new Object() {
+                @SuppressWarnings("unused")
+                @EventHandler(namespace = "legacy", name = "AccountChanged")
+                void on(AccountEvent event) {
+                    // Unimportant
+                }
+            };
+
+            // when
+            var component = componentFor(handler);
+
+            // then
+            assertThat(component.supportedEvents()).containsExactly(new QualifiedName("legacy", "AccountChanged"));
+        }
+
+        @Test
+        void keepsTheNamespaceOfTheSealedTypeWhenOnlyALocalNameIsDeclared() {
+            // given
+            var handler = new Object() {
+                @SuppressWarnings("unused")
+                @EventHandler(name = "AccountChanged")
+                void on(AccountEvent event) {
+                    // Unimportant
+                }
+            };
+
+            // when
+            var component = componentFor(handler);
+
+            // then
+            assertThat(component.supportedEvents()).containsExactly(
+                    new QualifiedName(AccountEvent.class.getPackageName(), "AccountChanged")
+            );
+        }
+
+        @Test
+        void convertsAPayloadUnderADeclaredNameToTheSubtypeItsTypeInformationNames() {
+            // given
+            var handled = new ArrayList<TypedPaymentEvent>();
+            var handler = new Object() {
+                @SuppressWarnings("unused")
+                @EventHandler(eventName = "legacy.PaymentChanged")
+                void on(TypedPaymentEvent event) {
+                    handled.add(event);
+                }
+            };
+            var component = componentFor(handler);
+
+            // when
+            handle(component, event(new QualifiedName("legacy.PaymentChanged"),
+                                    Map.of("type", "refunded", "id", "p1")));
+
+            // then
+            assertThat(handled).containsExactly(new PaymentRefunded("p1"));
+        }
+
+        @Test
+        void keepsOneSingleNameWhenAnEventNameIsDeclared() {
+            // given
+            var handler = new Object() {
+                @SuppressWarnings("unused")
+                @EventHandler(eventName = "legacy.AccountChanged")
+                void on(AccountEvent event) {
+                    // Unimportant
+                }
+            };
+
+            // when
+            var component = componentFor(handler);
+
+            // then
+            assertThat(component.supportedEvents()).containsExactly(new QualifiedName("legacy.AccountChanged"));
+        }
+    }
+
+    @Nested
+    class GivenARepeatedAnnotation {
+
+        @Test
+        void expandsEveryOccurrenceOnItsOwn() {
+            // given
+            var handler = new Object() {
+                @SuppressWarnings("unused")
+                @EventHandler
+                @EventHandler(namespace = "legacy")
+                void on(PaymentEvent event) {
+                    // Unimportant
+                }
+            };
+
+            // when
+            var component = componentFor(handler);
+
+            // then
+            assertThat(component.supportedEvents()).containsExactlyInAnyOrder(
+                    nameOf(PaymentAuthorized.class),
+                    nameOf(PaymentCaptured.class),
+                    new QualifiedName("legacy", nameOf(PaymentAuthorized.class).localName()),
+                    new QualifiedName("legacy", nameOf(PaymentCaptured.class).localName())
+            );
+        }
+    }
+
+    @Nested
+    class GivenAnOpenHierarchy {
+
+        @Test
+        void rejectsANonSealedPermittedSubtypeAtStartupNamingTheType() {
+            // given
+            var handler = new Object() {
+                @SuppressWarnings("unused")
+                @EventHandler
+                void on(OpenEvent event) {
+                    // Unimportant
+                }
+            };
+
+            // when / then
+            assertThatThrownBy(() -> componentFor(handler))
+                    .isInstanceOf(UnsupportedHandlerException.class)
+                    .hasMessageContaining(LooseEvent.class.getName())
+                    .hasMessageContaining("Make it sealed or final")
+                    .hasMessageContaining("separate handlers");
+        }
+    }
+
+    @Nested
+    class GivenSubtypesResolvingToTheSameName {
+
+        @Test
+        void rejectsTwoSubtypesWithTheSameName() {
+            // given
+            var handler = new Object() {
+                @SuppressWarnings("unused")
+                @EventHandler
+                void on(SameNameEvent event) {
+                    // Unimportant
+                }
+            };
+
+            // when / then
+            assertThatThrownBy(() -> componentFor(handler))
+                    .isInstanceOf(UnsupportedHandlerException.class)
+                    .hasMessageContaining("x.Same")
+                    .hasMessageContaining(SameNameOne.class.getName())
+                    .hasMessageContaining("@Event(name = ...)");
+        }
+
+        @Test
+        void rejectsACollisionCausedByANamespaceOverride() {
+            // given
+            var handler = new Object() {
+                @SuppressWarnings("unused")
+                @EventHandler(namespace = "legacy")
+                void on(NamespaceCollisionEvent event) {
+                    // Unimportant
+                }
+            };
+
+            // when / then
+            assertThatThrownBy(() -> componentFor(handler))
+                    .isInstanceOf(UnsupportedHandlerException.class)
+                    .hasMessageContaining("legacy.Created");
+        }
+
+        @Test
+        void acceptsTheSameSubtypesWithoutTheNamespaceOverride() {
+            // given
+            var handler = new Object() {
+                @SuppressWarnings("unused")
+                @EventHandler
+                void on(NamespaceCollisionEvent event) {
+                    // Unimportant
+                }
+            };
+
+            // when
+            var component = componentFor(handler);
+
+            // then
+            assertThat(component.supportedEvents()).containsExactlyInAnyOrder(
+                    new QualifiedName("a", "Created"), new QualifiedName("b", "Created")
+            );
+        }
+    }
+
+    @Nested
+    class GivenEnums {
+
+        @Test
+        void doesNotExpandAnEnumParameter() {
+            // given
+            var handler = new Object() {
+                @SuppressWarnings("unused")
+                @EventHandler
+                void on(Color event) {
+                    // Unimportant
+                }
+            };
+
+            // when
+            var component = componentFor(handler);
+
+            // then
+            assertThat(component.supportedEvents()).containsExactly(nameOf(Color.class));
+        }
+
+        @Test
+        void countsAnEnumPermittedSubtypeAsOneName() {
+            // given
+            var handler = new Object() {
+                @SuppressWarnings("unused")
+                @EventHandler
+                void on(Status event) {
+                    // Unimportant
+                }
+            };
+
+            // when
+            var component = componentFor(handler);
+
+            // then
+            assertThat(component.supportedEvents()).containsExactlyInAnyOrder(nameOf(Paid.class), nameOf(Level.class));
+        }
+    }
+
+    @Nested
+    class GivenACommandHandler {
+
+        @Test
+        void doesNotExpandASealedCommandParameter() {
+            // given
+            var handler = new Object() {
+                @SuppressWarnings("unused")
+                @CommandHandler
+                void handle(AccountEvent command) {
+                    // Unimportant
+                }
+            };
+
+            // when
+            var component = new AnnotatedCommandHandlingComponent<>(
+                    handler,
+                    ClasspathParameterResolverFactory.forClass(handler.getClass()),
+                    ClasspathHandlerDefinition.forClass(handler.getClass()),
+                    TYPE_RESOLVER,
+                    new DelegatingMessageConverter(PassThroughConverter.INSTANCE)
+            );
+
+            // then
+            assertThat(component.supportedCommands()).containsExactly(nameOf(AccountEvent.class));
+        }
+    }
+
+    @Nested
+    class GivenAnInterceptor {
+
+        @Test
+        void buildsForAnOpenHierarchy() {
+            // given
+            var handler = new Object() {
+                @SuppressWarnings("unused")
+                @EventHandlerInterceptor
+                void audit(OpenEvent event) {
+                    // Unimportant
+                }
+            };
+
+            // when
+            var component = componentFor(handler);
+
+            // then
+            assertThat(component.supportedEvents()).isEmpty();
+        }
+
+        @Test
+        void runsOncePerEventNextToASealedHandler() {
+            // given
+            var log = new ArrayList<String>();
+            var handler = new Object() {
+                @SuppressWarnings("unused")
+                @EventHandlerInterceptor
+                void audit(AccountEvent event) {
+                    log.add("audit");
+                }
+
+                @SuppressWarnings("unused")
+                @EventHandler
+                void on(AccountEvent event) {
+                    log.add("handler");
+                }
+            };
+            var component = componentFor(handler);
+
+            // when
+            handle(component, event(ACCOUNT_OPENED, Map.of("id", "a1")));
+
+            // then
+            assertThat(log).containsExactly("audit", "handler");
+        }
+    }
+
+    @Nested
+    class GivenACustomHandlerAnnotation {
+
+        @Test
+        void expandsAnAnnotationBuiltOnEventHandler() {
+            // given
+            var handler = new Object() {
+                @SuppressWarnings("unused")
+                @AccountEventHandler
+                void on(AccountEvent event) {
+                    // Unimportant
+                }
+            };
+
+            // when
+            var component = componentFor(handler);
+
+            // then
+            assertThat(component.supportedEvents()).containsExactlyInAnyOrder(
+                    ACCOUNT_OPENED, MONEY_DEPOSITED, FEE_CHARGED, INTEREST_PAID
+            );
+        }
+
+        @Test
+        void doesNotExpandAMessageHandlerAnnotationNotBuiltOnEventHandler() {
+            // given
+            var handler = new Object() {
+                @SuppressWarnings("unused")
+                @EventMessageHandler
+                void on(AccountEvent event) {
+                    // Unimportant
+                }
+            };
+
+            // when
+            var component = componentFor(handler);
+
+            // then
+            // only annotations built on @EventHandler are subscribed by name, so this one keeps the sealed type's name
+            assertThat(component.supportedEvents()).containsExactly(nameOf(AccountEvent.class));
+        }
+    }
+
+    @Nested
+    class GivenAQueryHandler {
+
+        @Test
+        void doesNotExpandASealedQueryParameter() {
+            // given
+            var handler = new Object() {
+                @SuppressWarnings("unused")
+                @QueryHandler
+                String handle(AccountEvent query) {
+                    return "";
+                }
+            };
+
+            // when
+            var component = new AnnotatedQueryHandlingComponent<>(
+                    handler,
+                    ClasspathParameterResolverFactory.forClass(handler.getClass()),
+                    ClasspathHandlerDefinition.forClass(handler.getClass()),
+                    TYPE_RESOLVER,
+                    new DelegatingMessageConverter(PassThroughConverter.INSTANCE)
+            );
+
+            // then
+            assertThat(component.supportedQueries()).containsExactly(nameOf(AccountEvent.class));
+        }
+    }
+
+    @Nested
+    class GivenAConcreteSealedClass {
+
+        @Test
+        void subscribesToItsOwnNameAndItsSubclassesNames() {
+            // given
+            var handler = new Object() {
+                @SuppressWarnings("unused")
+                @EventHandler
+                void on(Base event) {
+                    // Unimportant
+                }
+            };
+
+            // when
+            var component = componentFor(handler);
+
+            // then
+            assertThat(component.supportedEvents()).containsExactlyInAnyOrder(
+                    nameOf(Base.class), nameOf(Derived.class)
+            );
+        }
+    }
+
+    @Nested
+    class GivenADiamondHierarchy {
+
+        @Test
+        void handlesATypePermittedThroughTwoSealedBranchesOncePerEvent() {
+            // given
+            var handled = new ArrayList<LedgerEvent>();
+            var handler = new Object() {
+                @SuppressWarnings("unused")
+                @EventHandler
+                void on(LedgerEvent event) {
+                    handled.add(event);
+                }
+            };
+            var component = componentFor(handler);
+
+            // when
+            handle(component, event(nameOf(Refunded.class), Map.of("amount", 7)));
+
+            // then
+            assertThat(component.supportedEvents()).containsExactly(nameOf(Refunded.class));
+            assertThat(handled).containsExactly(new Refunded(7));
+        }
+    }
+
+    @Nested
+    class GivenAnAbstractSealedClass {
+
+        @Test
+        void subscribesToTheNamesOfItsConcreteSubclassesOnly() {
+            // given
+            var handled = new ArrayList<Movement>();
+            var handler = new Object() {
+                @SuppressWarnings("unused")
+                @EventHandler
+                void on(Movement event) {
+                    handled.add(event);
+                }
+            };
+            var component = componentFor(handler);
+
+            // when
+            handle(component, event(nameOf(Inflow.class), Map.of("amount", 10)));
+
+            // then
+            assertThat(component.supportedEvents()).containsExactlyInAnyOrder(
+                    nameOf(Inflow.class), nameOf(Outflow.class)
+            );
+            assertThat(handled).singleElement().isInstanceOfSatisfying(
+                    Inflow.class, inflow -> assertThat(inflow.amount).isEqualTo(10)
+            );
+        }
+    }
+
+    @Nested
+    class GivenAnEventNameNextToTheExpansion {
+
+        @Test
+        void subscribesToTheSubtypeNamesPlusTheDeclaredEventName() {
+            // given
+            var handler = new Object() {
+                @SuppressWarnings("unused")
+                @EventHandler
+                @EventHandler(eventName = "x.Old")
+                void on(PaymentEvent event) {
+                    // Unimportant
+                }
+            };
+
+            // when
+            var component = componentFor(handler);
+
+            // then
+            assertThat(component.supportedEvents()).containsExactlyInAnyOrder(
+                    nameOf(PaymentAuthorized.class), nameOf(PaymentCaptured.class), new QualifiedName("x.Old")
+            );
+        }
+    }
+
+    @Nested
+    class GivenAGenericBaseClassTypedOnTheSealedType {
+
+        @Test
+        void invokesTheHandlerOnceForTheSubtypeItDeclares() {
+            // given
+            var handler = new OpenedProjection();
+            var component = componentFor(handler);
+
+            // when
+            handle(component, event(ACCOUNT_OPENED, Map.of("id", "a1")));
+
+            // then
+            assertThat(handler.handled).containsExactly(new AccountOpened("a1"));
+        }
+
+        @Test
+        void doesNotSubscribeToTheOtherSubtypesThroughTheBridgeMethod() {
+            // given
+            var handler = new OpenedProjection();
+
+            // when
+            var component = componentFor(handler);
+
+            // then
+            assertThat(component.supportedEvents()).contains(ACCOUNT_OPENED)
+                                                   .doesNotContain(MONEY_DEPOSITED, FEE_CHARGED, INTEREST_PAID);
+        }
+    }
+
+    @Nested
+    class GivenAGenericSealedType {
+
+        @Test
+        void rejectsAParameterWithATypeArgumentAtStartupNamingTheMethod() {
+            // given
+            var handler = new Object() {
+                @SuppressWarnings("unused")
+                @EventHandler
+                void on(GenericValue<String> event) {
+                    // Unimportant
+                }
+            };
+
+            // when / then
+            assertThatThrownBy(() -> componentFor(handler))
+                    .isInstanceOf(UnsupportedHandlerException.class)
+                    .hasMessageContaining("on(" + GenericValue.class.getName() + "<java.lang.String>)")
+                    .hasMessageContaining("unbounded wildcards");
+        }
+
+        @Test
+        void handlesEverySubtypeThroughAnUnboundedWildcardParameter() {
+            // given
+            var handled = new ArrayList<Object>();
+            var handler = new Object() {
+                @SuppressWarnings("unused")
+                @EventHandler
+                void on(GenericValue<?> event) {
+                    handled.add(event.value());
+                }
+            };
+            var component = componentFor(handler);
+
+            // when
+            handle(component, event(nameOf(TextValue.class), Map.of("value", "text")));
+            handle(component, event(nameOf(NumberValue.class), Map.of("value", 42)));
+
+            // then
+            assertThat(component.supportedEvents()).containsExactlyInAnyOrder(
+                    nameOf(TextValue.class), nameOf(NumberValue.class)
+            );
+            assertThat(handled).containsExactly("text", 42);
+        }
+
+        @Test
+        void handlesEverySubtypeThroughARawParameter() {
+            // given
+            var handled = new ArrayList<Object>();
+            var handler = new Object() {
+                @SuppressWarnings({"unused", "rawtypes"})
+                @EventHandler
+                void on(GenericValue event) {
+                    handled.add(event.value());
+                }
+            };
+            var component = componentFor(handler);
+
+            // when
+            handle(component, event(nameOf(TextValue.class), Map.of("value", "text")));
+            handle(component, event(nameOf(NumberValue.class), Map.of("value", 42)));
+
+            // then
+            assertThat(component.supportedEvents()).containsExactlyInAnyOrder(
+                    nameOf(TextValue.class), nameOf(NumberValue.class)
+            );
+            assertThat(handled).containsExactly("text", 42);
+        }
+    }
+
+    @Nested
+    class GivenAGenericSealedTypeWithABoundedTypeParameter {
+
+        @Test
+        void handlesEverySubtypeThroughAWildcardEqualToTheDeclaredBound() {
+            // given
+            var handled = new ArrayList<Number>();
+            var handler = new Object() {
+                @SuppressWarnings("unused")
+                @EventHandler
+                void on(BoundedValue<? extends Number> event) {
+                    handled.add(event.value());
+                }
+            };
+            var component = componentFor(handler);
+
+            // when
+            handle(component, event(nameOf(IntegerValue.class), Map.of("value", 1)));
+            handle(component, event(nameOf(LongValue.class), Map.of("value", 2L)));
+
+            // then
+            assertThat(component.supportedEvents()).containsExactlyInAnyOrder(
+                    nameOf(IntegerValue.class), nameOf(LongValue.class)
+            );
+            assertThat(handled).containsExactly(1, 2L);
+        }
+
+        @Test
+        void rejectsAWildcardNarrowerThanTheDeclaredBound() {
+            // given
+            var handler = new Object() {
+                @SuppressWarnings("unused")
+                @EventHandler
+                void on(BoundedValue<? extends Integer> event) {
+                    // Unimportant
+                }
+            };
+
+            // when / then
+            assertThatThrownBy(() -> componentFor(handler))
+                    .isInstanceOf(UnsupportedHandlerException.class)
+                    .hasMessageContaining("on(" + BoundedValue.class.getName() + "<? extends java.lang.Integer>)");
+        }
+
+        @Test
+        void rejectsAWildcardEqualToADeclaredBoundWithATypeArgument() {
+            // given
+            var handler = new Object() {
+                @SuppressWarnings("unused")
+                @EventHandler
+                void on(GenericallyBoundedValue<? extends Comparable<String>> event) {
+                    // Unimportant
+                }
+            };
+
+            // when / then
+            assertThatThrownBy(() -> componentFor(handler))
+                    .isInstanceOf(UnsupportedHandlerException.class)
+                    .hasMessageContaining("on(" + GenericallyBoundedValue.class.getName());
+        }
+    }
+
+    @Nested
+    class GivenATypeVariableBoundToASealedType {
+
+        @Test
+        void rejectsAMethodTypeVariableWhoseBoundHasATypeArgument() {
+            // given
+            var handler = new Object() {
+                @SuppressWarnings("unused")
+                @EventHandler
+                <E extends GenericValue<String>> void on(E event) {
+                    // Unimportant
+                }
+            };
+
+            // when / then
+            assertThatThrownBy(() -> componentFor(handler))
+                    .isInstanceOf(UnsupportedHandlerException.class)
+                    .hasMessageContaining(".on(E)");
+        }
+
+        @Test
+        void rejectsAMethodTypeVariableWithSeveralBounds() {
+            // given
+            var handler = new Object() {
+                @SuppressWarnings("unused")
+                @EventHandler
+                <E extends AccountEvent & Runnable> void on(E event) {
+                    event.run();
+                }
+            };
+
+            // when / then
+            assertThatThrownBy(() -> componentFor(handler))
+                    .isInstanceOf(UnsupportedHandlerException.class)
+                    .hasMessageContaining(".on(E)");
+        }
+
+        @Test
+        void rejectsAClassTypeVariableASubclassCanNarrow() {
+            // when / then
+            assertThatThrownBy(() -> componentFor(new OpenedOnlyProjection()))
+                    .isInstanceOf(UnsupportedHandlerException.class)
+                    .hasMessageContaining(".on(E)");
+        }
+
+        @Test
+        void handlesEverySubtypeThroughAMethodTypeVariableBoundToTheSealedType() {
+            // given
+            var handled = new ArrayList<AccountEvent>();
+            var handler = new Object() {
+                @SuppressWarnings("unused")
+                @EventHandler
+                <E extends AccountEvent> void on(E event) {
+                    handled.add(event);
+                }
+            };
+            var component = componentFor(handler);
+
+            // when
+            handle(component, event(ACCOUNT_OPENED, Map.of("id", "a1")));
+            handle(component, event(MONEY_DEPOSITED, Map.of("id", "a1", "amount", 5)));
+
+            // then
+            assertThat(component.supportedEvents()).containsExactlyInAnyOrder(
+                    ACCOUNT_OPENED, MONEY_DEPOSITED, FEE_CHARGED, INTEREST_PAID
+            );
+            assertThat(handled).containsExactly(new AccountOpened("a1"), new MoneyDeposited("a1", 5));
+        }
+    }
+
+    @Nested
+    class GivenTheSingleMemberFactoryMethod {
+
+        @Test
+        void createHandlerRejectsAMethodWithASealedParameter() throws NoSuchMethodException {
+            // given
+            var definition = new AnnotatedMessageHandlingMemberDefinition();
+            Method method = AccountHandler.class.getDeclaredMethod("on", AccountEvent.class);
+            var parameterResolverFactory = ClasspathParameterResolverFactory.forClass(AccountHandler.class);
+
+            // when / then
+            assertThatThrownBy(() -> definition.createHandler(
+                    AccountHandler.class, method, parameterResolverFactory, result -> MessageStream.empty()
+            )).isInstanceOf(UnsupportedHandlerException.class)
+              .hasMessageContaining(method.toGenericString())
+              .hasMessageContaining("4 members")
+              .hasMessageContaining("createHandlers");
+        }
+
+        @Test
+        void createHandlerRejectsAMethodWithARepeatedAnnotation() throws NoSuchMethodException {
+            // given
+            var definition = new AnnotatedMessageHandlingMemberDefinition();
+            Method method = SingleMemberHandler.class.getDeclaredMethod("deposited", MoneyDeposited.class);
+            var parameterResolverFactory = ClasspathParameterResolverFactory.forClass(SingleMemberHandler.class);
+
+            // when / then
+            assertThatThrownBy(() -> definition.createHandler(
+                    SingleMemberHandler.class, method, parameterResolverFactory, result -> MessageStream.empty()
+            )).isInstanceOf(UnsupportedHandlerException.class)
+              .hasMessageContaining(method.toGenericString())
+              .hasMessageContaining("2 members")
+              .hasMessageContaining("createHandlers");
+        }
+
+        @Test
+        void createHandlerReturnsTheOnlyMemberOfASingleAnnotationWithAPlainParameter() throws NoSuchMethodException {
+            // given
+            var definition = new AnnotatedMessageHandlingMemberDefinition();
+            Method method = SingleMemberHandler.class.getDeclaredMethod("opened", AccountOpened.class);
+            var parameterResolverFactory = ClasspathParameterResolverFactory.forClass(SingleMemberHandler.class);
+
+            // when
+            var single = definition.createHandler(
+                    SingleMemberHandler.class, method, parameterResolverFactory, result -> MessageStream.empty()
+            );
+
+            // then
+            assertThat(single).map(MessageHandlingMember::payloadType).contains(AccountOpened.class);
+        }
+    }
+
+    private static QualifiedName nameOf(Class<?> type) {
+        return TYPE_RESOLVER.resolveOrThrow(type).qualifiedName();
+    }
+
+    private static AnnotatedEventHandlingComponent<?> componentFor(Object handler) {
+        return new AnnotatedEventHandlingComponent<>(
+                handler,
+                ClasspathParameterResolverFactory.forClass(handler.getClass()),
+                ClasspathHandlerDefinition.forClass(handler.getClass()),
+                TYPE_RESOLVER,
+                new DelegatingEventConverter(new JacksonConverter())
+        );
+    }
+
+    private static void handle(AnnotatedEventHandlingComponent<?> component, EventMessage event) {
+        var result = component.handle(event, StubProcessingContext.forMessage(event));
+        assertThat(result.error()).isEmpty();
+    }
+
+    private static EventMessage event(QualifiedName name, Map<String, Object> payload) {
+        return asEventMessage(new GenericMessage(new MessageType(name), payload));
+    }
+
+    @Retention(RetentionPolicy.RUNTIME)
+    @Target(ElementType.METHOD)
+    @EventHandler
+    @interface AccountEventHandler {
+
+    }
+
+    @Retention(RetentionPolicy.RUNTIME)
+    @Target(ElementType.METHOD)
+    @MessageHandler(messageType = EventMessage.class)
+    @interface EventMessageHandler {
+
+    }
+
+    sealed interface AccountEvent permits AccountOpened, MoneyDeposited, Adjustment {
+
+    }
+
+    sealed interface Adjustment extends AccountEvent permits FeeCharged, InterestPaid {
+
+    }
+
+    @Event(namespace = "bank")
+    record AccountOpened(String id) implements AccountEvent {
+
+    }
+
+    record MoneyDeposited(String id, int amount) implements AccountEvent {
+
+    }
+
+    @Event(namespace = "bank", name = "Fee")
+    record FeeCharged(String id) implements Adjustment {
+
+    }
+
+    record InterestPaid(String id) implements Adjustment {
+
+    }
+
+    sealed interface PaymentEvent permits PaymentAuthorized, PaymentCaptured {
+
+    }
+
+    @Event(namespace = "pay")
+    record PaymentAuthorized(String id) implements PaymentEvent {
+
+    }
+
+    @Event(namespace = "pay")
+    record PaymentCaptured(String id) implements PaymentEvent {
+
+    }
+
+    sealed interface OpenEvent permits ClosedEvent, LooseEvent {
+
+    }
+
+    record ClosedEvent() implements OpenEvent {
+
+    }
+
+    non-sealed interface LooseEvent extends OpenEvent {
+
+    }
+
+    sealed interface SameNameEvent permits SameNameOne, SameNameTwo {
+
+    }
+
+    @Event(namespace = "x", name = "Same")
+    record SameNameOne() implements SameNameEvent {
+
+    }
+
+    @Event(namespace = "x", name = "Same")
+    record SameNameTwo() implements SameNameEvent {
+
+    }
+
+    sealed interface NamespaceCollisionEvent permits FirstCreated, SecondCreated {
+
+    }
+
+    @Event(namespace = "a", name = "Created")
+    record FirstCreated() implements NamespaceCollisionEvent {
+
+    }
+
+    @Event(namespace = "b", name = "Created")
+    record SecondCreated() implements NamespaceCollisionEvent {
+
+    }
+
+    enum Color {
+        RED,
+        GREEN {
+            @Override
+            public String toString() {
+                return "green";
+            }
+        }
+    }
+
+    sealed interface Status permits Paid, Level {
+
+    }
+
+    record Paid() implements Status {
+
+    }
+
+    enum Level implements Status {
+        LOW,
+        HIGH
+    }
+
+    sealed static class Base permits Derived {
+
+    }
+
+    static final class Derived extends Base {
+
+    }
+
+    @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "type")
+    @JsonSubTypes({
+            @JsonSubTypes.Type(value = PaymentRefunded.class, name = "refunded"),
+            @JsonSubTypes.Type(value = PaymentVoided.class, name = "voided")
+    })
+    sealed interface TypedPaymentEvent permits PaymentRefunded, PaymentVoided {
+
+    }
+
+    record PaymentRefunded(String id) implements TypedPaymentEvent {
+
+    }
+
+    record PaymentVoided(String id) implements TypedPaymentEvent {
+
+    }
+
+    sealed interface LedgerEvent permits Credit, Audited {
+
+    }
+
+    sealed interface Credit extends LedgerEvent permits Refunded {
+
+    }
+
+    sealed interface Audited extends LedgerEvent permits Refunded {
+
+    }
+
+    record Refunded(int amount) implements Credit, Audited {
+
+    }
+
+    abstract static sealed class Movement permits Inflow, Outflow {
+
+    }
+
+    static final class Inflow extends Movement {
+
+        public int amount;
+    }
+
+    static final class Outflow extends Movement {
+
+        public int amount;
+    }
+
+    sealed interface GenericValue<T> permits TextValue, NumberValue {
+
+        T value();
+    }
+
+    record TextValue(String value) implements GenericValue<String> {
+
+    }
+
+    record NumberValue(Integer value) implements GenericValue<Integer> {
+
+    }
+
+    sealed interface BoundedValue<T extends Number> permits IntegerValue, LongValue {
+
+        T value();
+    }
+
+    record IntegerValue(Integer value) implements BoundedValue<Integer> {
+
+    }
+
+    record LongValue(Long value) implements BoundedValue<Long> {
+
+    }
+
+    sealed interface GenericallyBoundedValue<T extends Comparable<String>> permits StringValue {
+
+    }
+
+    record StringValue(String value) implements GenericallyBoundedValue<String> {
+
+    }
+
+    static class AccountHandler {
+
+        final List<AccountEvent> handled = new ArrayList<>();
+
+        @EventHandler
+        void on(AccountEvent event) {
+            handled.add(event);
+        }
+    }
+
+    abstract static class BaseProjection<E extends AccountEvent> {
+
+        abstract void on(E event);
+    }
+
+    static class OpenedProjection extends BaseProjection<AccountOpened> {
+
+        final List<AccountOpened> handled = new ArrayList<>();
+
+        @EventHandler
+        void on(AccountOpened event) {
+            handled.add(event);
+        }
+    }
+
+    abstract static class TypedProjection<E extends AccountEvent> {
+
+        @EventHandler
+        void on(E event) {
+            project(event);
+        }
+
+        abstract void project(E event);
+    }
+
+    static class OpenedOnlyProjection extends TypedProjection<AccountOpened> {
+
+        @Override
+        void project(AccountOpened event) {
+            // Unimportant
+        }
+    }
+
+    static class SingleMemberHandler {
+
+        @EventHandler
+        void opened(AccountOpened event) {
+            // Unimportant
+        }
+
+        @EventHandler
+        @EventHandler(namespace = "legacy")
+        void deposited(MoneyDeposited event) {
+            // Unimportant
+        }
+    }
+
+    static class NamespaceHandler {
+
+        @EventHandler(namespace = "legacy")
+        void on(AccountEvent event) {
+            // Unimportant
+        }
+    }
+}
