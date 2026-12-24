@@ -18,6 +18,7 @@ package org.axonframework.eventsourcing.eventstore.jpa;
 
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.TypedQuery;
+import org.axonframework.common.FutureUtils;
 import org.axonframework.common.TypeReference;
 import org.axonframework.common.annotation.Internal;
 import org.axonframework.common.infra.ComponentDescriptor;
@@ -61,8 +62,9 @@ import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.time.Instant;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -74,6 +76,9 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
@@ -106,6 +111,8 @@ public class AggregateBasedJpaEventStorageEngine implements EventStorageEngine {
     };
     private static final TypeReference<Map<String, Object>> LENIENT_METADATA_MAP_TYPE_REF = new TypeReference<>() {
     };
+    private static final Duration QUERY_TIMEOUT = Duration.ofSeconds(30);
+    private static final String QUERY_TIMEOUT_HINT = "jakarta.persistence.query.timeout";
 
     private static final String FIRST_TOKEN_QUERY = "SELECT COALESCE(MIN(e.globalIndex) - 1, -1) FROM AggregateEventEntry e";
     private static final String LATEST_TOKEN_QUERY = "SELECT COALESCE(MAX(e.globalIndex), -1) FROM AggregateEventEntry e";
@@ -155,6 +162,9 @@ public class AggregateBasedJpaEventStorageEngine implements EventStorageEngine {
      * Tracks runnables for callbacks attached to streams for when new events may have become available.
      */
     private final Map<Object, Runnable> streamCallbacks = new ConcurrentHashMap<>();
+    private final ExecutorService fetchExecutor = Executors.newThreadPerTaskExecutor(
+            Thread.ofVirtual().name("AggregateBasedJpaEventStorageEngine-fetch-", 0).factory()
+    );
 
     private EventCoordinator.Handle eventCoordinatorHandle;
 
@@ -353,30 +363,45 @@ public class AggregateBasedJpaEventStorageEngine implements EventStorageEngine {
     @Override
     public MessageStream<EventMessage> stream(StreamingCondition condition) {
         AtomicReference<GapAwareTrackingToken> cursorRef = new AtomicReference<>(tokenOperations.assertGapAwareTrackingToken(condition.position()));
+        AtomicBoolean closed = new AtomicBoolean();
 
-        return new ContinuousMessageStream<>(
-                () -> queryTokensAndEventsBy(cursorRef, condition),
+        return ContinuousMessageStream.async(
+                () -> queryTokensAndEventsBy(cursorRef, condition, closed),
                 tae -> new SimpleEntry<>(convertToEventMessage(tae.event), buildTrackedContext(tae)),
                 (ms, r) -> {
                     streamCallbacks.put(ms, r);
-                    return () -> streamCallbacks.remove(ms) != null;
+                    return () -> {
+                        closed.set(true);
+                        return streamCallbacks.remove(ms) != null;
+                    };
                 }
         );
     }
 
-    private List<TokenAndEvent> queryTokensAndEventsBy(AtomicReference<GapAwareTrackingToken> cursorRef,
-                                                        StreamingCondition condition) {
-        TokenAndEventBatch result;
-        do {
-            result = queryBatch(cursorRef, condition);
-            // fetch as long as there are no events and the stream did not arrive at it's head
-        } while (result.events.isEmpty() && !result.exhausted);
-        return result.events;
+    private CompletableFuture<List<TokenAndEvent>> queryTokensAndEventsBy(
+            AtomicReference<GapAwareTrackingToken> cursorRef,
+            StreamingCondition condition,
+            AtomicBoolean closed
+    ) {
+        return CompletableFuture.supplyAsync(() -> {
+            TokenAndEventBatch result;
+
+            do {
+                if (closed.get() || fetchExecutor.isShutdown()) {
+                    return List.of();
+                }
+
+                result = queryBatch(cursorRef, condition);
+                // fetch as long as there are no events and the stream did not arrive at its head
+            } while (result.events.isEmpty() && !result.exhausted);
+
+            return result.events;
+        }, fetchExecutor);
     }
 
     private TokenAndEventBatch queryBatch(AtomicReference<GapAwareTrackingToken> cursorRef,
                                           StreamingCondition condition) {
-        return entityManagerExecutor(null).apply(em -> {
+        return FutureUtils.joinAndUnwrap(entityManagerExecutor(null).apply(em -> {
             List<TokenAndEvent> matches = new ArrayList<>();
             GapAwareTrackingToken cleanedToken = cleanedToken(em, cursorRef.get());
             List<AggregateEventEntry> events = queryEventsBy(em, cleanedToken);
@@ -401,7 +426,7 @@ public class AggregateBasedJpaEventStorageEngine implements EventStorageEngine {
             }
             // A partial batch means we've reached the end of the currently known event store.
             return new TokenAndEventBatch(matches, events.size() < batchSize);
-        }).join();
+        }), QUERY_TIMEOUT);
     }
 
     private GapAwareTrackingToken cleanedToken(EntityManager entityManager, GapAwareTrackingToken lastToken) {
@@ -414,6 +439,7 @@ public class AggregateBasedJpaEventStorageEngine implements EventStorageEngine {
         return entityManager.createQuery(INDEX_AND_TIMESTAMP_QUERY, Object[].class)
                             .setParameter("firstGapOffset", token.getGaps().first())
                             .setParameter("maxGlobalIndex", token.getGaps().last() + 1L)
+                            .setHint(QUERY_TIMEOUT_HINT, Math.toIntExact(QUERY_TIMEOUT.toMillis()))
                             .getResultList();
     }
 
@@ -462,6 +488,7 @@ public class AggregateBasedJpaEventStorageEngine implements EventStorageEngine {
 
         return eventsByTokenQuery.setParameter("token", token == null ? -1L : token.getIndex())
                                  .setMaxResults(batchSize)
+                                 .setHint(QUERY_TIMEOUT_HINT, Math.toIntExact(QUERY_TIMEOUT.toMillis()))
                                  .getResultList();
     }
 
@@ -597,6 +624,7 @@ public class AggregateBasedJpaEventStorageEngine implements EventStorageEngine {
             eventCoordinatorHandle.terminate();
             eventCoordinatorHandle = null;
         }
+        fetchExecutor.shutdown();
     }
 
     private void onAppendDetected() {
