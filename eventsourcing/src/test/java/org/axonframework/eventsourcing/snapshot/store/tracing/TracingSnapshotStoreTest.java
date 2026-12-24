@@ -17,6 +17,7 @@
 package org.axonframework.eventsourcing.snapshot.store.tracing;
 
 import org.axonframework.common.infra.ComponentDescriptor;
+import org.axonframework.conversion.jackson.JacksonConverter;
 import org.axonframework.messaging.core.Context;
 import org.axonframework.messaging.tracing.support.TestSpanFactory;
 import org.axonframework.messaging.tracing.support.TestSpanFactory.TestSpanType;
@@ -24,6 +25,7 @@ import org.axonframework.eventsourcing.eventstore.Position;
 import org.axonframework.eventsourcing.snapshot.api.Snapshot;
 import org.axonframework.eventsourcing.snapshot.api.SnapshotMatch;
 import org.axonframework.eventsourcing.snapshot.api.SnapshotQuery;
+import org.axonframework.eventsourcing.snapshot.inmemory.InMemorySnapshotStore;
 import org.axonframework.eventsourcing.snapshot.store.SnapshotStore;
 import org.axonframework.messaging.core.QualifiedName;
 import org.axonframework.messaging.core.unitofwork.ProcessingContext;
@@ -53,6 +55,15 @@ class TracingSnapshotStoreTest {
         spanFactory = new TestSpanFactory();
         delegate = new RecordingSnapshotStore();
         testSubject = new TracingSnapshotStore(delegate, spanFactory);
+    }
+
+    @Test
+    void forwardsTheSnapshotConverter() {
+        JacksonConverter converter = new JacksonConverter();
+        TracingSnapshotStore store = new TracingSnapshotStore(new InMemorySnapshotStore(converter), spanFactory);
+
+        assertThat(store.snapshotConverter()).isSameAs(converter);
+        assertThat(testSubject.snapshotConverter()).isNull();
     }
 
     @Nested

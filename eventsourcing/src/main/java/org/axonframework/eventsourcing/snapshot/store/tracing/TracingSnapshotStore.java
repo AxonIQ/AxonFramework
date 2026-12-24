@@ -22,6 +22,7 @@ import org.axonframework.messaging.tracing.Span;
 import org.axonframework.messaging.tracing.SpanFactory;
 import org.axonframework.messaging.tracing.attributes.EntityIdSpanAttributesProvider;
 import org.axonframework.common.annotation.Internal;
+import org.axonframework.conversion.Converter;
 import org.axonframework.eventsourcing.snapshot.api.Snapshot;
 import org.axonframework.eventsourcing.snapshot.api.SnapshotMatch;
 import org.axonframework.eventsourcing.snapshot.api.SnapshotQuery;
@@ -72,6 +73,11 @@ public final class TracingSnapshotStore implements SnapshotStore, DecoratingComp
     public TracingSnapshotStore(SnapshotStore delegate, SpanFactory spanFactory) {
         this.delegate = Objects.requireNonNull(delegate, "delegate may not be null");
         this.spanFactory = Objects.requireNonNull(spanFactory, "spanFactory may not be null");
+    }
+
+    @Override
+    public @Nullable Converter snapshotConverter() {
+        return delegate.snapshotConverter();
     }
 
     @Override
