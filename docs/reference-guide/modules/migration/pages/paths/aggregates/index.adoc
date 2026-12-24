@@ -234,6 +234,38 @@ If you need "only create if missing" logic, you can implement it within the stat
 include::example$migration/paths/aggregates/index/creationpolicycreateifmissing/GiftCard.java[tag=creation-policy-create-if-missing,indent=0]
 ----
 +
+If the handler should run for both a new and an existing entity, as an Axon Framework 4 handler with `CREATE_IF_MISSING` did, move it out of the entity and inject the entity's default state.
+For example, the following Axon Framework 4 handler tops up a gift card, whether it exists or not:
++
+[source,java,role=axon4]
+----
+@CommandHandler
+@CreationPolicy(AggregateCreationPolicy.CREATE_IF_MISSING)
+public void handle(TopUpGiftCard cmd) {
+    if (balance + cmd.getAmount() > 1000) {
+        throw new IllegalStateException("A gift card holds at most 1000");
+    }
+    AggregateLifecycle.apply(new GiftCardToppedUp(cmd.getCardId(), cmd.getAmount()));
+}
+----
++
+To migrate it:
++
+--
+.. Keep the state, the `@EntityCreator`, and the event sourcing handlers in the entity.
+.. Move the command handler to its own class, and register that class as a command handling component.
+.. Add the entity as a parameter annotated with `@InjectEntity(defaultState = DefaultState.ENABLED)`.
+.. Read the state from that parameter, and append events with the `EventAppender`.
+--
++
+[source,java]
+----
+include::example$migration/paths/aggregates/index/defaultstatecreateifmissing/GiftCard.java[tag=default-state-create-if-missing,indent=0]
+----
++
+Handlers without the attribute keep failing for a gift card without events, like handlers without a `@CreationPolicy` did in Axon Framework 4.
+See xref:commands:entities/stateful-command-handler.adoc#default_state[Starting from the default state] for the details.
++
 Alternatively, if you want to keep the create-if-missing logic on an **instance** command handler, closer to how `@CreationPolicy(CREATE_IF_MISSING)` worked in Axon Framework 4, annotate a no-argument or identifier-based `@EntityCreator` with `@ForcedEntityCreator`. Axon then always constructs the entity, even when it does not yet exist, so the instance handler receives a non-null entity and can decide for itself whether to append the event that establishes its existence.
 +
 [source,java]

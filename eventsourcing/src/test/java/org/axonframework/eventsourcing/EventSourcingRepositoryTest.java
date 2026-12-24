@@ -27,11 +27,13 @@ import org.axonframework.messaging.core.unitofwork.ProcessingContext;
 import org.axonframework.messaging.core.unitofwork.StubProcessingContext;
 import org.axonframework.messaging.eventhandling.EventMessage;
 import org.axonframework.messaging.eventstreaming.Tag;
+import org.axonframework.modelling.annotation.DefaultStateRequest;
 import org.axonframework.modelling.repository.EntityNotFoundException;
 import org.axonframework.modelling.repository.ManagedEntity;
 import org.jspecify.annotations.NonNull;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.*;
+import org.mockito.ArgumentCaptor;
 import org.mockito.junit.jupiter.*;
 
 import java.util.ArrayList;
@@ -127,7 +129,7 @@ class EventSourcingRepositoryTest {
 
         ManagedEntity<String, String> result = testSubject.persist("id", "entity", processingContext);
 
-        verify(handler).subscribe(result, processingContext);
+        verifySubscribed(result, processingContext);
 
         assertEquals("entity", result.entity());
         assertEquals("id", result.identifier());
@@ -142,7 +144,7 @@ class EventSourcingRepositoryTest {
 
         assertSame(first, second);
 
-        verify(handler).subscribe(first, processingContext);
+        verifySubscribed(first, processingContext);
 
         assertEquals("entity", first.entity());
         assertEquals("id", first.identifier());
@@ -158,8 +160,8 @@ class EventSourcingRepositoryTest {
         // Attaches entity of correct internal type:
         testSubject.attach(result, processingContext2);
 
-        verify(handler).subscribe(result, processingContext);
-        verify(handler).subscribe(result, processingContext2);
+        verifySubscribed(result, processingContext);
+        verifySubscribed(result, processingContext2);
     }
 
     @Test
@@ -190,8 +192,30 @@ class EventSourcingRepositoryTest {
         // Attaches entity of incorrect internal type (which will then be recreated):
         ManagedEntity<String, String> internalManagedEntity = testSubject.attach(externalManagedEntity, processingContext2);
 
-        verify(handler).subscribe(result, processingContext);
-        verify(handler).subscribe(internalManagedEntity, processingContext2);
+        verifySubscribed(result, processingContext);
+        verifySubscribed(internalManagedEntity, processingContext2);
+    }
+
+    @Test
+    void attachingAnEntityLoadedWithItsDefaultStateKeepsThatStateToTheLoadThatAskedForIt() {
+        // given
+        when(handler.source(eq("test"), any())).thenReturn(CompletableFuture.completedFuture(null));
+        when(handler.initialize(eq("test"), any())).thenAnswer(
+                call -> DefaultStateRequest.find(call.getArgument(1), String.class, "test") != null ? "default" : null
+        );
+        ProcessingContext processingContext = new StubProcessingContext();
+        ProcessingContext otherProcessingContext = new StubProcessingContext();
+        ManagedEntity<String, String> loaded = testSubject.loadOrCreate(
+                "test", new DefaultStateRequest(String.class, "test").addTo(processingContext)
+        ).join();
+        assertEquals("default", loaded.entity());
+
+        // when
+        testSubject.attach(loaded, otherProcessingContext);
+
+        // then
+        assertEquals("default", loaded.entity());
+        assertNull(testSubject.load("test", otherProcessingContext).join().entity());
     }
 
     @Test
@@ -247,7 +271,7 @@ class EventSourcingRepositoryTest {
                                                                .join();
 
         assertNull(firstResult.entity());
-        verify(handler).subscribe(firstResult, processingContext);
+        verifySubscribed(firstResult, processingContext);
 
         // Simulate a creation event being appended and applied via the onAppend callback a real
         // EntityLifecycleHandler would have registered through subscribe(...).
@@ -370,6 +394,20 @@ class EventSourcingRepositoryTest {
             assertThat(loaded.entity()).isNull();
             verify(handler, never()).initialize(any(), any());
         }
+    }
+
+    private void verifySubscribed(ManagedEntity<String, String> entity, ProcessingContext context) {
+        ArgumentCaptor<ManagedEntity<String, String>> captor = ArgumentCaptor.captor();
+        verify(handler).subscribe(captor.capture(), eq(context));
+        ManagedEntity<String, String> subscribed = captor.getValue();
+        String state = entity.entity();
+        assertEquals(entity.identifier(), subscribed.identifier());
+        assertEquals(state, subscribed.entity());
+
+        // An event evolves the subscribed entity, which must reach the entity the caller holds.
+        subscribed.applyStateChange(current -> "evolved");
+        assertEquals("evolved", entity.entity());
+        subscribed.applyStateChange(current -> state);
     }
 
     private static boolean conditionPredicate(SourcingCondition condition) {
