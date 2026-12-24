@@ -30,6 +30,7 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.Bindable;
 import org.springframework.boot.context.properties.bind.Binder;
+import org.springframework.boot.context.properties.source.ConfigurationPropertyName;
 import org.springframework.core.env.Environment;
 
 import java.util.HashMap;
@@ -46,28 +47,94 @@ import java.util.concurrent.TimeUnit;
 @ConfigurationProperties("axon.eventhandling")
 public class EventProcessorProperties {
 
+    private static final String PROCESSORS_PREFIX = "axon.eventhandling.processors";
+
     /**
      * Provides ProcessorSettings per processor name via Environment.
      * <p>
-     * <i>This is required due to changes on how spring boot 4 loads configurations properties.
-     * If the application configures WebMvc we get cyclic application context. By using {@link Environment} and {@link Binder}
-     * to manually create the processors map we avoid this problem. See <a href="https://github.com/AxonFramework/AxonFramework/issues/4010">issue #4010</a> for details.</i>
+     * Each processor starts from the {@link Defaults defaults} of its {@link Mode}, and only the properties explicitly
+     * set for that processor override them. A processor without a {@code mode} property is {@link Mode#POOLED}.
+     * <p>
+     * <i>This is required due to changes on how Spring Boot 4 loads configurations properties.
+     * If the application configures WebMvc we get cyclic application context. By using {@link Environment} and
+     * {@link Binder} to manually create the processors map we avoid this problem. See <a
+     * href="https://github.com/AxonFramework/AxonFramework/issues/4010">issue #4010</a> for details.</i>
      *
-     * @param environment The spring boot environment.
-     * @return The map of {@link ProcessorSettings} per processor name.
+     * @param environment the Spring Boot environment
+     * @return the map of {@link ProcessorSettings} per processor name
      */
     @Internal
     public static Map<String, EventProcessorSettings> getProcessors(Environment environment) {
         Binder binder = Binder.get(environment);
 
-        // Bind the same structure that EventProcessorProperties would expose
+        // Bind the same structure that EventProcessorProperties would expose, to learn the names and modes.
         Map<String, ProcessorSettings> raw =
-                binder.bind("axon.eventhandling.processors",
-                            Bindable.mapOf(String.class, EventProcessorProperties.ProcessorSettings.class))
+                binder.bind(
+                              "axon.eventhandling.processors",
+                              Bindable.mapOf(String.class, EventProcessorProperties.ProcessorSettings.class)
+                      )
                       .orElseGet(java.util.HashMap::new);
 
-        return new HashMap<>(raw);
+        Map<String, EventProcessorSettings> result = new HashMap<>();
+        raw.forEach((name, settings) -> result.put(name, bindProcessor(binder, name, settings.getMode())));
+        return result;
     }
+
+    /**
+     * Provides the {@link ProcessorSettings} of the processor with the given {@code name}, starting from the
+     * {@link Defaults defaults} of the given {@code mode} instead of the mode the properties of the processor imply.
+     * <p>
+     * Only the properties explicitly set for that processor override these defaults. This allows the mode of an
+     * {@link org.axonframework.extension.spring.config.EventProcessorDefinition} to decide the defaults of a processor,
+     * as that is the most specific mode.
+     *
+     * @param environment the Spring Boot environment
+     * @param name        the name of the processor to provide the settings for
+     * @param mode        the mode to select the defaults of the processor with
+     * @return the {@link ProcessorSettings} of the processor with the given {@code name}
+     * @since 5.5.0
+     */
+    @Internal
+    public static ProcessorSettings getProcessor(Environment environment, String name, Mode mode) {
+        return bindProcessor(Binder.get(environment), name, mode);
+    }
+
+    private static ProcessorSettings bindProcessor(Binder binder, String name, Mode mode) {
+        ProcessorSettings merged = defaultsFor(binder, mode);
+        // Bind both the dotted (processors.my-processor.x) and the indexed (processors[my-processor].x) form
+        Bindable<ProcessorSettings> target = Bindable.ofInstance(merged);
+        binder.bind(ConfigurationPropertyName.adapt(PROCESSORS_PREFIX + "." + name, '.'), target);
+        binder.bind(ConfigurationPropertyName.adapt(PROCESSORS_PREFIX + "[" + name + "]", '.'), target);
+        return merged;
+    }
+
+    /**
+     * Provides the {@link ProcessorSettings} for processors of the given {@code mode} that have no settings of their
+     * own, being the {@link Defaults defaults} of that {@link Mode}.
+     *
+     * @param environment the Spring Boot environment
+     * @param mode        the mode of the processor to provide the settings for
+     * @return the {@link ProcessorSettings} to use for processors of the given {@code mode} without settings of their
+     * own
+     */
+    @Internal
+    public static ProcessorSettings getDefaultProcessor(Environment environment, Mode mode) {
+        return defaultsFor(Binder.get(environment), mode);
+    }
+
+    private static ProcessorSettings defaultsFor(Binder binder, Mode mode) {
+        ProcessorSettings defaults = new ProcessorSettings();
+        binder.bind("axon.eventhandling.defaults." + mode.name().toLowerCase(java.util.Locale.ROOT),
+                    Bindable.ofInstance(defaults));
+        // A mode is never a default, as it is what selects the defaults to start from.
+        defaults.setMode(mode);
+        return defaults;
+    }
+
+    /**
+     * The defaults every processor starts from, per {@link Mode}.
+     */
+    private final Defaults defaults = new Defaults();
 
     /**
      * The configuration of each of the processors. The key is the name of the processor, the value represents the
@@ -76,12 +143,56 @@ public class EventProcessorProperties {
     private final Map<String, ProcessorSettings> processors = new HashMap<>();
 
     /**
+     * Returns the defaults every processor starts from, per {@link Mode}.
+     * <p>
+     * Settings of a specific processor override these defaults, property by property.
+     *
+     * @return the defaults every processor starts from, per {@link Mode}
+     * @since 5.5.0
+     */
+    public Defaults getDefaults() {
+        return defaults;
+    }
+
+    /**
      * Returns the settings for each of the configured processors, by name.
      *
      * @return the settings for each of the configured processors, by name.
      */
     public Map<String, ProcessorSettings> getProcessors() {
         return processors;
+    }
+
+    /**
+     * The {@link ProcessorSettings} every processor starts from, per {@link Mode}.
+     * <p>
+     * Configured through {@code axon.eventhandling.defaults.pooled.*} and
+     * {@code axon.eventhandling.defaults.subscribing.*}.
+     *
+     * @since 5.5.0
+     */
+    public static class Defaults {
+
+        private final ProcessorSettings pooled = new ProcessorSettings();
+        private final ProcessorSettings subscribing = new ProcessorSettings();
+
+        /**
+         * Returns the settings every {@link Mode#POOLED} processor starts from.
+         *
+         * @return the settings every {@link Mode#POOLED} processor starts from
+         */
+        public ProcessorSettings getPooled() {
+            return pooled;
+        }
+
+        /**
+         * Returns the settings every {@link Mode#SUBSCRIBING} processor starts from.
+         *
+         * @return the settings every {@link Mode#SUBSCRIBING} processor starts from
+         */
+        public ProcessorSettings getSubscribing() {
+            return subscribing;
+        }
     }
 
     /**
@@ -122,16 +233,19 @@ public class EventProcessorProperties {
 
         /**
          * Indicates the number of segments that should be created when the processor starts for the first time.
-         * Defaults to 16 for a {@link PooledStreamingEventProcessor}.
+         * <p>
+         * Unset by default, which keeps the default of 16 for a {@link PooledStreamingEventProcessor}.
          */
-        private int initialSegmentCount = 16;
+        @Nullable
+        private Integer initialSegmentCount;
 
         /**
          * The interval between attempts to claim tokens by a {@link StreamingEventProcessor}.
          * <p>
-         * Defaults to 5000 milliseconds.
+         * Unset by default, which keeps the default of 5000 milliseconds.
          */
-        private long tokenClaimInterval = 5000;
+        @Nullable
+        private Long tokenClaimInterval;
 
         /**
          * The time unit of tokens claim interval.
@@ -144,29 +258,35 @@ public class EventProcessorProperties {
          * The threshold after which a work package of a {@link PooledStreamingEventProcessor} extends the claim on its
          * token, in the absence of event handling that updates the token anyway.
          * <p>
-         * Defaults to 5000 milliseconds.
+         * Unset by default, which keeps the default of 5000 milliseconds.
          */
-        private long claimExtensionThreshold = 5000;
+        @Nullable
+        private Long claimExtensionThreshold;
 
         /**
          * Indicates whether the coordinator of a {@link PooledStreamingEventProcessor} extends the claims of its work
-         * packages, rather than leaving that to the work packages themselves. Enable this when event handling
-         * regularly takes longer than the claim timeout of the {@link TokenStore}.
+         * packages, rather than leaving that to the work packages themselves. Enable this when event handling regularly
+         * takes longer than the claim timeout of the {@link TokenStore}.
          * <p>
          * Defaults to {@code false}.
          */
         private boolean coordinatorClaimExtension = false;
 
         /**
-         * The maximum number of threads the processor should process events with. Defaults to 4 for a
-         * {@link PooledStreamingEventProcessor}.
+         * The maximum number of threads the processor should process events with.
+         * <p>
+         * Unset by default, which keeps the default of 4 for a {@link PooledStreamingEventProcessor}.
          */
-        private int threadCount = 4;
+        @Nullable
+        private Integer threadCount;
 
         /**
          * The maximum number of events a processor should process as part of a single batch.
+         * <p>
+         * Unset by default, which keeps the default of 1.
          */
-        private int batchSize = 1;
+        @Nullable
+        private Integer batchSize;
 
         /**
          * Name of the {@link TokenStore} bean used for this processor.
@@ -195,6 +315,13 @@ public class EventProcessorProperties {
          */
         @Nullable
         private String sequencingPolicy;
+
+        /**
+         * The position a {@link PooledStreamingEventProcessor} starts streaming from when it has no token yet.
+         * <p>
+         * Defaults to {@link InitialToken.Named#DEFAULT}, which keeps the first position of the event stream.
+         */
+        private InitialToken initialToken = InitialToken.Named.DEFAULT;
 
         /**
          * Returns the name of the bean that should be used as source for Event Messages. If not provided, the
@@ -251,10 +378,11 @@ public class EventProcessorProperties {
          * Returns the number of initial segments that should be created, if no segments are already present. Defaults
          * to 16 for a {@link PooledStreamingEventProcessor}.
          *
-         * @return the number of initial segments that should be created.
+         * @return the number of initial segments that should be created, or {@code null} when unset
          */
         @Override
-        public int initialSegmentCount() {
+        @Nullable
+        public Integer initialSegmentCount() {
             return initialSegmentCount;
         }
 
@@ -264,7 +392,7 @@ public class EventProcessorProperties {
          *
          * @param initialSegmentCount the number of initial segments that should be created.
          */
-        public void setInitialSegmentCount(int initialSegmentCount) {
+        public void setInitialSegmentCount(Integer initialSegmentCount) {
             this.initialSegmentCount = initialSegmentCount;
         }
 
@@ -272,9 +400,11 @@ public class EventProcessorProperties {
          * Returns the interval between attempts to claim tokens by a {@link StreamingEventProcessor}. Defaults to 5000
          * milliseconds.
          *
-         * @return the interval between attempts to claim tokens by a {@link StreamingEventProcessor}.
+         * @return the interval between attempts to claim tokens by a {@link StreamingEventProcessor}, or {@code null}
+         * when unset
          */
-        public long getTokenClaimInterval() {
+        @Nullable
+        public Long getTokenClaimInterval() {
             return tokenClaimInterval;
         }
 
@@ -285,7 +415,7 @@ public class EventProcessorProperties {
          * @param tokenClaimInterval the interval between attempts to claim tokens by a
          *                           {@link StreamingEventProcessor}.
          */
-        public void setTokenClaimInterval(long tokenClaimInterval) {
+        public void setTokenClaimInterval(Long tokenClaimInterval) {
             this.tokenClaimInterval = tokenClaimInterval;
         }
 
@@ -299,8 +429,9 @@ public class EventProcessorProperties {
         }
 
         @Override
-        public long tokenClaimIntervalInMillis() {
-            return tokenClaimIntervalTimeUnit.toMillis(tokenClaimInterval);
+        @Nullable
+        public Long tokenClaimIntervalInMillis() {
+            return tokenClaimInterval == null ? null : tokenClaimIntervalTimeUnit.toMillis(tokenClaimInterval);
         }
 
         /**
@@ -315,7 +446,8 @@ public class EventProcessorProperties {
 
 
         @Override
-        public long claimExtensionThresholdInMillis() {
+        @Nullable
+        public Long claimExtensionThresholdInMillis() {
             return claimExtensionThreshold;
         }
 
@@ -325,7 +457,7 @@ public class EventProcessorProperties {
          *
          * @param claimExtensionThreshold the claim extension threshold in milliseconds
          */
-        public void setClaimExtensionThreshold(long claimExtensionThreshold) {
+        public void setClaimExtensionThreshold(Long claimExtensionThreshold) {
             this.claimExtensionThreshold = claimExtensionThreshold;
         }
 
@@ -349,12 +481,12 @@ public class EventProcessorProperties {
          * implementation. Defaults to the configured number of initial segments. If this field is not configured, the
          * thread count defaults to 4 for a {@link PooledStreamingEventProcessor}.
          *
-         * @return the number of threads to use to process Events.
+         * @return the number of threads to use to process Events, or {@code null} when unset
          */
         @Override
-        public int threadCount() {
-            int defaultThreadCount = 1;
-            return threadCount < 1 ? defaultThreadCount : threadCount;
+        @Nullable
+        public Integer threadCount() {
+            return threadCount == null ? null : Math.max(threadCount, 1);
         }
 
         /**
@@ -364,7 +496,7 @@ public class EventProcessorProperties {
          *
          * @param threadCount the number of threads to use to process Events.
          */
-        public void setThreadCount(int threadCount) {
+        public void setThreadCount(Integer threadCount) {
             this.threadCount = threadCount;
         }
 
@@ -372,12 +504,12 @@ public class EventProcessorProperties {
          * Returns the maximum size of a processing batch. This is the number of events that a processor in "tracking"
          * and "pooled" mode will attempt to read and process within a single Unit of Work / Transaction.
          *
-         * @return the maximum size of a processing batch.
+         * @return the maximum size of a processing batch, or {@code null} when unset
          */
         @Override
-        public int batchSize() {
-            int defaultBatchSize = 1;
-            return batchSize < 1 ? defaultBatchSize : batchSize;
+        @Nullable
+        public Integer batchSize() {
+            return batchSize == null ? null : Math.max(batchSize, 1);
         }
 
         /**
@@ -386,7 +518,7 @@ public class EventProcessorProperties {
          *
          * @param batchSize the maximum size of a processing batch.
          */
-        public void setBatchSize(int batchSize) {
+        public void setBatchSize(Integer batchSize) {
             this.batchSize = batchSize;
         }
 
@@ -441,5 +573,23 @@ public class EventProcessorProperties {
             this.sequencingPolicy = sequencingPolicy;
         }
 
+        @Override
+        public InitialToken initialToken() {
+            return initialToken;
+        }
+
+        /**
+         * Sets the position a {@link PooledStreamingEventProcessor} starts streaming from when it has no token yet.
+         * <p>
+         * Accepts {@code default}, {@code first} or {@code latest}, ignoring case, or an ISO-8601 instant such as
+         * {@code 2026-01-01T00:00:00Z}. Defaults to {@code default}.
+         *
+         * @param initialToken the position to start streaming from, as described above
+         * @throws IllegalArgumentException if the {@code initialToken} is neither of the accepted formats
+         * @see InitialToken#parse(String)
+         */
+        public void setInitialToken(String initialToken) {
+            this.initialToken = InitialToken.parse(initialToken);
+        }
     }
 }
