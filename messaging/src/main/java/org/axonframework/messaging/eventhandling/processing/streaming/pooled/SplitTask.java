@@ -119,7 +119,7 @@ class SplitTask extends CoordinatorTask {
         return FutureUtils
                 .runFailing(() -> fetchSegmentAndSplit(segmentId))
                 // Lift the block however the split ends. Clearing it only on the paths that reach the token rewrite
-                // would leave a failed abort or segment fetch blocking re-claim until the ceiling expires.
+                // would leave a failed segment fetch blocking re-claim until the ceiling expires.
                 .whenComplete((result, throwable) -> releasesDeadlines.remove(segmentId));
     }
 
