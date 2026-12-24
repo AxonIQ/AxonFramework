@@ -1,0 +1,35 @@
+:navtitle: Spring Extension
+= Spring
+
+The Spring extension integrates Axon Framework with the link:https://spring.io/projects/spring-framework[Spring Framework,window=_blank,role=external] and link:https://spring.io/projects/spring-boot[Spring Boot,window=_blank,role=external].
+It consists of the following artifacts, all with group id `org.axonframework.extensions.spring`, versioned together with Axon Framework:
+
+[cols="2,3",options="header"]
+|===
+|Artifact |Purpose
+
+|`axon-spring`
+|Registers Axon components in the Spring application context and offers Spring-specific features, such as the Spring Security integration.
+
+|`axon-spring-boot-starter`
+|Spring Boot auto-configuration that includes `axon-spring` and configures Axon for you.
+
+|`axon-spring-boot-starter-test`
+|Test support for Spring Boot applications, such as `@AxonSpringBootTest`.
+See xref:testing:advanced-testing.adoc#testing-with-spring-boot[Testing with Spring Boot].
+|===
+
+How Spring and Axon share their components, and how to get started with Spring Boot, is described in the pages listed below.
+This section itself covers the features of the extension that apply to Spring applications only.
+
+== Subsections
+
+[cols="<,<"]
+|===
+|Sub-Section |Purpose
+
+|xref:ROOT:spring-boot-integration.adoc[Spring Boot getting started] |How to set up the starter, and configure event processors and other infrastructure
+|xref:configuration:spring.adoc[Spring Boot integration] |How the Spring application context and Axon's configuration API share their components
+|xref:testing:advanced-testing.adoc#testing-with-spring-boot[Testing with Spring Boot] |How to test an Axon application with `@AxonSpringBootTest` and the Spring Boot test fixture support
+|xref:extensions:spring/security.adoc[Security] |How to propagate the Spring Security authentication with messages and restrict message handlers with `@Secured`
+|===

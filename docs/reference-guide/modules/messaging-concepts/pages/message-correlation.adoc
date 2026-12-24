@@ -33,6 +33,7 @@ Each message's `causationId` points to its immediate parent, allowing you to rec
 If you have logic depending on the old metadata keys, you can either override the `MessageOriginProvider` to use the old format or implement a transition period.
 ====
 
+[#correlation_data_provider]
 == Correlation data provider
 
 Messages in Axon Framework use the xref:anatomy-message.adoc#meta-data[metadata] property to transport meta-information about the message.
