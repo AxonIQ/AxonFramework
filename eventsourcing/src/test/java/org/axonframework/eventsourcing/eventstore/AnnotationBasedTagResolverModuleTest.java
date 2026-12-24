@@ -32,6 +32,7 @@ import javax.tools.JavaCompiler;
 import javax.tools.ToolProvider;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assumptions.assumeThat;
 import static org.axonframework.messaging.eventhandling.EventTestUtils.asEventMessage;
 
 /**
@@ -103,7 +104,7 @@ class AnnotationBasedTagResolverModuleTest {
      */
     private ClassLoader loadModule(Path sources, Path classes) throws IOException {
         JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
-        assertThat(compiler).as("This test needs a JDK").isNotNull();
+        assumeThat(compiler).as("This test needs a JDK").isNotNull();
         var arguments = new ArrayList<>(List.of("-d", classes.toString(),
                                                 "--add-reads", MODULE + "=ALL-UNNAMED",
                                                 "--class-path", System.getProperty("java.class.path")));
