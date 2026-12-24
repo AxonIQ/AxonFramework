@@ -3,21 +3,6 @@
 
 All the enhancements and features which have been introduced to our major releases of the Axon Framework are noted here.
 
-[#release_5_5]
-== Release 5.5
-
-This release changes the tags that the `AnnotationBasedTagResolver` gives in the cases below (link:https://github.com/AxonIQ/AxonFramework/issues/5372[#5372], link:https://github.com/AxonIQ/AxonFramework/pull/5392[PR #5392]).
-Tags are stored with each event, so events appended before and after the upgrade can carry different tags.
-If you use one of these shapes, check the criteria that match on these tags.
-
-- A record component whose accessor also carries `@EventTag` is now read once, through that accessor, so the accessor's value gives the tags of both declarations.
-Before, the field and the accessor were each read, so an accessor that returns a different value added tags of its own.
-An accessor that returns `null` or an empty collection now gives no tags for the component, where before the field still gave its tags.
-- A single-pass `Iterable` with two or more tag keys now gives tags for every key.
-Before, only the first key got tags, or the resolution failed.
-- A method tagged both where it is declared and where it is overridden, or tagged on a generic or covariant override whose bridge method the compiler also tags, is now called once for all its keys.
-Before, it was called once for each tagged declaration, so a method that returns a different value on each call gave a tag for each value.
-
 [#release_5_4]
 == Release 5.4
 
