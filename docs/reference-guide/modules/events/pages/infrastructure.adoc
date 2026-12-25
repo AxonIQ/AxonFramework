@@ -89,7 +89,7 @@ Useful when Axon Server is not available.
 Ideal for testing and short-lived tools.
 Not suitable for production use.
 
-To keep track of whether your events are appended successfully, see xref:monitoring:event-store.adoc[Event Store Monitoring].
+To track whether your events are appended successfully, see xref:monitoring:event-store.adoc[Event Store Monitoring].
 
 ifdef::advanced-framework[]
 include::connector:partial$event-storage-engines.adoc[]

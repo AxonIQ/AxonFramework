@@ -44,17 +44,8 @@ import java.util.function.Supplier;
  * Decorator for an {@link EventStorageEngine} that reports the terminal outcome of every append to an
  * {@link AppendObserver}.
  * <p>
- * An append is reported at most once: as {@link Outcome.Committed committed} once the
- * {@link AppendTransaction#afterCommit(Object) consistency marker} of the committed events is known, as
- * {@link Outcome.Rejected rejected} when an {@link AppendEventsTransactionRejectedException} anywhere in the cause
- * chain signals that its {@link AppendCondition} was violated, as {@link Outcome.Failed failed} on any other failure,
- * or as {@link Outcome.RolledBack rolled back} when the {@link AppendTransaction} is rolled back before any other
- * outcome was reported.
- * <p>
- * The decorator only observes: it returns the results and failures of the wrapped engine, and an exception thrown by
- * the {@link AppendObserver} is logged at {@code WARN} level without affecting the append. An {@link Error} thrown by
- * the observer is not caught. The observer is invoked before the stage the caller depends on completes. Read and token
- * operations are delegated as is.
+ * An append is reported at most once, with the first {@link Outcome} that is known. All other operations are delegated
+ * to the wrapped engine unchanged.
  * <p>
  * Install it through {@link #decoratorDefinition()}, as shown in the {@link AppendObserver} documentation. In a Spring
  * Boot application, declare the returned {@link DecoratorDefinition} as a bean, optionally next to an
@@ -115,7 +106,7 @@ public final class AppendObservingEventStorageEngine implements EventStorageEngi
                                                                 @Nullable ProcessingContext context,
                                                                 List<TaggedEventMessage<?>> events) {
         AppendReporter reporter = new AppendReporter(condition, events, context);
-        return reporter.observe(() -> delegate.appendEvents(condition, context, events))
+        return reporter.invoke(() -> delegate.appendEvents(condition, context, events))
                        .thenApply(transaction -> new ObservingAppendTransaction<>(transaction, reporter));
     }
 
@@ -173,20 +164,18 @@ public final class AppendObservingEventStorageEngine implements EventStorageEngi
             this.context = context;
         }
 
-        private <T> CompletableFuture<T> observe(Supplier<CompletableFuture<T>> operation) {
-            return observe(operation, result -> {
+        private <T> CompletableFuture<T> invoke(Supplier<CompletableFuture<T>> operation) {
+            return invoke(operation, result -> {
             });
         }
 
         /**
-         * Invokes the given {@code operation} and reports its failure, or hands its result to {@code onSuccess}. The
-         * returned future is a {@link CompletableFuture#copy() copy}, so a caller completing it early, for example
-         * through a timeout, does not skip the report.
+         * Invokes the given {@code operation} and reports its failure, or hands its result to {@code onSuccess}.
          */
-        private <T> CompletableFuture<T> observe(Supplier<CompletableFuture<T>> operation, Consumer<T> onSuccess) {
+        private <T> CompletableFuture<T> invoke(Supplier<CompletableFuture<T>> operation, Consumer<T> onSuccess) {
             CompletableFuture<T> result;
             try {
-                result = Objects.requireNonNull(operation.get(), "The EventStorageEngine returned a null future.");
+                result = operation.get();
             } catch (Throwable failure) {
                 failed(failure);
                 throw failure;
@@ -197,15 +186,13 @@ public final class AppendObservingEventStorageEngine implements EventStorageEngi
                 } else {
                     onSuccess.accept(value);
                 }
-            }).copy();
+            });
         }
 
         private void failed(Throwable failure) {
             report(ExceptionUtils.findException(failure, AppendEventsTransactionRejectedException.class)
                                  .<Outcome>map(Outcome.Rejected::new)
-                                 .orElseGet(() -> new Outcome.Failed(
-                                         Objects.requireNonNullElse(FutureUtils.unwrap(failure), failure)
-                                 )));
+                                 .orElseGet(() -> new Outcome.Failed(FutureUtils.unwrap(failure))));
         }
 
         private void report(Outcome outcome) {
@@ -234,13 +221,13 @@ public final class AppendObservingEventStorageEngine implements EventStorageEngi
 
         @Override
         public CompletableFuture<R> commit() {
-            return reporter.observe(delegate::commit);
+            return reporter.invoke(delegate::commit);
         }
 
         @Override
         public CompletableFuture<ConsistencyMarker> afterCommit(R commitResult) {
-            return reporter.observe(() -> delegate.afterCommit(commitResult),
-                                    marker -> reporter.report(new Outcome.Committed(marker)));
+            return reporter.invoke(() -> delegate.afterCommit(commitResult),
+                                   marker -> reporter.report(new Outcome.Committed(marker)));
         }
 
         @Override

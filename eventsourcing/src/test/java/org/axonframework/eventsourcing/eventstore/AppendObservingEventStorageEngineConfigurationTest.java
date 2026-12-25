@@ -20,18 +20,17 @@ import org.axonframework.common.configuration.Configuration;
 import org.axonframework.common.infra.MockComponentDescriptor;
 import org.axonframework.conversion.GeneralConverter;
 import org.axonframework.eventsourcing.configuration.EventSourcingConfigurer;
-import org.axonframework.eventsourcing.eventstore.EventStorageEngine.AppendTransaction;
+import org.axonframework.eventsourcing.eventstore.tracing.TracingEventStorageEngine;
 import org.axonframework.eventsourcing.snapshot.inmemory.InMemorySnapshotStore;
 import org.axonframework.eventsourcing.snapshot.store.SnapshotStore;
 import org.axonframework.messaging.eventhandling.EventTestUtils;
+import org.axonframework.messaging.tracing.SpanFactory;
+import org.axonframework.messaging.tracing.support.TestSpanFactory;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
 import java.util.List;
-import java.util.Objects;
-import java.util.Set;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -75,10 +74,10 @@ class AppendObservingEventStorageEngineConfigurationTest {
                     registry -> registry.registerComponent(AppendObserver.class, config -> recordingObserver)
                                         .registerDecorator(AppendObservingEventStorageEngine.decoratorDefinition())
             );
-            EventStorageEngine engine = configurer.build().getComponent(EventStorageEngine.class);
+            EventStore eventStore = configurer.build().getComponent(EventStore.class);
 
             // when
-            appendAndCommit(engine);
+            joinAndUnwrap(eventStore.publish(null, EventTestUtils.createEvent(0)), TIMEOUT);
 
             // then
             assertThat(observations).singleElement()
@@ -126,34 +125,24 @@ class AppendObservingEventStorageEngineConfigurationTest {
                             .isInstanceOf(SnapshotCapableEventStorageEngine.class)
             );
         }
-    }
 
-    private static void appendAndCommit(EventStorageEngine engine) {
-        AppendTransaction<?> transaction = awaitResult(engine.appendEvents(
-                AppendCondition.none(),
-                null,
-                List.of(new GenericTaggedEventMessage<>(EventTestUtils.createEvent(0), Set.of()))
-        ));
-        Object commitResult = awaitResult(uncheckedCommit(transaction));
-        awaitResult(uncheckedAfterCommit(transaction, commitResult));
-    }
+        @Test
+        void observesAppendsInsideOfTheTracingDecorator() {
+            // given
+            EventSourcingConfigurer configurer = EventSourcingConfigurer.create().componentRegistry(
+                    registry -> registry.registerComponent(SpanFactory.class, config -> new TestSpanFactory())
+                                        .registerDecorator(AppendObservingEventStorageEngine.decoratorDefinition())
+            );
 
-    /**
-     * Waits for the given {@code future} to complete and returns its result, which must not be {@code null}. A failure
-     * of the future is rethrown as is, without a {@link java.util.concurrent.CompletionException} wrapper.
-     */
-    private static <T> T awaitResult(CompletableFuture<T> future) {
-        return Objects.requireNonNull(joinAndUnwrap(future, TIMEOUT), "The future completed with a null result.");
-    }
+            // when
+            EventStorageEngine engine = configurer.build().getComponent(EventStorageEngine.class);
 
-    @SuppressWarnings("unchecked")
-    private static CompletableFuture<Object> uncheckedCommit(AppendTransaction<?> transaction) {
-        return ((AppendTransaction<Object>) transaction).commit();
-    }
-
-    @SuppressWarnings("unchecked")
-    private static CompletableFuture<ConsistencyMarker> uncheckedAfterCommit(AppendTransaction<?> transaction,
-                                                                             Object commitResult) {
-        return ((AppendTransaction<Object>) transaction).afterCommit(commitResult);
+            // then
+            assertThat(engine).isInstanceOfSatisfying(
+                    TracingEventStorageEngine.class,
+                    tracing -> assertThat(tracing.decoratedDelegate())
+                            .isInstanceOf(AppendObservingEventStorageEngine.class)
+            );
+        }
     }
 }

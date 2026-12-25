@@ -28,26 +28,12 @@ import java.util.stream.Collectors;
 /**
  * An {@link AppendObserver} that logs every append outcome at {@code DEBUG} level.
  * <p>
- * Each log line starts with the kind of outcome ({@code "Append committed"}, {@code "Append rejected"},
- * {@code "Append failed"} or {@code "Append rolled back"}), followed by the {@link AppendCondition} and the appended
- * events. Events are rendered by their {@link EventMessage#type() type}, {@link EventMessage#identifier() identifier}
- * and {@link TaggedEventMessage#tags() tags} only: their payloads and metadata are never rendered, as they may contain
- * personal or otherwise sensitive data. Tag values and the {@link AppendCondition} are logged as is, so avoid tag
- * values that are sensitive themselves when enabling this log. A rejection is logged with its message, and a failed
- * append with the stack trace of its cause, both as the {@link EventStorageEngine} produced them and without
- * sanitizing.
+ * This is the observer that {@link AppendObservingEventStorageEngine#decoratorDefinition()} uses when no
+ * {@link AppendObserver} component is registered.
  * <p>
- * Nothing is rendered unless {@code DEBUG} is enabled for the {@code LoggingAppendObserver} logger, so the observer
- * itself does no work when that level is off. It is the observer
- * {@link AppendObservingEventStorageEngine#decoratorDefinition()} falls back to when no {@link AppendObserver}
- * component is registered, so enabling observation of appends only requires registering that decorator and turning on
- * {@code DEBUG} logging for {@code org.axonframework.eventsourcing.eventstore.LoggingAppendObserver}:
- * <pre>{@code
- * EventSourcingConfigurer.create()
- *                        .componentRegistry(registry -> registry.registerDecorator(
- *                                AppendObservingEventStorageEngine.decoratorDefinition()
- *                        ));
- * }</pre>
+ * Events are logged by their {@link EventMessage#type() type}, {@link EventMessage#identifier() identifier} and
+ * {@link TaggedEventMessage#tags() tags}, without their payload and metadata. Tags, the {@link AppendCondition} and
+ * exceptions are logged as is, so check these for sensitive data before enabling {@code DEBUG}.
  *
  * @author Alexey Afanasyev
  * @see AppendObservingEventStorageEngine

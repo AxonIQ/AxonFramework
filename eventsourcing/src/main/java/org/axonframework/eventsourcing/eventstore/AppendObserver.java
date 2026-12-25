@@ -20,18 +20,9 @@ package org.axonframework.eventsourcing.eventstore;
  * Callback receiving the terminal outcome of every append that passes through an
  * {@link AppendObservingEventStorageEngine}.
  * <p>
- * An observer is told, at most once per append, whether the append was
- * {@link AppendObservation.Outcome.Committed committed}, {@link AppendObservation.Outcome.Rejected rejected} because
- * its {@link AppendCondition} was violated, {@link AppendObservation.Outcome.Failed failed} for any other reason, or
- * {@link AppendObservation.Outcome.RolledBack rolled back}. This makes it a single place to log, count, or otherwise
- * react to append outcomes, including the optimistic-concurrency rejections that are otherwise only visible as an
- * exception at whichever layer happens to catch it.
- * <p>
- * The observer is invoked before the caller of the append stage it reports on continues, on whichever thread completes
- * or observes that stage, so do not rely on thread-local state. Implementations should therefore be fast and
- * non-blocking, and must be thread-safe, as concurrent appends are reported concurrently. An exception thrown by an
- * observer is logged and otherwise ignored: it never changes the outcome of the append. An {@link Error} is not
- * caught.
+ * The observer is invoked as part of the append, on any thread, so implementations should be fast and non-blocking, and
+ * must be thread-safe. An {@link Exception} thrown by an observer is logged and does not affect the append. An
+ * {@link Error} is not caught, and can make the append look failed although the events are stored.
  * <p>
  * Register an observer as a component, so that {@link AppendObservingEventStorageEngine#decoratorDefinition()} picks it
  * up:
@@ -59,11 +50,7 @@ package org.axonframework.eventsourcing.eventstore;
 public interface AppendObserver {
 
     /**
-     * Observes the terminal outcome of a single append.
-     * <p>
-     * Invoked at most once per append. The given {@code observation} carries the {@link AppendCondition}, the events
-     * and the {@link org.axonframework.messaging.core.unitofwork.ProcessingContext} of the append, together with its
-     * {@link AppendObservation.Outcome outcome}.
+     * Observes the terminal outcome of a single append. Invoked at most once per append.
      *
      * @param observation the outcome of an append, together with what was appended
      */

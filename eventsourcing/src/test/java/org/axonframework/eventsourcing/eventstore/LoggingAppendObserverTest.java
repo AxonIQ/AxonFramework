@@ -32,6 +32,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -44,10 +45,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 class LoggingAppendObserverTest {
 
     private static final String SENSITIVE_PAYLOAD = "sensitive-payload";
+    private static final String SENSITIVE_METADATA = "sensitive-metadata";
     private static final Tag TAG = Tag.of("courseId", "42");
 
     private final LoggingAppendObserver testSubject = new LoggingAppendObserver();
-    private final EventMessage event = EventTestUtils.asEventMessage(SENSITIVE_PAYLOAD);
+    private final EventMessage event = EventTestUtils.asEventMessage(SENSITIVE_PAYLOAD)
+                                                     .withMetadata(Map.of("user", SENSITIVE_METADATA));
     private final AppendCondition condition = AppendCondition.withCriteria(EventCriteria.havingTags(TAG));
 
     private ListAppender appender;
@@ -156,12 +159,12 @@ class LoggingAppendObserverTest {
         }
 
         @Test
-        void neverLogsThePayloadOfAnEvent() {
+        void neverLogsThePayloadOrMetadataOfAnEvent() {
             // when
             testSubject.observe(observationOf(new Outcome.Committed(ConsistencyMarker.ORIGIN)));
 
             // then
-            assertThat(loggedMessage()).doesNotContain(SENSITIVE_PAYLOAD);
+            assertThat(loggedMessage()).doesNotContain(SENSITIVE_PAYLOAD, SENSITIVE_METADATA);
         }
 
         @Test

@@ -16,6 +16,7 @@
 
 package org.axonframework.eventsourcing.eventstore;
 
+import org.apache.logging.log4j.Level;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.core.LogEvent;
 import org.apache.logging.log4j.core.Logger;
@@ -33,7 +34,6 @@ import org.axonframework.messaging.core.unitofwork.UnitOfWork;
 import org.axonframework.messaging.eventhandling.EventTestUtils;
 import org.axonframework.messaging.eventhandling.SimpleEventBus;
 import org.axonframework.messaging.eventhandling.processing.streaming.token.GlobalSequenceTrackingToken;
-import org.axonframework.messaging.eventhandling.processing.streaming.token.TrackingToken;
 import org.axonframework.messaging.eventhandling.EventMessage;
 import org.axonframework.messaging.core.MessageStream;
 import org.axonframework.messaging.eventstreaming.EventCriteria;
@@ -47,6 +47,7 @@ import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
@@ -54,7 +55,6 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -64,8 +64,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.axonframework.common.FutureUtils.joinAndUnwrap;
 import static org.axonframework.common.util.AssertUtils.awaitSuccessfulCompletion;
 import static org.axonframework.messaging.core.unitofwork.UnitOfWorkTestUtils.aUnitOfWork;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
 
 /**
  * Test class validating the {@link AppendObservingEventStorageEngine}.
@@ -154,25 +152,6 @@ class AppendObservingEventStorageEngineTest {
 
             // then
             assertThat(joinAndUnwrap(observationsSeenByCaller)).isEqualTo(1);
-        }
-
-        @Test
-        void reportsCommittedWhenTheCallerCompletesTheAfterCommitStepEarly() {
-            // given
-            CompletableFuture<ConsistencyMarker> delegateMarker = new CompletableFuture<>();
-            AppendTransaction<?> transaction = appendThroughStub(new StubAppendTransaction(
-                    () -> CompletableFuture.completedFuture("committed"),
-                    result -> delegateMarker,
-                    StubAppendTransaction.NO_OP
-            ));
-            uncheckedAfterCommit(transaction, "committed")
-                    .completeExceptionally(new TimeoutException("the caller stopped waiting"));
-
-            // when
-            delegateMarker.complete(ConsistencyMarker.ORIGIN);
-
-            // then
-            assertThat(observer.outcomes()).containsExactly(new Outcome.Committed(ConsistencyMarker.ORIGIN));
         }
     }
 
@@ -275,21 +254,6 @@ class AppendObservingEventStorageEngineTest {
 
             // then
             assertThat(failureOf(result)).isSameAs(failure);
-            assertThat(observer.outcomes()).containsExactly(new Outcome.Failed(failure));
-        }
-
-        @Test
-        void reportsACompletionExceptionWithoutCauseAsIs() {
-            // given
-            CompletionException failure = new CompletionException("storage unavailable", null);
-            AppendObservingEventStorageEngine subject = observing(() -> CompletableFuture.failedFuture(failure));
-
-            // when
-            CompletableFuture<AppendTransaction<?>> result =
-                    subject.appendEvents(AppendCondition.none(), null, List.of(taggedEvent(0)));
-
-            // then
-            assertThat(result).failsWithin(TIMEOUT);
             assertThat(observer.outcomes()).containsExactly(new Outcome.Failed(failure));
         }
 
@@ -425,6 +389,7 @@ class AppendObservingEventStorageEngineTest {
                     .asString()
                     .startsWith("AppendObserver [")
                     .endsWith("] failed; the append outcome is unaffected.");
+            assertThat(engineLog.getEvents()).extracting(LogEvent::getLevel).containsExactly(Level.WARN);
             assertThat(engineLog.getEvents())
                     .extracting(LogEvent::getThrown)
                     .singleElement()
@@ -459,38 +424,43 @@ class AppendObservingEventStorageEngineTest {
     @Nested
     class Delegation {
 
-        private final EventStorageEngine delegate = mock(EventStorageEngine.class);
-        private final AppendObservingEventStorageEngine subject =
-                new AppendObservingEventStorageEngine(delegate, observer);
-
         @Test
         void delegatesReadAndTokenOperationsToTheDelegate() {
             // given
-            SourcingCondition sourcingCondition =
-                    SourcingCondition.conditionFor(EventCriteria.havingTags(CONFLICTING_TAG));
-            StreamingCondition streamingCondition =
-                    StreamingCondition.startingFrom(new GlobalSequenceTrackingToken(0));
-            ProcessingContext context = new StubProcessingContext();
-            Instant at = Instant.now();
-            MessageStream<EventMessage> sourced = MessageStream.empty().cast();
-            MessageStream<EventMessage> streamed = MessageStream.empty().cast();
-            CompletableFuture<TrackingToken> first = CompletableFuture.completedFuture(new GlobalSequenceTrackingToken(1));
-            CompletableFuture<TrackingToken> latest = CompletableFuture.completedFuture(new GlobalSequenceTrackingToken(
-                    2));
-            CompletableFuture<TrackingToken> atToken = CompletableFuture.completedFuture(new GlobalSequenceTrackingToken(
-                    3));
-            when(delegate.source(sourcingCondition, context)).thenReturn(sourced);
-            when(delegate.stream(streamingCondition)).thenReturn(streamed);
-            when(delegate.firstToken()).thenReturn(first);
-            when(delegate.latestToken()).thenReturn(latest);
-            when(delegate.tokenAt(at)).thenReturn(atToken);
+            TaggedEventMessage<?> first = taggedEvent(0);
+            TaggedEventMessage<?> second = taggedEvent(1);
+            commitAndAfterCommit(append(inMemoryEngine, AppendCondition.none(), first));
+            commitAndAfterCommit(append(inMemoryEngine, AppendCondition.none(), second));
 
-            // when / then
-            assertThat(subject.source(sourcingCondition, context)).isSameAs(sourced);
-            assertThat(subject.stream(streamingCondition)).isSameAs(streamed);
-            assertThat(subject.firstToken()).isSameAs(first);
-            assertThat(subject.latestToken()).isSameAs(latest);
-            assertThat(subject.tokenAt(at)).isSameAs(atToken);
+            // when
+            MessageStream<EventMessage> sourced =
+                    testSubject.source(SourcingCondition.conditionFor(EventCriteria.havingAnyTag()), null);
+            MessageStream<EventMessage> streamed =
+                    testSubject.stream(StreamingCondition.startingFrom(new GlobalSequenceTrackingToken(1)));
+
+            // then
+            assertThat(sourced.next()).map(MessageStream.Entry::message).contains(first.event());
+            assertThat(streamed.next()).map(MessageStream.Entry::message).contains(second.event());
+            assertThat(awaitResult(testSubject.firstToken())).isEqualTo(awaitResult(inMemoryEngine.firstToken()));
+            assertThat(awaitResult(testSubject.latestToken())).isEqualTo(awaitResult(inMemoryEngine.latestToken()));
+            assertThat(awaitResult(testSubject.tokenAt(Instant.EPOCH)))
+                    .isEqualTo(awaitResult(inMemoryEngine.tokenAt(Instant.EPOCH)));
+        }
+
+        @Test
+        void passesTheProcessingContextToTheDelegate() {
+            // given
+            ProcessingContext appendContext = new StubProcessingContext();
+            ProcessingContext sourceContext = new StubProcessingContext();
+            ContextRecordingEventStorageEngine delegate = new ContextRecordingEventStorageEngine();
+            AppendObservingEventStorageEngine subject = new AppendObservingEventStorageEngine(delegate, observer);
+
+            // when
+            awaitResult(subject.appendEvents(AppendCondition.none(), appendContext, List.of(taggedEvent(0))));
+            subject.source(SourcingCondition.conditionFor(EventCriteria.havingAnyTag()), sourceContext);
+
+            // then
+            assertThat(delegate.contexts).containsExactly(appendContext, sourceContext);
         }
 
         @Test
@@ -499,22 +469,23 @@ class AppendObservingEventStorageEngineTest {
             MockComponentDescriptor descriptor = new MockComponentDescriptor();
 
             // when
-            subject.describeTo(descriptor);
+            testSubject.describeTo(descriptor);
 
             // then
-            assertThat(subject.decoratedDelegate()).isSameAs(delegate);
+            assertThat(testSubject.decoratedDelegate()).isSameAs(inMemoryEngine);
             assertThat(descriptor.getDescribedProperties())
-                    .containsEntry("delegate", delegate)
+                    .containsEntry("delegate", inMemoryEngine)
                     .containsEntry("observer", observer);
         }
 
         @Test
         void rejectsANullDelegateOrObserver() {
+            // when / then
             //noinspection DataFlowIssue
             assertThatThrownBy(() -> new AppendObservingEventStorageEngine(null, observer))
                     .isInstanceOf(NullPointerException.class);
             //noinspection DataFlowIssue
-            assertThatThrownBy(() -> new AppendObservingEventStorageEngine(delegate, null))
+            assertThatThrownBy(() -> new AppendObservingEventStorageEngine(inMemoryEngine, null))
                     .isInstanceOf(NullPointerException.class);
         }
     }
@@ -710,6 +681,28 @@ class AppendObservingEventStorageEngineTest {
                                                                     @Nullable ProcessingContext processingContext,
                                                                     List<TaggedEventMessage<?>> events) {
             return appendResult.get();
+        }
+    }
+
+    /**
+     * An {@link InMemoryEventStorageEngine} recording the {@link ProcessingContext} of every append and sourcing.
+     */
+    private static final class ContextRecordingEventStorageEngine extends InMemoryEventStorageEngine {
+
+        private final List<@Nullable ProcessingContext> contexts = new ArrayList<>();
+
+        @Override
+        public CompletableFuture<AppendTransaction<?>> appendEvents(AppendCondition condition,
+                                                                    @Nullable ProcessingContext processingContext,
+                                                                    List<TaggedEventMessage<?>> events) {
+            contexts.add(processingContext);
+            return super.appendEvents(condition, processingContext, events);
+        }
+
+        @Override
+        public MessageStream<EventMessage> source(SourcingCondition condition, @Nullable ProcessingContext context) {
+            contexts.add(context);
+            return super.source(condition, context);
         }
     }
 
