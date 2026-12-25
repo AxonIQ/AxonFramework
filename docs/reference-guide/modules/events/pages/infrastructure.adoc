@@ -15,7 +15,6 @@ This page covers the key infrastructure components you'll work with:
 
 Next to the infrastructure components, this chapter contains a section for:
 
-* **<<observing_appends,Observing appends>>**
 * **<<configuring_event_conversion,Event conversion>>**
 ifdef::advanced-framework[]
 * **<<distributing_events,Distributing events>>**
@@ -89,6 +88,8 @@ Useful when Axon Server is not available.
 * **`InMemoryEventStorageEngine`**: Stores events in memory.
 Ideal for testing and short-lived tools.
 Not suitable for production use.
+
+To keep track of whether your events are appended successfully, see xref:monitoring:event-store.adoc[Event Store Monitoring].
 
 ifdef::advanced-framework[]
 include::connector:partial$event-storage-engines.adoc[]
@@ -234,60 +235,6 @@ To recap, this implementation is primarily useful for:
 * Unit and integration testing.
 * Short-lived tools and utilities.
 * Development and prototyping.
-
-[#observing_appends]
-=== Observing appends
-
-When two commands make a decision based on the same events at the same time, the event store can reject the append of one of them.
-This is expected behavior, which Axon reports with an `AppendEventsTransactionRejectedException`.
-To keep track of the outcome of your appends, register the `AppendObservingEventStorageEngine` as a xref:configuration:configurer.adoc#decorators[decorator] of your `EventStorageEngine`.
-
-By default, this decorator logs every outcome at `DEBUG` level through the `LoggingAppendObserver`.
-To do something else, such as updating your metrics, register your own `AppendObserver` to replace it.
-The observer receives the events you tried to append, together with one of these outcomes:
-
-* **`Committed`**: The append succeeded.
-* **`Rejected`**: The append conflicted with another event.
-* **`Failed`**: The append failed for any other reason.
-* **`RolledBack`**: The append was rolled back, for example because another step of the same transaction failed.
-
-Note that the events may still be stored after `Failed` and `RolledBack`.
-This depends on the storage engine and the moment of the failure.
-
-The following example counts the appends per outcome:
-
-[tabs]
-====
-Configuration API::
-+
---
-[source,java]
-----
-include::example$events/infrastructure/observing/configapi/AxonConfig.java[tag=observing-appends-configapi,indent=0]
-----
---
-
-Spring Boot::
-+
---
-[source,java]
-----
-include::example$events/infrastructure/observing/springboot/AxonConfig.java[tag=observing-appends-springboot,indent=0]
-----
---
-====
-
-[NOTE]
-====
-The observer is invoked as part of the append, so keep it fast, non-blocking, and thread-safe.
-An exception thrown by the observer is logged and does not affect the append.
-====
-
-[WARNING]
-====
-The `LoggingAppendObserver` describes an event by its type, identifier, and xref:event-store-internals.adoc#tags[tags].
-It leaves out the payload and metadata, but logs event tags and exceptions as-is, so check these for sensitive data before enabling `DEBUG`.
-====
 
 [#configuring_event_conversion]
 == Configuring event conversion

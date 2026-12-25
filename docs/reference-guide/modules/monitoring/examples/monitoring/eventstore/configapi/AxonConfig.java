@@ -13,20 +13,16 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package events.infrastructure.observing.springboot;
+package monitoring.eventstore.configapi;
 
-// tag::observing-appends-springboot[]
-import org.axonframework.common.configuration.DecoratorDefinition;
+// tag::observing-appends-configapi[]
+import org.axonframework.eventsourcing.configuration.EventSourcingConfigurer;
 import org.axonframework.eventsourcing.eventstore.AppendObservation.Outcome;
 import org.axonframework.eventsourcing.eventstore.AppendObserver;
 import org.axonframework.eventsourcing.eventstore.AppendObservingEventStorageEngine;
-import org.axonframework.eventsourcing.eventstore.EventStorageEngine;
-import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Configuration;
 
 import java.util.concurrent.atomic.LongAdder;
 
-@Configuration
 public class AxonConfig {
 
     private final LongAdder committedAppends = new LongAdder();
@@ -34,21 +30,18 @@ public class AxonConfig {
     private final LongAdder failedAppends = new LongAdder();
     private final LongAdder rolledBackAppends = new LongAdder();
 
-    @Bean
-    public DecoratorDefinition<EventStorageEngine, AppendObservingEventStorageEngine> appendObservation() {
-        return AppendObservingEventStorageEngine.decoratorDefinition();
-    }
-
-    @Bean
-    public AppendObserver appendOutcomeCounter() {
-        return observation -> {
-            switch (observation.outcome()) {
-                case Outcome.Committed committed -> committedAppends.increment();
-                case Outcome.Rejected rejected -> rejectedAppends.increment();
-                case Outcome.Failed failed -> failedAppends.increment();
-                case Outcome.RolledBack rolledBack -> rolledBackAppends.increment();
-            }
-        };
+    public void configureAppendObservation(EventSourcingConfigurer configurer) {
+        configurer.componentRegistry(registry -> registry
+                .registerComponent(AppendObserver.class, config -> observation -> {
+                    switch (observation.outcome()) {
+                        case Outcome.Committed committed -> committedAppends.increment();
+                        case Outcome.Rejected rejected -> rejectedAppends.increment();
+                        case Outcome.Failed failed -> failedAppends.increment();
+                        case Outcome.RolledBack rolledBack -> rolledBackAppends.increment();
+                    }
+                })
+                .registerDecorator(AppendObservingEventStorageEngine.decoratorDefinition())
+        );
     }
 }
-// end::observing-appends-springboot[]
+// end::observing-appends-configapi[]

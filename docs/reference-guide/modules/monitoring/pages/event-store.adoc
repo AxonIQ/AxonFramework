@@ -1,0 +1,61 @@
+= Event Store Monitoring
+:navtitle: Event Store Monitoring
+
+When your application uses an xref:events:infrastructure.adoc#event_store[event store], the events you publish are appended to it.
+By monitoring the outcome of these appends, you can see how often they succeed, fail, or are rejected.
+
+[#append_outcomes]
+== Append outcomes
+
+When two commands make a decision based on the same events at the same time, the event store can reject the append of one of them.
+This is expected behavior, which Axon reports with an `AppendEventsTransactionRejectedException`.
+The xref:events:event-store-internals.adoc#conditions[append condition] determines when events conflict.
+
+To keep track of the outcome of your appends, register the `AppendObservingEventStorageEngine` as a xref:configuration:configurer.adoc#decorators[decorator] of your `EventStorageEngine`.
+By default, this decorator logs every outcome at `DEBUG` level through the `LoggingAppendObserver`.
+To do something else, such as updating your metrics, register your own `AppendObserver` to replace it.
+The observer receives the events you tried to append, together with one of these outcomes:
+
+* **`Committed`**: The append succeeded.
+* **`Rejected`**: The append conflicted with another event.
+* **`Failed`**: The append failed for any other reason.
+* **`RolledBack`**: The append was rolled back, for example because another step of the same transaction failed.
+
+Note that the events may still be stored after `Failed` and `RolledBack`.
+This depends on the storage engine and the moment of the failure.
+
+The following example counts the appends per outcome:
+
+[tabs]
+====
+Configuration API::
++
+--
+[source,java]
+----
+include::example$monitoring/eventstore/configapi/AxonConfig.java[tag=observing-appends-configapi,indent=0]
+----
+--
+
+Spring Boot::
++
+--
+[source,java]
+----
+include::example$monitoring/eventstore/springboot/AxonConfig.java[tag=observing-appends-springboot,indent=0]
+----
+--
+====
+
+[NOTE]
+====
+The observer is invoked as part of the append, so keep it fast, non-blocking, and thread-safe.
+An `Exception` thrown by the observer is logged and does not affect the append.
+An `Error` is not caught, and can make the append look failed although the events are stored.
+====
+
+[WARNING]
+====
+The `LoggingAppendObserver` describes an event by its type, identifier, and xref:events:event-store-internals.adoc#tags[tags].
+It leaves out the payload and metadata, but logs event tags, the xref:events:event-store-internals.adoc#conditions[append condition], and exceptions as-is, so check these for sensitive data before enabling `DEBUG`.
+====
