@@ -187,12 +187,18 @@ public class DefaultComponentRegistry implements ComponentRegistry {
     }
 
     @Override
-    public ComponentRegistry registerEnhancer(ConfigurationEnhancer enhancer) {
-        logger.debug("Registering enhancer [{}].", enhancer.getClass().getSimpleName());
-        ConfigurationEnhancer previous = this.enhancers.put(enhancer.getClass().getName(), enhancer);
+    public ComponentRegistry registerEnhancer(String name, ConfigurationEnhancer enhancer) {
+        // Check directly rather than calling org.axonframework.common.Assert to satisfy ArchitectureTest.
+        //noinspection ConstantValue
+        if (name == null || name.isEmpty()) {
+            throw new IllegalArgumentException("The enhancer name must not be null or empty.");
+        }
+        requireNonNull(enhancer, "The ConfigurationEnhancer must not be null.");
+        logger.debug("Registering enhancer [{}] under name [{}].", enhancer.getClass().getSimpleName(), name);
+        ConfigurationEnhancer previous = this.enhancers.put(name, enhancer);
         if (previous != null) {
-            logger.warn("Duplicate Configuration Enhancer registration dedicated. Replaced enhancer of type [{}].",
-                        enhancer.getClass().getSimpleName());
+            logger.warn("Duplicate Configuration Enhancer registration detected. Replaced enhancer under name [{}].",
+                        name);
         }
         return this;
     }

@@ -1228,6 +1228,28 @@ public abstract class ApplicationConfigurerTestSuite<C extends ApplicationConfig
         }
 
         @Test
+        protected void registerEnhancerWithNullNameThrowsIllegalArgumentException() {
+            //noinspection DataFlowIssue
+            assertThrows(IllegalArgumentException.class,
+                         () -> testSubject.componentRegistry(cr -> cr.registerEnhancer(null, registry -> {
+                         })));
+        }
+
+        @Test
+        protected void registerEnhancerWithEmptyNameThrowsIllegalArgumentException() {
+            assertThrows(IllegalArgumentException.class,
+                         () -> testSubject.componentRegistry(cr -> cr.registerEnhancer("", registry -> {
+                         })));
+        }
+
+        @Test
+        protected void registerNamedEnhancerThrowsNullPointerExceptionForNullEnhancer() {
+            //noinspection DataFlowIssue
+            assertThrows(NullPointerException.class,
+                         () -> testSubject.componentRegistry(cr -> cr.registerEnhancer("custom-name", null)));
+        }
+
+        @Test
         protected void registeredEnhancersAreInvokedDuringBuild() {
             AtomicBoolean invoked = new AtomicBoolean(false);
 
@@ -1379,6 +1401,143 @@ public abstract class ApplicationConfigurerTestSuite<C extends ApplicationConfig
             assertFalse(firstRegistration.get());
             assertFalse(secondRegistration.get());
             assertTrue(thirdRegistration.get());
+        }
+
+        @Test
+        protected void registeringSameEnhancerTypeWithDifferentNamesInvokesAllRegistrations() {
+            // given
+            AtomicBoolean firstInvoked = new AtomicBoolean(false);
+            AtomicBoolean secondInvoked = new AtomicBoolean(false);
+            AtomicBoolean thirdInvoked = new AtomicBoolean(false);
+
+            testSubject.componentRegistry(
+                    cr -> cr.registerEnhancer("first", new TestConfigurationEnhancer(firstInvoked))
+                            .registerEnhancer("second", new TestConfigurationEnhancer(secondInvoked))
+                            .registerEnhancer("third", new TestConfigurationEnhancer(thirdInvoked))
+            );
+
+            // when
+            buildConfiguration();
+
+            // then
+            assertTrue(firstInvoked.get());
+            assertTrue(secondInvoked.get());
+            assertTrue(thirdInvoked.get());
+        }
+
+        @Test
+        protected void registeringEnhancersWithSameNameReplacesPreviousRegistration() {
+            // given
+            AtomicBoolean firstInvoked = new AtomicBoolean(false);
+            AtomicBoolean secondInvoked = new AtomicBoolean(false);
+
+            testSubject.componentRegistry(
+                    cr -> cr.registerEnhancer("shared-name", new TestConfigurationEnhancer(firstInvoked))
+                            .registerEnhancer("shared-name", registry -> secondInvoked.set(true))
+            );
+
+            // when
+            buildConfiguration();
+
+            // then
+            assertFalse(firstInvoked.get());
+            assertTrue(secondInvoked.get());
+        }
+
+        @Test
+        protected void registeringNamedEnhancerWithClassNameReplacesUnnamedEnhancer() {
+            // given
+            AtomicBoolean originalInvoked = new AtomicBoolean(false);
+            AtomicBoolean replacementInvoked = new AtomicBoolean(false);
+
+            testSubject.componentRegistry(
+                    cr -> cr.registerEnhancer(new TestConfigurationEnhancer(originalInvoked))
+                            .registerEnhancer(TestConfigurationEnhancer.class.getName(),
+                                              registry -> replacementInvoked.set(true))
+            );
+
+            // when
+            buildConfiguration();
+
+            // then
+            assertFalse(originalInvoked.get());
+            assertTrue(replacementInvoked.get());
+        }
+
+        @Test
+        protected void registeringUnnamedEnhancerReplacesNamedEnhancerWithClassName() {
+            // given
+            AtomicBoolean namedInvoked = new AtomicBoolean(false);
+            AtomicBoolean unnamedInvoked = new AtomicBoolean(false);
+
+            testSubject.componentRegistry(
+                    cr -> cr.registerEnhancer(TestConfigurationEnhancer.class.getName(),
+                                              registry -> namedInvoked.set(true))
+                            .registerEnhancer(new TestConfigurationEnhancer(unnamedInvoked))
+            );
+
+            // when
+            buildConfiguration();
+
+            // then
+            assertFalse(namedInvoked.get());
+            assertTrue(unnamedInvoked.get());
+        }
+
+        @Test
+        protected void namedEnhancersAreInvokedBasedOnDefinedOrder() {
+            // given
+            ConfigurationEnhancer enhancerWithLowOrder = spy(new ConfigurationEnhancer() {
+                @Override
+                public void enhance(@NonNull ComponentRegistry registry) {
+                    // Not important, so do nothing.
+                }
+
+                @Override
+                public int order() {
+                    return -42;
+                }
+            });
+            ConfigurationEnhancer enhancerWithHighOrder = spy(new ConfigurationEnhancer() {
+                @Override
+                public void enhance(@NonNull ComponentRegistry registry) {
+                    // Not important, so do nothing.
+                }
+
+                @Override
+                public int order() {
+                    return 42;
+                }
+            });
+            testSubject.componentRegistry(cr -> cr.registerEnhancer("high", enhancerWithHighOrder)
+                                                  .registerEnhancer("low", enhancerWithLowOrder));
+
+            // when
+            buildConfiguration();
+
+            // then
+            InOrder enhancementOrder = inOrder(enhancerWithLowOrder, enhancerWithHighOrder);
+            enhancementOrder.verify(enhancerWithLowOrder).enhance(any());
+            enhancementOrder.verify(enhancerWithHighOrder).enhance(any());
+        }
+
+        @Test
+        protected void enhancerCanRegisterNamedEnhancer() {
+            // given
+            AtomicBoolean firstInvoked = new AtomicBoolean(false);
+            AtomicBoolean secondInvoked = new AtomicBoolean(false);
+
+            testSubject.componentRegistry(cr -> cr.registerEnhancer("parent", registry -> {
+                registry.registerEnhancer("first", new TestConfigurationEnhancer(firstInvoked));
+                registry.registerEnhancer("second", new TestConfigurationEnhancer(secondInvoked));
+            }));
+
+            // when
+            buildConfiguration();
+
+            // then
+            assertTrue(firstInvoked.get());
+            assertTrue(secondInvoked.get());
         }
 
         @Test
@@ -1781,6 +1940,26 @@ public abstract class ApplicationConfigurerTestSuite<C extends ApplicationConfig
                 assertEquals(new TestComponent("first"), config.getComponent(TestComponent.class, "first"));
                 assertFalse(config.getOptionalComponent(TestComponent.class, "target").isPresent(),
                             "TargetEnhancer's component should not exist");
+            }
+
+            @Test
+            protected void disableEnhancerByClassDisablesAllNamedEnhancersOfThatType() {
+                // given
+                AtomicBoolean firstInvoked = new AtomicBoolean(false);
+                AtomicBoolean secondInvoked = new AtomicBoolean(false);
+
+                testSubject.componentRegistry(
+                        cr -> cr.registerEnhancer("first", new TestConfigurationEnhancer(firstInvoked))
+                                .registerEnhancer("second", new TestConfigurationEnhancer(secondInvoked))
+                                .disableEnhancer(TestConfigurationEnhancer.class)
+                );
+
+                // when
+                buildConfiguration();
+
+                // then
+                assertFalse(firstInvoked.get());
+                assertFalse(secondInvoked.get());
             }
 
             @Test
