@@ -84,8 +84,8 @@
         <!-- Conversion -->
         <avro.version>1.12.2</avro.version>
         <dom4j.version>2.2.0</dom4j.version>
-        <jackson.version>3.3.0</jackson.version>
-        <jackson2.version>2.23.0</jackson2.version>
+        <jackson.version>3.3.1</jackson.version>
+        <jackson2.version>2.23.1</jackson2.version>
         <!-- Spring -->
         <spring.version>6.2.19</spring.version>
         <spring.boot.version>3.5.16</spring.boot.version>

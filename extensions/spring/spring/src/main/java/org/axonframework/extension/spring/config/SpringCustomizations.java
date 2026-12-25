@@ -21,12 +21,14 @@ import org.axonframework.common.AxonThreadFactory;
 import org.axonframework.common.StringUtils;
 import org.axonframework.common.configuration.AmbiguousComponentMatchException;
 import org.axonframework.common.configuration.Configuration;
+import org.axonframework.extension.spring.config.EventProcessorSettings.PooledEventProcessorSettings.InitialToken;
 import org.axonframework.messaging.core.SubscribableEventSource;
 import org.axonframework.messaging.core.sequencing.SequencingPolicy;
 import org.axonframework.messaging.core.unitofwork.UnitOfWorkFactory;
 import org.axonframework.messaging.eventhandling.EventMessage;
 import org.axonframework.messaging.eventhandling.processing.streaming.pooled.PooledStreamingEventProcessorConfiguration;
 import org.axonframework.messaging.eventhandling.processing.streaming.pooled.PooledStreamingEventProcessorModule;
+import org.axonframework.messaging.eventhandling.processing.streaming.token.ReplayToken;
 import org.axonframework.messaging.eventhandling.processing.streaming.token.store.TokenStore;
 import org.axonframework.messaging.eventhandling.processing.subscribing.SubscribingEventProcessorConfiguration;
 import org.axonframework.messaging.eventhandling.processing.subscribing.SubscribingEventProcessorModule;
@@ -34,7 +36,6 @@ import org.axonframework.messaging.eventstreaming.StreamableEventSource;
 import org.jspecify.annotations.Nullable;
 
 import java.util.concurrent.Executors;
-import java.util.concurrent.ScheduledExecutorService;
 import java.util.function.Supplier;
 
 /**
@@ -159,24 +160,40 @@ interface SpringCustomizations {
         @Override
         public PooledStreamingEventProcessorConfiguration apply(
                 Configuration configuration,
-                PooledStreamingEventProcessorConfiguration eventProcessorConfiguration) {
-            String executorName = "WorkPackage[" + name + "]";
-            Supplier<ScheduledExecutorService> scheduledExecutorService = () -> Executors.newScheduledThreadPool(
-                    settings.threadCount(),
-                    new AxonThreadFactory(executorName)
-            );
-
-            var unitOfWorkFactory = getComponent(configuration, UnitOfWorkFactory.class, null, null);
+                PooledStreamingEventProcessorConfiguration eventProcessorConfiguration
+        ) {
+            UnitOfWorkFactory unitOfWorkFactory = getComponent(configuration, UnitOfWorkFactory.class, null, null);
             require(unitOfWorkFactory != null,
                     "Could not find a mandatory UnitOfWorkFactory for event processor '" + name + "'.");
 
-            var result = eventProcessorConfiguration
-                    .workerExecutor(scheduledExecutorService)
-                    .tokenClaimInterval(settings.tokenClaimIntervalInMillis())
-                    .claimExtensionThreshold(settings.claimExtensionThresholdInMillis())
-                    .batchSize(settings.batchSize())
-                    .initialSegmentCount(settings.initialSegmentCount())
-                    .unitOfWorkFactory(unitOfWorkFactory);
+            PooledStreamingEventProcessorConfiguration result =
+                    eventProcessorConfiguration.unitOfWorkFactory(unitOfWorkFactory);
+            // Only applied settings that are set, so a customization is never overwritten by a built-in default.
+            Integer threadCount = settings.threadCount();
+            if (threadCount != null) {
+                String executorName = "WorkPackage[" + name + "]";
+                result = result.workerExecutor(
+                        () -> Executors.newScheduledThreadPool(threadCount, new AxonThreadFactory(executorName))
+                );
+            }
+            Long tokenClaimInterval = settings.tokenClaimIntervalInMillis();
+            if (tokenClaimInterval != null) {
+                result = result.tokenClaimInterval(tokenClaimInterval);
+            }
+            Long claimExtensionThreshold = settings.claimExtensionThresholdInMillis();
+            if (claimExtensionThreshold != null) {
+                result = result.claimExtensionThreshold(claimExtensionThreshold);
+            }
+            Integer batchSize = settings.batchSize();
+            if (batchSize != null) {
+                result = result.batchSize(batchSize);
+            }
+            Integer initialSegmentCount = settings.initialSegmentCount();
+            if (initialSegmentCount != null) {
+                result = result.initialSegmentCount(initialSegmentCount);
+            }
+
+            result = applyInitialToken(result);
 
             if (settings.coordinatorClaimExtension()) {
                 // Only applied when enabled, so a customization applied elsewhere that enables it is never undone.
@@ -227,6 +244,27 @@ interface SpringCustomizations {
             }
 
             return result;
+        }
+
+        /**
+         * Applies the {@link EventProcessorSettings.PooledEventProcessorSettings#initialToken() initial token} setting.
+         * <p>
+         * Leaves the configuration untouched for {@link InitialToken.Named#DEFAULT}, so that
+         * customizations applied elsewhere keep deciding the initial token.
+         */
+        private PooledStreamingEventProcessorConfiguration applyInitialToken(
+                PooledStreamingEventProcessorConfiguration configuration
+        ) {
+            return switch (settings.initialToken()) {
+                case InitialToken.Named.DEFAULT -> configuration;
+                case InitialToken.Named.FIRST -> configuration.initialToken(
+                        source -> source.firstToken(null).thenApply(ReplayToken::createReplayToken)
+                );
+                case InitialToken.Named.LATEST ->
+                        configuration.initialToken(source -> source.latestToken(null));
+                case InitialToken.AtTimestamp atTimestamp ->
+                        configuration.initialToken(source -> source.tokenAt(atTimestamp.timestamp(), null));
+            };
         }
     }
 

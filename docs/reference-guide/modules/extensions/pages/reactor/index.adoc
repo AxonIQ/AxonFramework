@@ -1,4 +1,4 @@
-:navtitle: Reactor Extension
+:navtitle: Reactor
 = Reactor
 
 Overlooking Axon Framework's architecture, you can notice that in general systems using the framework are "Message Driven", "Responsive", "Resilient" and "Elastic".

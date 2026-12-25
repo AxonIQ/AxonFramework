@@ -235,8 +235,9 @@ public interface Span {
      * {@link SpanScope#addToContext(ProcessingContext, SpanScope)}) so the operation's own children -- including those
      * created in asynchronous continuations -- parent under this span, executes the operation's synchronous frame
      * within the scope (via {@link SpanScope#within(Supplier)}), and ends the span when the returned stream terminates:
-     * on normal completion, or on an error (recorded on the span first). A synchronous failure of the operation itself
-     * is recorded, the span ended, and the throwable rethrown.
+     * on normal completion, on an error (recorded on the span first), or when the consumer closes the stream. The last
+     * case includes a consumer that stops after the last entry without reading on to observe the end of the stream. A
+     * synchronous failure of the operation itself is recorded, the span ended, and the throwable rethrown.
      * <p>
      * When {@code context} is non-{@code null}, a close-only leak backstop is also registered via
      * {@link ProcessingContext#doFinally}: should the framework abandon the returned stream before it terminates, the
@@ -284,7 +285,7 @@ public interface Span {
                                   scope.close();
                                   return MessageStream.failed(error);
                               })
-                              .onComplete(scope::close),
+                              .onClose(scope::close),
                         scope);
             });
         } catch (Throwable t) {
