@@ -272,6 +272,20 @@ class AppendObservingEventStorageEngineTest {
         }
 
         @Test
+        void reportsAndRethrowsACompletionExceptionWithoutACause() {
+            // given
+            CompletionException failure = new CompletionException("storage unavailable", null);
+            AppendObservingEventStorageEngine subject = observing(() -> {
+                throw failure;
+            });
+
+            // when / then
+            assertThatThrownBy(() -> subject.appendEvents(AppendCondition.none(), null, List.of(taggedEvent(0))))
+                    .isSameAs(failure);
+            assertThat(observer.outcomes()).containsExactly(new Outcome.Failed(failure));
+        }
+
+        @Test
         void reportsFailedWhenTheCommitFails() {
             // given
             IllegalStateException failure = new IllegalStateException("commit failed");
