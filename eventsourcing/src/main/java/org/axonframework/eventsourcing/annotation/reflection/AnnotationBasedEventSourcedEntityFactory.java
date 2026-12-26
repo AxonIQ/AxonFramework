@@ -31,6 +31,7 @@ import org.axonframework.messaging.core.annotation.PayloadParameterResolver;
 import org.axonframework.messaging.core.unitofwork.ProcessingContext;
 import org.axonframework.messaging.eventhandling.EventMessage;
 import org.axonframework.messaging.eventhandling.conversion.EventConverter;
+import org.axonframework.modelling.annotation.DefaultStateRequest;
 import org.jspecify.annotations.Nullable;
 
 import java.lang.reflect.Constructor;
@@ -389,7 +390,8 @@ public class AnnotationBasedEventSourcedEntityFactory<E, ID> implements EventSou
         }
 
         private @Nullable E invoke(ID id, @Nullable EventMessage firstEventMessage, ProcessingContext context) {
-            if (noOp || (!forced && isNoArgOrIdBasedCreatorWithoutFirstEvent(firstEventMessage))) {
+            boolean createWithoutEvent = forced || DefaultStateRequest.find(context, entityType, id) != null;
+            if (noOp || (!createWithoutEvent && isNoArgOrIdBasedCreatorWithoutFirstEvent(firstEventMessage))) {
                 return null;
             }
 
@@ -435,7 +437,8 @@ public class AnnotationBasedEventSourcedEntityFactory<E, ID> implements EventSou
          * <p>
          * The {@link #invoke(Object, EventMessage, ProcessingContext)} operation ignores this outcome for
          * {@link ForcedEntityCreator}-annotated creators, since those are invoked regardless of whether a first event
-         * is present.
+         * is present, and for loads asking for the default state through
+         * {@link org.axonframework.modelling.annotation.InjectEntity#defaultState()}.
          *
          * @param firstEventMessage the first {@link EventMessage}, if any, for the entity that is about to be
          *                          constructed

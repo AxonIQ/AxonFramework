@@ -124,6 +124,9 @@ Besides beans, decorators, and enhancers, several parts of the auto-configuratio
 |`axon.converter.general` / `axon.converter.messages` / `axon.converter.events`
 |Selects the `Converter` implementation used for general data (such as snapshots), message payloads, and event payloads respectively.
 
+|`axon.inject-entity.default-state`
+|Whether `@InjectEntity` parameters receive the default state of an entity without events: `enabled` or `disabled`. Defaults to `disabled`. See xref:commands:entities/stateful-command-handler.adoc#default_state_application_wide[Setting an application-wide default].
+
 |`axon.timeout.*`
 |Enables and tunes timeouts for transactions and message handlers (commands, events, queries, and deadlines).
 

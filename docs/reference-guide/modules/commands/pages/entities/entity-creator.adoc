@@ -99,3 +99,13 @@ include::example$commands/entities/entitycreator/firstevent/CourseEntity.java[ta
 
 <1> Axon invokes this constructor with the first event when sourcing the entity.
 Combine with an `@InjectEntityId`-annotated parameter when both the event and the identifier are needed at construction time.
+
+[#combining_creators]
+=== Combining with a creator that needs no event
+
+An entity with a first-event-based creator can also have a no-argument or identifier-based creator.
+A handler that asks for the xref:commands:entities/stateful-command-handler.adoc#default_state[default state] receives what the latter builds, and the first event it appends is then applied to that instance.
+In that message, Axon does **not** call the first-event-based creator.
+Later messages source the entity with the first-event-based creator, after which Axon calls the event sourcing handler for that same event.
+
+To end up in the same state both ways, make the full state change in the event sourcing handler, and not in the first-event-based creator.

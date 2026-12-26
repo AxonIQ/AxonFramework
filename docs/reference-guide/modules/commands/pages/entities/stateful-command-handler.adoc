@@ -71,6 +71,7 @@ If no entity can be found for the resolved identifier, Axon throws an `EntityNot
 Note that this existence check applies regardless of how the entity's `@EntityCreator` (applicable to event-sourced entities **only**, as detailed further xref:commands:entities/entity-creator.adoc[here]) constructs it.
 Even a no-arg or identifier-based creator, which do not need a preceding event to produce an instance, only create said entity if that instance actually exists.
 The same holds for `ManagedEntity.entity()`, for which the behavior is further explained xref:inject_managed_entity[here].
+To receive what such a creator builds instead, see <<default_state>>.
 
 Annotate the parameter with **any** annotation matching `@Nullable` to opt out having the `EntityNotFoundException` thrown whenever the entity does not exist.
 In doing so, you can effectively opt **into** create-or-update semantics instead.
@@ -137,6 +138,75 @@ include::example$commands/entities/statefulcommandhandler/GiftCardCreateIfMissin
 ----
 
 `Optional<ManagedEntity<ID, GiftCard>>` is not a valid parameter type: since the wrapper is never `null`, wrapping it in an `Optional` would never be empty, so Axon rejects such a parameter when configuring the handler.
+
+[#default_state]
+=== Starting from the default state
+
+Many entities have a meaningful state before their first event: a gift card without events has a balance of zero, and a dwelling without events is not built.
+Set `defaultState` to `DefaultState.ENABLED` to receive that state, so the handler has no missing entity to deal with:
+
+[source,java]
+----
+include::example$commands/entities/statefulcommandhandler/DefaultStateGiftCardHandler.java[tag=default-state-handler,indent=0]
+----
+
+The default state is the instance built by the entity's no-argument or identifier-based xref:commands:entities/entity-creator.adoc[creator].
+The first event the handler appends for the entity is applied to it, even when the entity has a separate creator for that event.
+Such an entity needs an event sourcing handler that makes the full state change for that event, as explained xref:commands:entities/entity-creator.adoc#combining_creators[here].
+An entity that can only be created from its first event has no default state, so it stays missing.
+The setting has no effect on an entity that is not event sourced, because its repository decides what a missing entity is.
+
+The attribute works on every message handler that uses `@InjectEntity`, being command, query, and event handlers alike.
+It also works on `@Nullable`, `Optional`, and `ManagedEntity` parameters.
+Only the parameter that asks for the default state receives it.
+A second parameter for the same entity, or an event handler running in the same unit of work, still sees the entity as missing until an event of that entity is appended, or its state is changed through a `ManagedEntity`.
+Entities that are built regardless of events are the exception, as every parameter already receives those.
+That is the case for a `@ForcedEntityCreator`, and for a declarative entity with `EventSourcedEntityFactory.fromNoArgument` or `EventSourcedEntityFactory.fromIdentifier`.
+
+[#default_state_application_wide]
+==== Setting an application-wide default
+
+To avoid repeating the attribute, register a `DefaultState` component on the configurer of your application:
+
+[source,java]
+----
+include::example$commands/entities/statefulcommandhandler/DefaultStateConfigurer.java[tag=application-wide-default-state,indent=0]
+----
+
+In Spring Boot, set a property instead:
+
+[source,properties]
+----
+axon.inject-entity.default-state=enabled
+----
+
+The first of the following sources that has a value decides:
+
+. The `defaultState` attribute, when it is `ENABLED` or `DISABLED`.
+It overrides the application-wide default for that one parameter.
+. The `DefaultState` component, or a Spring bean of that type.
+It replaces the Spring Boot property, which is then ignored.
+. The `axon.inject-entity.default-state` property.
+. The built-in default, which is `DISABLED`.
+
+Without the attribute, a parameter has the value `INHERIT`, which means the application-wide default applies.
+`INHERIT` is not a valid application-wide default: when it is used as one, creating a handler with such a parameter fails.
+
+An application-wide `ENABLED` only affects parameters that would otherwise fail with an `EntityNotFoundException`.
+`@Nullable`, Kotlin nullable, `Optional`, and `ManagedEntity` parameters still receive a missing entity as missing.
+Set the attribute on such a parameter if it should receive the default state.
+Entities loaded through the `StateManager` do not follow the application-wide default, as it only applies to `@InjectEntity` parameters.
+
+[WARNING]
+====
+An application-wide `ENABLED` removes the check that an entity exists from every handler with a plain entity parameter.
+A handler that renames a course, for example, then runs for a course that was never created.
+Prefer the attribute, unless every handler verifies the state it receives.
+====
+
+Neither setting changes how the entity is loaded for the command handlers inside it, so an instance command handler still fails when the entity does not exist.
+An `@InjectEntity` parameter on such a handler does follow the settings.
+`DISABLED` does not undo the creation of entities that are built regardless of events, such as those with a `@ForcedEntityCreator`.
 
 [#inject_multiple_entities]
 == Injecting multiple entities
