@@ -102,6 +102,12 @@ public class SecuredMessageHandlerDefinition implements HandlerEnhancerDefinitio
     }
 
     private static Optional<Secured> findUniqueSecured(AnnotatedElement element) {
+        // The annotation distance below is 0 for the element's own annotation and for those of its super types alike.
+        MergedAnnotation<Secured> own =
+                MergedAnnotations.from(element, MergedAnnotations.SearchStrategy.DIRECT).get(Secured.class);
+        if (own.isPresent()) {
+            return Optional.of(own.synthesize());
+        }
         List<Secured> closest = MergedAnnotations.from(element, MergedAnnotations.SearchStrategy.TYPE_HIERARCHY)
                                                  .stream(Secured.class)
                                                  .filter(MergedAnnotationPredicates.firstRunOf(

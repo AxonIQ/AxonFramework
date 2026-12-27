@@ -34,6 +34,7 @@ import org.junit.jupiter.api.*;
 import org.springframework.security.access.annotation.Secured;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.axonframework.messaging.core.annotation.MessageStreamResolverUtils.resolveToStream;
 
@@ -249,6 +250,36 @@ class SecuredMessageHandlerDefinitionTest {
             // when / then
             assertThatThrownBy(() -> testSubject.wrapHandler(original))
                     .isInstanceOf(AxonConfigurationException.class);
+        }
+
+        @Test
+        void ownMethodAnnotationReplacesTheOneOfTheOverriddenInterfaceMethod() throws NoSuchMethodException {
+            // given
+            var target = new OverridesSecuredInterfaceMethod();
+            var handler = testSubject.wrapHandler(handler(OverridesSecuredInterfaceMethod.class, "handle"));
+
+            // when / then
+            assertThatCode(() -> resolve(
+                    handler.handle(message("ROLE_OWN"), new StubProcessingContext(), target)))
+                    .doesNotThrowAnyException();
+            assertThatThrownBy(() -> resolve(
+                    handler.handle(message("ROLE_A"), new StubProcessingContext(), target)))
+                    .isInstanceOf(UnauthorizedMessageException.class);
+        }
+
+        @Test
+        void ownClassAnnotationReplacesTheOneOfInterfacesAndSuperClass() throws NoSuchMethodException {
+            // given
+            var target = new OverridesSecuredTypes();
+            var handler = testSubject.wrapHandler(handler(OverridesSecuredTypes.class, "handle"));
+
+            // when / then
+            assertThatCode(() -> resolve(
+                    handler.handle(message("ROLE_OWN"), new StubProcessingContext(), target)))
+                    .doesNotThrowAnyException();
+            assertThatThrownBy(() -> resolve(
+                    handler.handle(message("ROLE_A"), new StubProcessingContext(), target)))
+                    .isInstanceOf(UnauthorizedMessageException.class);
         }
 
         @Test
@@ -515,6 +546,24 @@ class SecuredMessageHandlerDefinitionTest {
 
         @Secured("ROLE_B")
         void handle(String command);
+    }
+
+    static class OverridesSecuredInterfaceMethod implements SecuredMethodInterfaceA, SecuredMethodInterfaceB {
+
+        @Override
+        @Secured("ROLE_OWN")
+        @CommandHandler
+        public void handle(String command) {
+        }
+    }
+
+    @Secured("ROLE_OWN")
+    static class OverridesSecuredTypes extends ClassSecured implements SecuredInterfaceA, SecuredInterfaceB {
+
+        @Override
+        @CommandHandler
+        public void handle(String command) {
+        }
     }
 
     static class ImplementsCompetingSecuredMethodInterfaces
