@@ -27,6 +27,8 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
+import org.springframework.core.Ordered;
+import org.springframework.core.annotation.Order;
 
 /**
  * Autoconfiguration class that registers the Spring Security support components: the
@@ -61,12 +63,15 @@ public class SecurityAutoConfiguration {
      * Bean creation method constructing a {@link MessageAuthorizationDispatchInterceptor} for all {@link Message}
      * types, adding the {@code authorities} of the current {@code Authentication} to dispatched messages.
      * <p>
-     * Backs off when the application declares a {@code MessageAuthorizationDispatchInterceptor} itself.
+     * Backs off when the application declares a {@code MessageAuthorizationDispatchInterceptor} itself. Runs before the
+     * other dispatch interceptors, so an interceptor of the application that sets the {@code authorities} keeps the last
+     * word.
      *
      * @param properties the security properties, deciding whether the {@code username} is added too
      * @return the {@link MessageAuthorizationDispatchInterceptor} propagating the current authentication
      */
     @Bean
+    @Order(Ordered.HIGHEST_PRECEDENCE)
     @ConditionalOnMissingBean(MessageAuthorizationDispatchInterceptor.class)
     public MessageAuthorizationDispatchInterceptor<Message> messageAuthorizationDispatchInterceptor(
             SecurityProperties properties

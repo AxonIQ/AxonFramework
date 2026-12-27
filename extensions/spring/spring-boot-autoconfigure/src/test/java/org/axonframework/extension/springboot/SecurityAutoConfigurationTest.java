@@ -23,10 +23,15 @@ import org.axonframework.messaging.commandhandling.CommandMessage;
 import org.axonframework.messaging.commandhandling.annotation.CommandHandler;
 import org.axonframework.messaging.commandhandling.gateway.CommandGateway;
 import org.axonframework.messaging.core.Message;
+import org.axonframework.messaging.core.MessageDispatchInterceptor;
+import org.axonframework.messaging.core.MessageDispatchInterceptorChain;
+import org.axonframework.messaging.core.MessageStream;
 import org.axonframework.messaging.core.Metadata;
 import org.axonframework.messaging.core.annotation.HandlerEnhancerDefinition;
+import org.axonframework.messaging.core.unitofwork.ProcessingContext;
 import org.axonframework.messaging.eventhandling.processing.streaming.token.store.TokenStore;
 import org.axonframework.messaging.eventhandling.processing.streaming.token.store.inmemory.InMemoryTokenStore;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.*;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
 import org.springframework.boot.test.context.FilteredClassLoader;
@@ -39,6 +44,7 @@ import org.springframework.security.authentication.TestingAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.context.ContextConfiguration;
 
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -136,6 +142,24 @@ class SecurityAutoConfigurationTest {
         }
 
         @Test
+        void authoritiesSetByAnInterceptorOfTheApplicationAreKept() {
+            // given
+            SecurityContextHolder.getContext().setAuthentication(
+                    new TestingAuthenticationToken("alice", "credentials", "SCOPE_openid"));
+
+            new ApplicationContextRunner()
+                    .withUserConfiguration(HandlingContext.class, MappingInterceptorContext.class)
+                    .withPropertyValues("axon.eventstorage.jpa.polling-interval:0")
+                    .run(context -> {
+                        // when
+                        context.getBean(CommandGateway.class).sendAndWait(new SecuredCommand("id"));
+
+                        // then
+                        assertThat(SecuredHandler.metadata.get()).containsEntry("authorities", "ROLE_ADMIN");
+                    });
+        }
+
+        @Test
         void usernameIsOnlyAddedWhenEnabledThroughProperty() {
             // given
             SecurityContextHolder.getContext().setAuthentication(
@@ -204,6 +228,21 @@ class SecurityAutoConfigurationTest {
         @Bean
         MessageAuthorizationDispatchInterceptor<Message> customInterceptor() {
             return new MessageAuthorizationDispatchInterceptor<>(true);
+        }
+    }
+
+    public static class MappingInterceptorContext {
+
+        @Bean
+        MessageDispatchInterceptor<Message> mapsScopesToRoles() {
+            return new MessageDispatchInterceptor<>() {
+                @Override
+                public MessageStream<?> interceptOnDispatch(Message message,
+                                                            @Nullable ProcessingContext context,
+                                                            MessageDispatchInterceptorChain<Message> chain) {
+                    return chain.proceed(message.andMetadata(Map.of("authorities", "ROLE_ADMIN")), context);
+                }
+            };
         }
     }
 
