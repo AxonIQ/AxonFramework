@@ -240,6 +240,7 @@ When querying for a single object using `QueryGateway.query()`, the following qu
 * A `Mono` (from Project Reactor) of the requested type (for reactive async processing)
 * A primitive of the requested type (will be boxed)
 * An `Optional` of the requested type
+* A `Message` with the requested type as payload (to set the type or metadata of the response yourself)
 
 [NOTE]
 .Primitive Return Types
