@@ -44,7 +44,7 @@
         <axoniq-framework.version>5.4.3</axoniq-framework.version>
 
         <!-- Runtime libraries -->
-        <awaitility.version>4.4.0</awaitility.version>
+        <awaitility.version>4.4.1</awaitility.version>
         <!-- Log4j2 as the single logging solution, matching the other plain-Java examples. -->
         <log4j.version>2.26.1</log4j.version>
         <!-- Reactor Core, which this demo's own Flux usage compiles against. The QueryGateway returns a
