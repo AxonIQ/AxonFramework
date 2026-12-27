@@ -27,7 +27,9 @@ import org.axonframework.messaging.core.MessageStream;
 import org.axonframework.messaging.core.annotation.HandlerEnhancerDefinition;
 import org.axonframework.messaging.core.annotation.MessageHandlingMember;
 import org.axonframework.messaging.core.annotation.WrappedMessageHandlingMember;
+import org.axonframework.messaging.core.interception.annotation.MessageHandlerInterceptor;
 import org.axonframework.messaging.core.unitofwork.ProcessingContext;
+import org.axonframework.messaging.eventhandling.replay.annotation.ResetHandler;
 import org.springframework.core.annotation.MergedAnnotation;
 import org.springframework.core.annotation.MergedAnnotationPredicates;
 import org.springframework.core.annotation.MergedAnnotations;
@@ -63,6 +65,10 @@ import static org.axonframework.extension.spring.authorization.MessageAuthorizat
  * events that already happened, carrying the authorities of whoever published them, so guarding them would reject
  * stored events and block the entity from being sourced.
  * <p>
+ * Annotated interceptors, including exception handlers, and reset handlers are not guarded by the annotation of their
+ * class. An interceptor runs around every handler of the class, also the ones that replace the class-level authorities
+ * with their own, and a reset is triggered by the application instead of by a message carrying authorities.
+ * <p>
  * The required authorities are matched against the {@code authorities} metadata of the handled message, which is
  * trusted as-is. A message without any of the required authorities, or without {@code authorities} metadata at all,
  * is not handled and results in a {@link MessageStream#failed(Throwable) failed} {@link MessageStream} containing an
@@ -87,10 +93,16 @@ public class SecuredMessageHandlerDefinition implements HandlerEnhancerDefinitio
                        ))
                        .map(executable -> {
                            Optional<Secured> onHandler = findUniqueSecured(executable)
-                                   .or(() -> findUniqueSecured(original.declaringClass()));
+                                   .or(() -> isInterceptorOrResetHandler(executable)
+                                           ? Optional.empty() : findUniqueSecured(original.declaringClass()));
                            return secure(secure(original, onHandler), findUniqueSecured(original.payloadType()));
                        })
                        .orElse(original);
+    }
+
+    private static boolean isInterceptorOrResetHandler(Executable executable) {
+        return AnnotationUtils.isAnnotationPresent(executable, MessageHandlerInterceptor.class)
+                || AnnotationUtils.isAnnotationPresent(executable, ResetHandler.class);
     }
 
     private static <T> MessageHandlingMember<T> secure(MessageHandlingMember<T> handler, Optional<Secured> secured) {
