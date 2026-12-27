@@ -47,13 +47,13 @@ import static org.axonframework.extension.spring.authorization.MessageAuthorizat
  * A {@link HandlerEnhancerDefinition} that verifies authorization based on the {@link Secured} annotation of a message
  * handler.
  * <p>
- * The annotation is resolved in a fixed order. First the payload type the handler declares is inspected, so annotating
- * a message class secures every handler that declares that class. Handlers that declare another representation of the
- * message, such as a {@code JsonNode} or {@code Map}, or no payload at all, are not secured through the payload type.
- * When the payload type does not carry the annotation, the handler method itself is inspected, including the methods
- * it overrides or implements in super types. Finally, the class declaring the handler is inspected, including its
- * super classes and interfaces. The first annotation found wins, so a payload-level {@code @Secured} replaces, rather
- * than adds to, a method-level or class-level one.
+ * Two checks apply. The first is the {@code @Secured} of the payload type the handler declares, so annotating a message
+ * class secures every handler that declares that class. Handlers that declare another representation of the message,
+ * such as a {@code JsonNode} or {@code Map}, or no payload at all, are not secured through the payload type.
+ * The second is the {@code @Secured} of the handler. The handler method is inspected first, including the methods it
+ * overrides or implements in super types, then the class declaring the handler, including its super classes and
+ * interfaces. The first annotation found wins, so a method-level {@code @Secured} replaces a class-level one.
+ * When both the payload type and the handler carry the annotation, a message must satisfy both.
  * <p>
  * Like Spring Security, competing annotations are rejected: when several interfaces or super types at the same level
  * declare {@code @Secured} with different authorities, wrapping the handler fails with an
@@ -85,20 +85,17 @@ public class SecuredMessageHandlerDefinition implements HandlerEnhancerDefinitio
                        .filter(executable -> !AnnotationUtils.isAnnotationPresent(
                                executable, EventSourcingHandler.class
                        ))
-                       .flatMap(executable -> findSecured(
-                               executable, original.declaringClass(), original.payloadType()
-                       ))
-                       .map(secured -> (MessageHandlingMember<T>) new SecuredMessageHandlingMember<>(
-                               original, secured.value()
-                       ))
+                       .map(executable -> {
+                           Optional<Secured> onHandler = findUniqueSecured(executable)
+                                   .or(() -> findUniqueSecured(original.declaringClass()));
+                           return secure(secure(original, onHandler), findUniqueSecured(original.payloadType()));
+                       })
                        .orElse(original);
     }
 
-    private static Optional<Secured> findSecured(Executable executable,
-                                                 Class<?> declaringClass,
-                                                 Class<?> payloadType) {
-        return findUniqueSecured(payloadType).or(() -> findUniqueSecured(executable))
-                                             .or(() -> findUniqueSecured(declaringClass));
+    private static <T> MessageHandlingMember<T> secure(MessageHandlingMember<T> handler, Optional<Secured> secured) {
+        return secured.<MessageHandlingMember<T>>map(s -> new SecuredMessageHandlingMember<>(handler, s.value()))
+                      .orElse(handler);
     }
 
     private static Optional<Secured> findUniqueSecured(AnnotatedElement element) {
