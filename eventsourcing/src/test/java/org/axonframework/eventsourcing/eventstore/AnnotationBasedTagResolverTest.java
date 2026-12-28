@@ -23,6 +23,7 @@ import org.axonframework.messaging.eventhandling.EventMessage;
 import org.axonframework.messaging.eventhandling.GenericEventMessage;
 import org.axonframework.messaging.eventstreaming.Tag;
 import org.jspecify.annotations.NonNull;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.*;
 
 import java.lang.annotation.ElementType;
@@ -30,6 +31,7 @@ import java.lang.annotation.Repeatable;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
+import java.lang.reflect.Member;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashMap;
@@ -1368,5 +1370,60 @@ class AnnotationBasedTagResolverTest {
 
     private EventMessage anEventMessage(Object payload) {
         return new GenericEventMessage(new MessageType("event"), payload);
+    }
+
+    @Nested
+    class SubclassTests {
+
+        static class PrefixingTagResolver extends AnnotationBasedTagResolver {
+
+            @Nullable
+            @Override
+            protected Object readValue(Member member, Object payload) {
+                var value = super.readValue(member, payload);
+                return "".equals(value) ? null : "read-" + value;
+            }
+
+            @Override
+            protected String defaultKeyOf(Member member) {
+                return "name-" + super.defaultKeyOf(member);
+            }
+        }
+
+        static class TaggedClass {
+
+            @EventTag
+            private final String field = "1";
+
+            @EventTag(key = "customKey")
+            private final String keyedField = "2";
+
+            @EventTag
+            private final String empty = "";
+
+            @EventTag
+            public String getMethod() {
+                return "3";
+            }
+        }
+
+        @Test
+        void shouldCreateTagsFromValueAndNameThatSubclassReturns() {
+            // given
+            var event = anEventMessage(new TaggedClass());
+
+            // when
+            var result = new PrefixingTagResolver().resolve(event);
+
+            // then
+            assertEquals(
+                    Set.of(
+                            new Tag("name-field", "read-1"),
+                            new Tag("customKey", "read-2"),
+                            new Tag("name-method", "read-3")
+                    ),
+                    result
+            );
+        }
     }
 }

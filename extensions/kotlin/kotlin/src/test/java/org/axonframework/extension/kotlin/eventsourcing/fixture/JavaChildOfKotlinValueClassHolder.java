@@ -16,14 +16,21 @@
 
 package org.axonframework.extension.kotlin.eventsourcing.fixture;
 
+import org.axonframework.eventsourcing.annotation.EventTag;
 import org.axonframework.extension.kotlin.eventsourcing.KotlinValueClassHolder;
 
 /**
- * A Java event payload extending a Kotlin class whose tagged property is of a value class type.
+ * A Java event payload extending a Kotlin class whose tagged property is of a value class type, with a tagged getter of
+ * its own.
  */
 public class JavaChildOfKotlinValueClassHolder extends KotlinValueClassHolder {
 
     public JavaChildOfKotlinValueClassHolder(String courseId) {
         super(courseId);
+    }
+
+    @EventTag
+    public String getStudentId() {
+        return "student-1";
     }
 }

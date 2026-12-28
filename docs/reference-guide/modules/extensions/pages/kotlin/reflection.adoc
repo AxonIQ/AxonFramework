@@ -23,7 +23,8 @@ include::example$extensions/kotlin/reflection/ValueClassIdExamples.kt[tag=value-
 [NOTE]
 ====
 Event tags are not resolved through this strategy.
-To tag events with the `toString()` of a value class, register the xref:extensions:kotlin/eventsourcing.adoc#tag-resolver[`AnnotationBasedKotlinTagResolver`].
+To tag events with the `toString()` of a value class, register the
+xref:extensions:kotlin/eventsourcing.adoc#tag-resolver[`AnnotationBasedKotlinTagResolver`].
 ====
 
 [[nullability]]

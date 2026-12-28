@@ -14,24 +14,18 @@
  * limitations under the License.
  */
 
-package org.axonframework.extension.kotlin.eventsourcing.fixture;
+package org.axonframework.extension.kotlin.eventsourcing.fixture
 
-import org.axonframework.eventsourcing.annotation.EventTag;
+import org.axonframework.eventsourcing.annotation.EventTag
 
-/**
- * A Java event payload with a tagged field and a tagged getter.
- */
-public class JavaTaggedEvent {
+@JvmInline
+private value class Code(val value: String) {
+    override fun toString() = "code_$value"
+}
 
-    @EventTag(key = "course")
-    private final String courseId;
+/** Its value class is not accessible from the package of the resolver. */
+class PrivateValueClassHolder(code: String) {
 
-    public JavaTaggedEvent(String courseId) {
-        this.courseId = courseId;
-    }
-
-    @EventTag
-    public String getStudentId() {
-        return "student-1";
-    }
+    @field:EventTag
+    private val code = Code(code)
 }

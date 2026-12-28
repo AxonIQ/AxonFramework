@@ -22,6 +22,7 @@ import org.axonframework.eventsourcing.annotation.EventTag;
 import org.axonframework.eventsourcing.annotation.EventTags;
 import org.axonframework.messaging.eventhandling.EventMessage;
 import org.axonframework.messaging.eventstreaming.Tag;
+import org.jspecify.annotations.Nullable;
 
 import java.lang.reflect.AnnotatedElement;
 import java.lang.reflect.Field;
@@ -125,7 +126,7 @@ public class AnnotationBasedTagResolver implements TagResolver {
             if (!keys.isEmpty()) {
                 var target = targetOf(field);
                 groupsByTarget.computeIfAbsent(target, member -> new TargetGroup(target))
-                              .add(target, withMemberName(field.getName(), keys));
+                              .add(target, withMemberName(defaultKeyOf(field), keys));
             }
         }
         for (Method method : ReflectionUtils.methodsOf(payloadType)) {
@@ -134,7 +135,7 @@ public class AnnotationBasedTagResolver implements TagResolver {
                 assertValidTagMethod(method);
                 groupsByTarget.computeIfAbsent(ReflectionUtils.dispatchTarget(payloadType, method),
                                                member -> new TargetGroup(method))
-                              .add(method, withMemberName(getMemberIdentifierName(method), keys));
+                              .add(method, withMemberName(defaultKeyOf(method), keys));
             }
         }
         return groupsByTarget.values().stream().map(TargetGroup::toTaggedMember).toList();
@@ -174,7 +175,7 @@ public class AnnotationBasedTagResolver implements TagResolver {
     private Set<Tag> tagsFrom(TaggedMember taggedMember, Object payload) {
         var member = taggedMember.member();
         try {
-            Object value = getMemberValue(member, payload);
+            Object value = readValue(member, payload);
             if (value == null) {
                 return Set.of();
             }
@@ -252,6 +253,46 @@ public class AnnotationBasedTagResolver implements TagResolver {
                     EVENT_TAG_ANNOTATION.getSimpleName(), method
             ));
         }
+    }
+
+    /**
+     * Reads the value to create tags from. The default implementation returns the value that the given {@code member}
+     * holds or returns.
+     * <p>
+     * Subclasses may override this method to convert the value before its tags are created. It is called once per event
+     * for each tagged member, also when several declarations of that member, such as an interface method and its
+     * implementation, are tagged. A returned {@link Iterable} or {@link Map} is expanded as {@link EventTag}
+     * describes. An exception is wrapped in a {@link TagResolutionException}.
+     * <p>
+     * Implementations must be thread-safe.
+     *
+     * @param member  the tagged {@link Field} or {@link Method} to read
+     * @param payload the event payload to read the value from
+     * @return the value to create tags from, or {@code null} to create none
+     * @since 5.6.0
+     */
+    @Nullable
+    protected Object readValue(Member member, Object payload) {
+        return getMemberValue(member, payload);
+    }
+
+    /**
+     * Returns the key for the tags of the given {@code member} when its {@link EventTag} defines none. The default
+     * implementation returns the name of the member, without the {@code "get"} of a regular getter method. The key is
+     * not used for a {@link Map}, whose own keys are used instead.
+     * <p>
+     * Subclasses may override this method to derive another key from the given {@code member}. It is called for every
+     * tagged declaration of a member, also when its {@link EventTag} defines a key, and the result is reused for all
+     * events of the same payload type. The key must therefore depend on the {@code member} only.
+     * <p>
+     * Implementations must be thread-safe.
+     *
+     * @param member the tagged {@link Field} or {@link Method} to return the key for
+     * @return the key for the tags of the given {@code member}
+     * @since 5.6.0
+     */
+    protected String defaultKeyOf(Member member) {
+        return getMemberIdentifierName(member);
     }
 
     /**

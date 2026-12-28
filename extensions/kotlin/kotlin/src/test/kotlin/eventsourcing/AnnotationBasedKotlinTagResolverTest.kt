@@ -17,7 +17,6 @@
 package org.axonframework.extension.kotlin.eventsourcing
 
 import org.assertj.core.api.Assertions.assertThat
-import org.assertj.core.api.Assertions.catchThrowable
 import org.axonframework.common.configuration.Configuration
 import org.axonframework.eventsourcing.annotation.EventTag
 import org.axonframework.eventsourcing.configuration.EventSourcingConfigurer
@@ -26,12 +25,9 @@ import org.axonframework.eventsourcing.eventstore.EventStore
 import org.axonframework.eventsourcing.eventstore.SourcingCondition
 import org.axonframework.eventsourcing.eventstore.TagResolver
 import org.axonframework.extension.kotlin.eventsourcing.fixture.JavaChildOfKotlinValueClassHolder
-import org.axonframework.extension.kotlin.eventsourcing.fixture.JavaTaggedEvent
-import org.axonframework.messaging.core.MessageType
+import org.axonframework.extension.kotlin.eventsourcing.fixture.PrivateValueClassHolder
 import org.axonframework.messaging.core.unitofwork.UnitOfWorkTestUtils.aUnitOfWork
-import org.axonframework.messaging.eventhandling.EventMessage
 import org.axonframework.messaging.eventhandling.EventTestUtils.asEventMessage
-import org.axonframework.messaging.eventhandling.GenericEventMessage
 import org.axonframework.messaging.eventstreaming.EventCriteria
 import org.axonframework.messaging.eventstreaming.Tag
 import org.junit.jupiter.api.Nested
@@ -41,7 +37,6 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.Arguments.argumentSet
 import org.junit.jupiter.params.provider.MethodSource
-import java.util.Spliterator
 import java.util.UUID
 import java.util.stream.Stream
 import kotlin.time.Duration
@@ -72,6 +67,7 @@ internal class AnnotationBasedKotlinTagResolverTest {
             // then
             assertThat(sourcedEventIdentifiers(configuration, Tag.of("course", courseId().toString())))
                 .containsExactly(event.identifier())
+            assertThat(sourcedEventIdentifiers(configuration, Tag.of("course", courseId().uuid.toString()))).isEmpty()
         }
 
         @Test
@@ -98,7 +94,10 @@ internal class AnnotationBasedKotlinTagResolverTest {
 
         @ParameterizedTest
         @MethodSource
-        fun `same tags as the AnnotationBasedTagResolver`(payload: Any?, expected: Set<Tag>) {
+        fun `members that hold no underlying value are tagged as by the AnnotationBasedTagResolver`(
+            payload: Any,
+            expected: Set<Tag>,
+        ) {
             // when
             val resolved = resolveWithBoth(payload)
 
@@ -108,28 +107,18 @@ internal class AnnotationBasedKotlinTagResolverTest {
         }
 
         @Test
-        fun `tagged fields are read without calling their getters or initializing their delegates`() {
+        fun `the delegate of a delegated property is tagged without initializing it`() {
             // given
-            class Payload : ResolvedByTestSubject() {
-                var getterCalls = 0
+            class Payload {
                 var initializations = 0
-
-                @field:EventTag
-                val name: String = "n"
-                    get() {
-                        getterCalls++
-                        return field
-                    }
 
                 @delegate:EventTag
                 val lazyCourse: CourseId by lazy { courseId().also { initializations++ } }
 
                 @delegate:EventTag
-                val lazyBox: Box<String> by lazy { Box("b").also { initializations++ } }
-
-                @delegate:EventTag
                 val lazyId: LazyId by lazy { LazyId(lazy { "l" }).also { initializations++ } }
             }
+
             val payload = Payload()
 
             // when
@@ -138,122 +127,27 @@ internal class AnnotationBasedKotlinTagResolverTest {
             // then
             assertThat(resolved.tags).isEqualTo(resolved.defaultTags)
             assertThat(resolved.tags.map { it.key() })
-                .containsExactlyInAnyOrder("name", $$"lazyCourse$delegate", $$"lazyBox$delegate", $$"lazyId$delegate")
-            assertThat(payload.getterCalls).isZero()
+                .containsExactlyInAnyOrder($$"lazyCourse$delegate", $$"lazyId$delegate")
             assertThat(payload.initializations).isZero()
         }
 
-        @ParameterizedTest
-        @MethodSource
-        fun `same failures as the AnnotationBasedTagResolver for invalid tagged functions`(payload: Any) {
-            // given
-            val event = asEventMessage(payload)
-
-            // when
-            val failure = catchThrowable { testSubject.resolve(event) }
-            val defaultFailure = catchThrowable { defaultResolver.resolve(event) }
-
-            // then
-            assertThat(defaultFailure).isInstanceOf(AnnotationBasedTagResolver.TagResolutionException::class.java)
-            assertThat(failure).isExactlyInstanceOf(defaultFailure.javaClass).hasMessage(defaultFailure.message)
-        }
-
-        fun `same tags as the AnnotationBasedTagResolver`(): Stream<Arguments> {
-            data class Strings(
-                @field:EventTag val onField: String = "a",
-                @get:EventTag val onGetter: String = "b",
-                @EventTag(key = "constructor") val onConstructorProperty: String = "c",
-            ) : ResolvedByTestSubject()
-
-            data class Repeated(
-                @field:EventTag(key = "first") @field:EventTag(key = "second") @field:EventTag(key = "first")
-                val repeated: String = "r",
-                @field:OrderTag val orderId: String = "o",
-            ) : ResolvedByTestSubject()
-
-            data class Collections(
-                @field:EventTag val list: List<String?> = listOf("l1", null),
-                @field:EventTag(key = "item") val set: Set<String?> = setOf("s1", null),
-                @field:EventTag val map: Map<String?, String?> = mapOf("k1" to "v1", null to "v2", "k3" to null),
-                @field:EventTag(key = "value") val keyedMap: Map<String, String?> = mapOf("k4" to "v4", "k5" to null),
-            ) : ResolvedByTestSubject()
-
-            data class Nulls(
-                @field:EventTag val name: String? = null,
-                @field:EventTag val seats: Seats? = null,
-            ) : ResolvedByTestSubject()
-
+        fun `members that hold no underlying value are tagged as by the AnnotationBasedTagResolver`():
+                Stream<Arguments> {
             data class HeldAsObjects(
                 @field:EventTag(key = "course") val ids: List<CourseId> = listOf(courseId()),
                 @field:EventTag val byName: Map<String, CourseId> = mapOf("main" to courseId()),
                 @field:EventTag val seats: Seats? = Seats(4),
                 @field:EventTag val generic: Any = courseId(),
-            ) : ResolvedByTestSubject()
+            )
 
-            class Members(@field:EventTag private val secret: String) : ResolvedByTestSubject() {
-                @field:EventTag
-                lateinit var notInitialised: String
-
-                @get:EventTag
-                val derived: String
-                    get() = secret.uppercase()
-
-                @get:EventTag
-                val isActive: Boolean = true
-
-                @EventTag(key = "region")
-                fun region(): String = "eu"
-            }
-
-            class Keys : ResolvedByTestSubject() {
-                @field:EventTag(key = "\u00A0")
-                val nonBreakingSpace: String = "n"
-
-                @field:EventTag(key = "  ")
-                val spaced: String = "s"
-
-                @EventTag
-                fun get(): String = "g"
-
-                @EventTag
-                fun getaway(): String = "a"
-            }
-
-            class Traversal : ResolvedByTestSubject() {
-                @field:EventTag(key = "item")
-                val items = DisagreeingIterable()
-            }
-
-            data class NullWrappers(
+            data class Nulls(
+                @field:EventTag val seats: Seats? = null,
+                @field:EventTag val courseId: CourseId? = null,
                 @field:EventTag val comment: Comment = Comment(null),
-                @field:EventTag val box: Box<String?> = Box(null),
             )
 
             val course = courseId().toString()
             return Stream.of(
-                case(
-                    "string properties tagged on the field, the getter and the constructor property",
-                    Strings(),
-                    Tag.of("onField", "a"),
-                    Tag.of("onGetter", "b"),
-                    Tag.of("constructor", "c"),
-                ),
-                case(
-                    "repeated, duplicated and meta-annotated tags",
-                    Repeated(),
-                    Tag.of("first", "r"),
-                    Tag.of("second", "r"),
-                    Tag.of("order", "o"),
-                ),
-                case(
-                    "collections and maps with and without a key, with null items, keys and values",
-                    Collections(),
-                    Tag.of("list", "l1"),
-                    Tag.of("item", "s1"),
-                    Tag.of("k1", "v1"),
-                    Tag.of("value", "v4"),
-                ),
-                case("null properties", Nulls()),
                 case(
                     "value classes the JVM already holds as objects",
                     HeldAsObjects(),
@@ -262,68 +156,18 @@ internal class AnnotationBasedKotlinTagResolverTest {
                     Tag.of("seats", "seats_4"),
                     Tag.of("generic", course),
                 ),
+                case("null values, also of a value class that wraps null", Nulls()),
                 case(
-                    "private, lateinit and custom getter properties, boolean getters and tagged functions",
-                    Members("s"),
-                    Tag.of("secret", "s"),
-                    Tag.of("derived", "S"),
-                    Tag.of("isActive", "true"),
-                    Tag.of("region", "eu"),
-                ),
-                case(
-                    "keys of a non-breaking space and of spaces, and functions named get and getaway",
-                    Keys(),
-                    Tag.of("\u00A0", "n"),
-                    Tag.of("spaced", "s"),
-                    Tag.of("get", "g"),
-                    Tag.of("getaway", "a"),
-                ),
-                case("value classes that wrap null", NullWrappers()),
-                case("a getter implemented in an interface", StudentEnrolled(), Tag.of("student", "s1")),
-                case(
-                    "members of a companion object",
-                    CompanionMembers(),
-                    Tag.of("kind", "k"),
-                    Tag.of("VERSION", "v1"),
-                    Tag.of("region", "eu"),
-                ),
-                case(
-                    "an Iterable traversed through its spliterator",
-                    Traversal(),
-                    Tag.of("item", "via-spliterator"),
-                ),
-                case(
-                    "a tagged function that shares its JVM name and parameters with a value class getter",
+                    "a function that shares its JVM name and parameters with a value class getter",
                     SharedJvmName(),
                     Tag.of("count", "7"),
                 ),
+                case("a static getter of an object", StaticGetter, Tag.of("code", "c")),
                 case(
-                    "a Java payload",
-                    JavaTaggedEvent("c"),
-                    Tag.of("course", "c"),
-                    Tag.of("studentId", "student-1"),
+                    "a getter of another type whose name ends like a mangled one",
+                    LooksMangledGetter("s"),
+                    Tag.of("course-section", "s"),
                 ),
-                case("an event without a payload", null),
-            )
-        }
-
-        fun `same failures as the AnnotationBasedTagResolver for invalid tagged functions`(): Stream<Arguments> {
-            class WithParameter : ResolvedByTestSubject() {
-                @EventTag
-                fun withParameter(value: String): String = value
-            }
-
-            class ReturningUnit : ResolvedByTestSubject() {
-                @EventTag
-                fun nothing() {
-                }
-            }
-
-            return Stream.of(
-                argumentSet("a tagged function with a parameter", WithParameter()),
-                argumentSet("a tagged function returning Unit", ReturningUnit()),
-                // Kotlin compiles it to a static method that takes the underlying value.
-                argumentSet("a computed property of a value class payload", ComputedLabel(courseId())),
             )
         }
     }
@@ -347,10 +191,14 @@ internal class AnnotationBasedKotlinTagResolverTest {
         }
 
         fun `a value class getter tagged without a key gets the key of the same getter of another type`():
-            Stream<Arguments> = Stream.of(
+                Stream<Arguments> = Stream.of(
             argumentSet("an acronym", AcronymGetter(courseId()), AcronymStringGetter("u")),
             argumentSet("a name with a dash", DashedGetter(courseId()), DashedStringGetter("d")),
             argumentSet("an internal property", InternalGetter(courseId()), InternalStringGetter("i")),
+            argumentSet("a hash with a dash", DashedHashGetter(LessonId("l")), DashedHashStringGetter("l")),
+            argumentSet("a hash of another length", OtherHashGetter(courseId()), OtherHashStringGetter("o")),
+            argumentSet("a name that ends like the hash", RepeatedGetter(courseId()), RepeatedStringGetter("r")),
+            argumentSet("a JVM name that is not mangled", NamedGetter(courseId()), NamedStringGetter("n")),
         )
 
         @ParameterizedTest
@@ -386,6 +234,8 @@ internal class AnnotationBasedKotlinTagResolverTest {
 
             data class Overriding(@get:EventTag override val id: CourseId) : Identified<CourseId>
 
+            data class Bounded<T : CourseId>(@field:EventTag(key = "course") val courseId: T)
+
             data class IterableValueClass(@field:EventTag(key = "course") val courses: CourseIds)
 
             data class WrappedCollections(
@@ -405,6 +255,7 @@ internal class AnnotationBasedKotlinTagResolverTest {
                     Tag.of("box", "box_b"),
                     Tag.of("nestedBox", "box_box_n"),
                 ),
+                case("a private value class", PrivateValueClassHolder("c"), Tag.of("code", "code_c")),
                 case(
                     "value classes of the Kotlin standard library",
                     StandardLibrary(),
@@ -413,12 +264,11 @@ internal class AnnotationBasedKotlinTagResolverTest {
                 ),
                 case(
                     "every placement of the annotation",
-                    AllPlacements(courseId(), courseId(), courseId(), courseId(), courseId()),
+                    AllPlacements(courseId(), courseId(), courseId(), courseId()),
                     Tag.of("constructor", course),
                     Tag.of("getter", course),
                     Tag.of("onGetterWithoutKey", course),
                     Tag.of("privateCourse", course),
-                    Tag.of($$"internalCourse$axon_kotlin", course),
                 ),
                 case(
                     "functions returning a value class, keyed as if their name were not mangled",
@@ -448,7 +298,13 @@ internal class AnnotationBasedKotlinTagResolverTest {
                     Tag.of("seats", "seats_3"),
                     Tag.of("comment", "comment_c"),
                 ),
+                case(
+                    "a getter that is also exposed with the value class as its type",
+                    ExposedGetter(courseId()),
+                    Tag.of("courseId", course),
+                ),
                 case("a value class overriding a generic property", Overriding(courseId()), Tag.of("id", course)),
+                case("a type parameter bounded by a value class", Bounded(courseId()), Tag.of("course", course)),
                 case(
                     "a value class implementing Iterable, expanded by its items",
                     IterableValueClass(CourseIds(listOf("a", "b"))),
@@ -472,81 +328,7 @@ internal class AnnotationBasedKotlinTagResolverTest {
                     "a Java payload extending a Kotlin class with a value class property",
                     JavaChildOfKotlinValueClassHolder(courseId().uuid.toString()),
                     Tag.of("course", course),
-                ),
-            )
-        }
-    }
-
-    @Nested
-    @TestInstance(TestInstance.Lifecycle.PER_CLASS)
-    inner class Failures {
-
-        @ParameterizedTest
-        @MethodSource
-        fun `a failing member is named in the failure`(
-            payload: Any,
-            message: String,
-            causeMessage: String,
-            rootCauseMessage: String,
-        ) {
-            // when
-            val failure = catchThrowable { resolve(payload) }
-
-            // then
-            assertThat(failure)
-                .isExactlyInstanceOf(KotlinTagResolutionException::class.java)
-                .hasMessageStartingWith(message)
-                .hasRootCauseMessage(rootCauseMessage)
-                .cause().hasMessage(causeMessage)
-        }
-
-        @Test
-        fun `a tagged enum entry is rejected, as it is neither a property nor a function`() {
-            // when
-            val failure = catchThrowable { resolve(TaggedEntry.ENTRY) }
-
-            // then
-            assertThat(failure)
-                .isExactlyInstanceOf(KotlinTagResolutionException::class.java)
-                .hasMessage(
-                    "AnnotationBasedKotlinTagResolver supports tags in a Kotlin class on its properties and " +
-                        "functions and on those of its companion object only, but the tagged member ENTRY of " +
-                        "${TaggedEntry::class.java.name} is none of them",
-                )
-        }
-
-        fun `a failing member is named in the failure`(): Stream<Arguments> {
-            class ThrowingGetter(@field:EventTag(key = "course") val courseId: CourseId) {
-                @get:EventTag
-                val failing: String
-                    get() = throw IllegalStateException("not available")
-            }
-
-            data class UnprintableValue(@field:EventTag val id: Unprintable)
-
-            return Stream.of(
-                argumentSet(
-                    "a tagged getter that throws",
-                    ThrowingGetter(courseId()),
-                    "Failed to resolve tag from method: getFailing",
-                    // ReflectionUtils wraps the failure of a getter, as for the AnnotationBasedTagResolver.
-                    "Unable to access method for invocation.",
-                    "not available",
-                ),
-                argumentSet(
-                    "a tagged value class getter that throws",
-                    FailingValueClassGetter(courseId()),
-                    // The getter of a value class property has a mangled name, getFailing-<hash>.
-                    "Failed to resolve tag from method: getFailing-",
-                    "Unable to access method for invocation.",
-                    "not available",
-                ),
-                argumentSet(
-                    "a value class whose toString() throws",
-                    UnprintableValue(Unprintable(courseId().uuid)),
-                    "Failed to resolve tag from field: id",
-                    "not printable",
-                    "not printable",
+                    Tag.of("studentId", "student-1"),
                 ),
             )
         }
@@ -554,10 +336,8 @@ internal class AnnotationBasedKotlinTagResolverTest {
 
     private fun resolve(payload: Any): Set<Tag> = testSubject.resolve(asEventMessage(payload))
 
-    private fun resolveWithBoth(payload: Any?): Resolved {
-        // An event without a payload is built directly, because EventTestUtils.asEventMessage requires a payload.
-        val event: EventMessage =
-            if (payload == null) GenericEventMessage(MessageType("CourseCreated"), null) else asEventMessage(payload)
+    private fun resolveWithBoth(payload: Any): Resolved {
+        val event = asEventMessage(payload)
         return Resolved(testSubject.resolve(event), defaultResolver.resolve(event))
     }
 
@@ -576,16 +356,6 @@ internal class AnnotationBasedKotlinTagResolverTest {
     /** The tags of the same event from the resolver under test and from the [AnnotationBasedTagResolver]. */
     class Resolved(val tags: Set<Tag>, val defaultTags: Set<Tag>)
 
-    /**
-     * A base class of Kotlin payloads with a tagged nullable value class property that holds `null`: it gives no tag,
-     * but makes the resolver under test resolve the payload itself instead of handing it to its
-     * [AnnotationBasedTagResolver].
-     */
-    open class ResolvedByTestSubject {
-        @field:EventTag
-        val absentCourse: CourseId? = null
-    }
-
     data class CourseCreated(@field:EventTag(key = "course") val courseId: CourseId)
 
     // The classes below are not local classes: the compiler mangles the getter name of a value class property of a
@@ -596,8 +366,10 @@ internal class AnnotationBasedKotlinTagResolverTest {
         @get:EventTag(key = "getter") val onGetter: CourseId,
         @get:EventTag val onGetterWithoutKey: CourseId,
         @field:EventTag private val privateCourse: CourseId,
-        @get:EventTag internal val internalCourse: CourseId,
     )
+
+    @OptIn(ExperimentalStdlibApi::class)
+    class ExposedGetter(@get:EventTag @get:JvmExposeBoxed val courseId: CourseId)
 
     class AcronymGetter(@get:EventTag val URL: CourseId)
 
@@ -606,6 +378,32 @@ internal class AnnotationBasedKotlinTagResolverTest {
     class DashedGetter(@get:EventTag val `course-id`: CourseId)
 
     class DashedStringGetter(@get:EventTag val `course-id`: String)
+
+    class DashedHashGetter(@get:EventTag val lesson: LessonId)
+
+    class DashedHashStringGetter(@get:EventTag val lesson: String)
+
+    /** The JVM name stands in for a compiler whose hash is not seven characters long. */
+    class OtherHashGetter(@get:EventTag @get:JvmName("getOtherCourse-0123456789") val otherCourse: CourseId)
+
+    class OtherHashStringGetter(@get:EventTag val otherCourse: String)
+
+    class RepeatedGetter(@get:EventTag @get:JvmName("getCourse-0123456-0123456") val `course-0123456`: CourseId)
+
+    class RepeatedStringGetter(@get:EventTag val `course-0123456`: String)
+
+    class NamedGetter(@get:EventTag @get:JvmName("main-course-id") val course: CourseId)
+
+    class NamedStringGetter(@get:EventTag @get:JvmName("main-course-id") val course: String)
+
+    object StaticGetter {
+        @get:JvmStatic
+        @get:EventTag
+        val code: String
+            get() = "c"
+    }
+
+    class LooksMangledGetter(@get:EventTag val `course-section`: String)
 
     class InternalGetter(@get:EventTag internal val internalCourse: CourseId)
 
@@ -631,15 +429,6 @@ internal class AnnotationBasedKotlinTagResolverTest {
 
     class CourseEnrolled(override val courseId: CourseId) : CourseEvent
 
-    /** An event interface with a tagged getter implemented in the interface, for which kotlinc adds a bridge. */
-    interface StudentEvent {
-        @get:EventTag(key = "student")
-        val studentTag: String
-            get() = "s1"
-    }
-
-    class StudentEnrolled : ResolvedByTestSubject(), StudentEvent
-
     /** A base class whose tagged abstract property its subclasses override. */
     abstract class CourseEventBase {
         @get:EventTag
@@ -647,22 +436,6 @@ internal class AnnotationBasedKotlinTagResolverTest {
     }
 
     class CourseOpened(override val courseId: CourseId) : CourseEventBase()
-
-    /** Its companion object members are static members of this class: backing fields and `@JvmStatic` methods. */
-    class CompanionMembers {
-        companion object {
-            @JvmField
-            @field:EventTag(key = "kind")
-            val kinds = listOf("k")
-
-            @field:EventTag
-            const val VERSION = "v1"
-
-            @JvmStatic
-            @EventTag(key = "region")
-            fun region(): String = "eu"
-        }
-    }
 
     /** Its companion object properties of a value class type have their backing field and getter in this class. */
     class CompanionCourse {
@@ -676,46 +449,21 @@ internal class AnnotationBasedKotlinTagResolverTest {
         }
     }
 
-    /** An `Iterable` whose `spliterator()` yields other items than its `iterator()`. */
-    class DisagreeingIterable : Iterable<String> {
-        override fun iterator(): Iterator<String> = listOf("via-iterator").iterator()
-
-        override fun spliterator(): Spliterator<String> = listOf("via-spliterator").spliterator()
-    }
-
     /** Its tagged function shares its JVM name and parameters with the getter of a value class property. */
-    class SharedJvmName(@get:JvmName("count") val seats: Seats? = Seats(4)) : ResolvedByTestSubject() {
+    class SharedJvmName(@get:JvmName("count") val seats: Seats? = Seats(4)) {
         @EventTag
         fun count(): Int = 7
     }
 
-    enum class TaggedEntry {
-        @EventTag
-        ENTRY,
-    }
-
-    class FailingValueClassGetter(@field:EventTag val plain: CourseId) {
-        @get:EventTag
-        val failing: CourseId
-            get() = throw IllegalStateException("not available")
-    }
-
     @JvmInline
     value class EnrollmentKey(@field:EventTag(key = "course") val courseId: CourseId)
-
-    @JvmInline
-    value class ComputedLabel(val courseId: CourseId) {
-        @get:EventTag(key = "label")
-        val label: String
-            get() = "label-$courseId"
-    }
 
     companion object {
 
         /** Returns the course identifier used throughout these tests. */
         private fun courseId() = CourseId(UUID.fromString("0190a3c4-5b6e-7f80-9a1b-2c3d4e5f6a7b"))
 
-        private fun case(name: String, payload: Any?, vararg expected: Tag): Arguments =
+        private fun case(name: String, payload: Any, vararg expected: Tag): Arguments =
             argumentSet(name, payload, expected.toSet())
     }
 }

@@ -16,6 +16,8 @@
 
 package extensions.kotlin.eventsourcing
 
+import org.axonframework.eventsourcing.annotation.EventCriteriaBuilder
+import org.axonframework.eventsourcing.annotation.EventSourcedEntity
 import org.axonframework.eventsourcing.annotation.EventTag
 import org.axonframework.eventsourcing.configuration.EventSourcingConfigurer
 import org.axonframework.extension.kotlin.eventsourcing.AnnotationBasedKotlinTagResolver
@@ -30,17 +32,27 @@ value class CourseId(val uuid: UUID) {
 
 data class CourseCreated(@EventTag(key = "course") val courseId: CourseId)
 
-val courseId = CourseId(UUID.randomUUID())
-
 // tag::register-kotlin-tag-resolver[]
 val configurer: EventSourcingConfigurer = EventSourcingConfigurer.create()
     .registerTagResolver { AnnotationBasedKotlinTagResolver() }
 // end::register-kotlin-tag-resolver[]
 
 // tag::migration-criteria[]
-// Matches events tagged before and after the switch to AnnotationBasedKotlinTagResolver
-val courseCriteriaDuringMigration: EventCriteria = EventCriteria.either(
-    EventCriteria.havingTags(Tag.of("course", courseId.toString())),
-    EventCriteria.havingTags(Tag.of("course", courseId.uuid.toString())),
-)
+@EventSourcedEntity(tagKey = "course")
+class Course {
+
+    companion object {
+
+        // Any, because Kotlin compiles a parameter of type CourseId to UUID, which does not accept a CourseId
+        @JvmStatic
+        @EventCriteriaBuilder
+        fun criteria(id: Any): EventCriteria {
+            val courseId = id as CourseId
+            return EventCriteria.either(
+                EventCriteria.havingTags(Tag.of("course", courseId.toString())),
+                EventCriteria.havingTags(Tag.of("course", courseId.uuid.toString())),
+            )
+        }
+    }
+}
 // end::migration-criteria[]

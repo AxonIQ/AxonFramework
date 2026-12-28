@@ -41,6 +41,10 @@ value class Comment(val text: String?) {
     override fun toString() = "comment_$text"
 }
 
+/** The hash in the JVM name of a getter that returns it holds a dash itself: `getLesson--UnUBnA`. */
+@JvmInline
+value class LessonId(val value: String)
+
 @JvmInline
 value class CourseIds(val ids: List<String>) : Iterable<String> {
     override fun iterator(): Iterator<String> = ids.map { "course_$it" }.iterator()
@@ -55,16 +59,6 @@ value class Box<T>(val content: T) {
 value class LazyId(val raw: Lazy<String>) {
     override fun toString() = "lazy_${raw.value}"
 }
-
-@JvmInline
-value class Unprintable(val id: UUID) {
-    override fun toString(): String = throw IllegalStateException("not printable")
-}
-
-@Target(AnnotationTarget.FIELD, AnnotationTarget.PROPERTY_GETTER)
-@Retention(AnnotationRetention.RUNTIME)
-@EventTag(key = "order")
-annotation class OrderTag
 
 /** A Kotlin class whose tagged property is of a value class type, extended by a Java payload. */
 open class KotlinValueClassHolder(@field:EventTag(key = "course") val courseId: CourseId) {
