@@ -131,6 +131,7 @@ class SubscribingEventProcessorModuleTest {
 
             // when / then
             assertThatThrownBy(configurer::build)
+                    .isInstanceOf(AxonConfigurationException.class)
                     .hasMessageContaining("The event handling components must be provided")
                     .hasMessageContaining("EventProcessor[test-processor]");
         }
@@ -199,16 +200,17 @@ class SubscribingEventProcessorModuleTest {
             var configuration = configurer.build();
             configuration.start();
 
-            // when
-            EventMessage event = EventTestUtils.asEventMessage("test-event");
-            FutureUtils.joinAndUnwrap(eventSource.publish(null, event));
+            try {
+                // when
+                EventMessage event = EventTestUtils.asEventMessage("test-event");
+                FutureUtils.joinAndUnwrap(eventSource.publish(null, event));
 
-            // then
-            await().atMost(Duration.ofSeconds(1))
-                   .untilAsserted(() -> assertThat(component.handled(event)).isTrue());
-
-            // cleanup
-            configuration.shutdown();
+                // then
+                await().atMost(Duration.ofSeconds(1))
+                       .untilAsserted(() -> assertThat(component.handled(event)).isTrue());
+            } finally {
+                configuration.shutdown();
+            }
         }
 
         @Test
@@ -232,17 +234,18 @@ class SubscribingEventProcessorModuleTest {
             var configuration = configurer.build();
             configuration.start();
 
-            // when
-            EventMessage event = EventTestUtils.asEventMessage("test-event");
-            FutureUtils.joinAndUnwrap(eventSource.publish(null, event));
+            try {
+                // when
+                EventMessage event = EventTestUtils.asEventMessage("test-event");
+                FutureUtils.joinAndUnwrap(eventSource.publish(null, event));
 
-            // then
-            await().atMost(Duration.ofSeconds(1))
-                   .untilAsserted(() -> assertThat(component.handled(event)).isTrue());
-            assertThat(interceptorInvocations).hasValue(1);
-
-            // cleanup
-            configuration.shutdown();
+                // then
+                await().atMost(Duration.ofSeconds(1))
+                       .untilAsserted(() -> assertThat(component.handled(event)).isTrue());
+                assertThat(interceptorInvocations).hasValue(1);
+            } finally {
+                configuration.shutdown();
+            }
         }
 
         @ParameterizedTest
@@ -263,17 +266,18 @@ class SubscribingEventProcessorModuleTest {
             var configuration = configurer.build();
             configuration.start();
 
-            // when
-            EventMessage event = EventTestUtils.asEventMessage("test-event");
-            FutureUtils.joinAndUnwrap(eventSource.publish(null, event));
+            try {
+                // when
+                EventMessage event = EventTestUtils.asEventMessage("test-event");
+                FutureUtils.joinAndUnwrap(eventSource.publish(null, event));
 
-            // then
-            await().atMost(Duration.ofSeconds(1))
-                   .untilAsserted(() -> assertThat(replacement.handled(event)).isTrue());
-            assertThat(replaced.recorded()).isEmpty();
-
-            // cleanup
-            configuration.shutdown();
+                // then
+                await().atMost(Duration.ofSeconds(1))
+                       .untilAsserted(() -> assertThat(replacement.handled(event)).isTrue());
+                assertThat(replaced.recorded()).isEmpty();
+            } finally {
+                configuration.shutdown();
+            }
         }
 
         @ParameterizedTest
@@ -300,18 +304,19 @@ class SubscribingEventProcessorModuleTest {
             var configuration = configurer.build();
             configuration.start();
 
-            // when
-            EventMessage event = EventTestUtils.asEventMessage("test-event");
-            FutureUtils.joinAndUnwrap(eventSource.publish(null, event));
+            try {
+                // when
+                EventMessage event = EventTestUtils.asEventMessage("test-event");
+                FutureUtils.joinAndUnwrap(eventSource.publish(null, event));
 
-            // then
-            await().atMost(Duration.ofSeconds(1))
-                   .untilAsserted(() -> assertThat(replacement.handled(event)).isTrue());
-            assertThat(replaced.recorded()).isEmpty();
-            assertThat(interceptorInvocations).hasValue(1);
-
-            // cleanup
-            configuration.shutdown();
+                // then
+                await().atMost(Duration.ofSeconds(1))
+                       .untilAsserted(() -> assertThat(replacement.handled(event)).isTrue());
+                assertThat(replaced.recorded()).isEmpty();
+                assertThat(interceptorInvocations).hasValue(1);
+            } finally {
+                configuration.shutdown();
+            }
         }
 
         @Test

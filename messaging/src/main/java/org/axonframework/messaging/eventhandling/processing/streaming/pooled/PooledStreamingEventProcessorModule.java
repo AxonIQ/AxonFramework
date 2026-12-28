@@ -52,6 +52,8 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 
+import static org.axonframework.common.BuilderUtils.assertNonNull;
+
 /**
  * A configuration module for configuring and registering a single {@link PooledStreamingEventProcessor} component.
  * <p>
@@ -128,7 +130,7 @@ public class PooledStreamingEventProcessorModule extends BaseModule<PooledStream
         if (componentsRegistered) {
             return;
         }
-        Objects.requireNonNull(
+        assertNonNull(
                 eventHandlingComponentBuilders,
                 "The event handling components must be provided to module [%s].".formatted(name())
         );
