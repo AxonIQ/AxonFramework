@@ -165,7 +165,7 @@ If a scheduled projection does not fit, the command is still the right target an
 * An external scheduler, such as Quartz or a cloud scheduler, sending the same command.
 * A message broker's delayed delivery, if you already run one.
 * link:https://docs.axoniq.io/axon-framework-reference/development/workflows/[Axoniq Framework Workflows,role=external,window=_blank],
-  which handles waiting as a first-class concern. It is available as a preview and requires a licence for production
-  use.
+  which handles waiting as a first-class concern. It is available as a preview, and company use requires a commercial
+  licence after a 14-day evaluation.
 
 Because the timeout is a command, swapping the trigger changes nothing about the process itself.
