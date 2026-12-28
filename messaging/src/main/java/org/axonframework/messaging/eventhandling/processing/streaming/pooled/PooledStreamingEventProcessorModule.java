@@ -23,6 +23,7 @@ import org.axonframework.common.configuration.ComponentBuilder;
 import org.axonframework.common.configuration.ComponentDefinition;
 import org.axonframework.common.configuration.Configuration;
 import org.axonframework.common.configuration.DecoratorOrder;
+import org.axonframework.common.configuration.LifecycleRegistry;
 import org.axonframework.common.configuration.ModuleBuilder;
 import org.axonframework.common.lifecycle.Phase;
 import org.axonframework.messaging.core.sequencing.SequencingPolicy;
@@ -81,6 +82,7 @@ public class PooledStreamingEventProcessorModule extends BaseModule<PooledStream
     private final String processorName;
     private Map<String, ComponentBuilder<EventHandlingComponent>> eventHandlingComponentBuilders;
     private @Nullable ComponentBuilder<PooledStreamingEventProcessorConfiguration> customizedProcessorConfigurationBuilder;
+    private boolean componentsRegistered = false;
 
     /**
      * Constructs a module with the given processor name.
@@ -95,14 +97,45 @@ public class PooledStreamingEventProcessorModule extends BaseModule<PooledStream
         this.processorName = processorName;
     }
 
+    /**
+     * {@inheritDoc}
+     * <p>
+     * Registers the components of this module. Only the first invocation does so. Invoking this method is optional, as
+     * {@link #build(Configuration, LifecycleRegistry)} takes care of it for a module that has not been built yet.
+     */
     @Override
     public PooledStreamingEventProcessorModule build() {
+        registerComponents();
+        return this;
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>
+     * Registers the components of this module first if {@link #build()} has not done so, so that a module that is
+     * registered straight after {@link #customized(BiFunction)} or {@link #notCustomized()} contains its event
+     * processor.
+     */
+    @Override
+    public Configuration build(Configuration parent, LifecycleRegistry lifecycleRegistry) {
+        registerComponents();
+        return super.build(parent, lifecycleRegistry);
+    }
+
+    private void registerComponents() {
+        if (componentsRegistered) {
+            return;
+        }
+        Objects.requireNonNull(
+                eventHandlingComponentBuilders,
+                "The event handling components must be provided to module [%s].".formatted(name())
+        );
+        componentsRegistered = true;
         registerCustomizedConfiguration();
         registerTokenStore();
         registerUnitOfWorkFactory();
         registerEventHandlingComponents();
         registerEventProcessor();
-        return this;
     }
 
     private void registerCustomizedConfiguration() {
