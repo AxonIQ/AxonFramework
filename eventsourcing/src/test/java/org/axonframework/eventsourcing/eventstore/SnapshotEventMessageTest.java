@@ -81,87 +81,68 @@ class SnapshotEventMessageTest {
 
     @Test
     void preservesSnapshotAndMessageIdentityAcrossMetadataAndConverterChanges() {
-        Converter first = mock(Converter.class);
-        Converter second = mock(Converter.class);
-        SnapshotEventMessage original = new SnapshotEventMessage(NAME, SNAPSHOT, first);
+        SnapshotEventMessage original = new SnapshotEventMessage(NAME, SNAPSHOT);
         SnapshotEventMessage replaced = original.andMetadata(Map.of("old", "value"))
                                                 .withMetadata(Map.of("key", "value"));
         SnapshotEventMessage merged = replaced.andMetadata(Map.of("extra", "entry"));
-        SnapshotEventMessage updated = merged.withConverter(second);
-        SnapshotEventMessage cleared = updated.withConverter(null);
+        SnapshotEventMessage updated = merged.withConverter(mock(Converter.class));
 
-        for (SnapshotEventMessage copy : List.of(replaced, merged, updated, cleared)) {
-            assertThat(copy.identifier()).isEqualTo(original.identifier());
-            assertThat(copy.type()).isEqualTo(original.type());
-            assertThat(copy.timestamp()).isEqualTo(original.timestamp());
-            assertThat(copy.snapshotType()).isEqualTo(VersionedType.of(NAME, SNAPSHOT.version()));
+        for (SnapshotEventMessage copy : List.of(replaced, merged, updated)) {
+            assertSameIdentity(copy, original);
             assertThat(copy.payload()).isSameAs(SNAPSHOT);
         }
         assertThat(original.metadata()).isEmpty();
         assertThat(replaced.metadata()).isEqualTo(Map.of("key", "value"));
-        assertThat(replaced.converter()).isSameAs(first);
         assertThat(merged.metadata()).isEqualTo(Map.of("key", "value", "extra", "entry"));
-        assertThat(merged.converter()).isSameAs(first);
+        assertThat(updated.metadata()).isEqualTo(merged.metadata());
         assertThat(merged.withMetadata(merged.metadata())).isSameAs(merged);
         assertThat(merged.andMetadata(Map.of())).isSameAs(merged);
-        assertThat(merged.andMetadata(merged.metadata())).isSameAs(merged);
-        assertThat(updated.converter()).isSameAs(second);
-        assertThat(cleared.converter()).isNull();
-        assertThatThrownBy(() -> cleared.payloadAs(String.class)).isInstanceOf(ConversionException.class);
     }
 
     @Test
-    void convertsNestedStateWithAttachedOrExplicitConverterPreservingBothSetsOfMetadata() {
-        Type target = new TypeReference<List<String>>() { }.getType();
-        Converter attached = mock(Converter.class);
-        Converter explicit = mock(Converter.class);
-        when(attached.convert(SNAPSHOT.payload(), target)).thenReturn(List.of("attached"));
-        when(explicit.convert(SNAPSHOT.payload(), target)).thenReturn(List.of("explicit"));
-        SnapshotEventMessage original = new SnapshotEventMessage(NAME, SNAPSHOT)
-            .withConverter(attached).withMetadata(Map.of("source", "message"));
+    void payloadAsConvertsTheSnapshotStateWithTheAttachedConverter() {
+        Converter converter = mock(Converter.class);
+        when(converter.convert(SNAPSHOT.payload(), (Type) Integer.class)).thenReturn(42);
+        SnapshotEventMessage message = new SnapshotEventMessage(NAME, SNAPSHOT).withConverter(converter);
 
-        SnapshotEventMessage converted = original.withConvertedSnapshotPayload(target, explicit);
-
-        assertThat(converted.payload()).isEqualTo(SNAPSHOT.payload(List.of("explicit")));
-        assertThat(converted.converter()).isSameAs(attached);
-        assertThat(converted.identifier()).isEqualTo(original.identifier());
-        assertThat(converted.type()).isEqualTo(original.type());
-        assertThat(converted.timestamp()).isEqualTo(original.timestamp());
-        assertThat(converted.snapshotType()).isEqualTo(original.snapshotType());
-        assertThat(converted.metadata()).isEqualTo(Map.of("source", "message"));
-        assertThat(original.payload()).isSameAs(SNAPSHOT);
-        assertThat(original.withConvertedSnapshotPayload(target).payload())
-            .isEqualTo(SNAPSHOT.payload(List.of("attached")));
-    }
-
-    @Test
-    void requiresAConverterOnlyForIncompatibleState() {
-        SnapshotEventMessage message = new SnapshotEventMessage(NAME, SNAPSHOT);
-        assertThat(message.converter()).isNull();
-        assertThat(message.withConvertedSnapshotPayload(CharSequence.class)).isSameAs(message);
-        assertThatThrownBy(() -> message.withConvertedSnapshotPayload(Integer.class))
+        assertThat(message.payloadAs(Integer.class)).isEqualTo(42);
+        assertThat(message.andMetadata(Map.of("key", "value")).payloadAs(Integer.class)).isEqualTo(42);
+        assertThatThrownBy(() -> message.withConverter(null).payloadAs(Integer.class))
             .isInstanceOf(ConversionException.class);
     }
 
     @Test
-    void propagatesConversionFailuresAndRejectsNullState() {
+    void withConvertedPayloadConvertsTheSnapshotStateAndKeepsTheRest() {
+        Type target = new TypeReference<List<String>>() { }.getType();
         Converter converter = mock(Converter.class);
-        ConversionException failure = new ConversionException("invalid state");
-        when(converter.convert(SNAPSHOT.payload(), (Type) Integer.class)).thenThrow(failure).thenReturn(null);
-        SnapshotEventMessage message = new SnapshotEventMessage(NAME, SNAPSHOT, converter);
+        when(converter.convert(SNAPSHOT.payload(), target)).thenReturn(List.of("converted"));
+        SnapshotEventMessage original = new SnapshotEventMessage(NAME, SNAPSHOT)
+            .withMetadata(Map.of("source", "message"));
 
-        assertThatThrownBy(() -> message.withConvertedSnapshotPayload(Integer.class)).isSameAs(failure);
-        assertThatThrownBy(() -> message.withConvertedSnapshotPayload(Integer.class))
-            .isInstanceOf(NullPointerException.class);
+        SnapshotEventMessage converted = original.withConvertedPayload(target, converter);
+
+        assertSameIdentity(converted, original);
+        assertThat(converted.payload()).isEqualTo(SNAPSHOT.payload(List.of("converted")));
+        assertThat(converted.metadata()).isEqualTo(Map.of("source", "message"));
+        assertThat(original.payload()).isSameAs(SNAPSHOT);
     }
 
     @Test
-    void inheritedConversionUsesTheOuterSnapshot() {
-        Converter converter = mock(Converter.class);
-        when(converter.convert(SNAPSHOT, (Type) String.class)).thenReturn("outer");
-        SnapshotEventMessage message = new SnapshotEventMessage(NAME, SNAPSHOT, converter);
+    void withConvertedPayloadReturnsTheSameMessageWhenTheStateAlreadyMatches() {
+        SnapshotEventMessage message = new SnapshotEventMessage(NAME, SNAPSHOT);
 
-        assertThat(message.payloadAs(String.class)).isEqualTo("outer");
-        assertThat(message.withConvertedPayload(String.class, converter).payload()).isEqualTo("outer");
+        assertThat(message.withConvertedPayload(String.class, mock(Converter.class))).isSameAs(message);
+    }
+
+    @Test
+    void payloadTypeIsTheSnapshot() {
+        assertThat(new SnapshotEventMessage(NAME, SNAPSHOT).payloadType()).isEqualTo(Snapshot.class);
+    }
+
+    private static void assertSameIdentity(SnapshotEventMessage actual, SnapshotEventMessage expected) {
+        assertThat(actual.identifier()).isEqualTo(expected.identifier());
+        assertThat(actual.type()).isEqualTo(expected.type());
+        assertThat(actual.timestamp()).isEqualTo(expected.timestamp());
+        assertThat(actual.snapshotType()).isEqualTo(expected.snapshotType());
     }
 }

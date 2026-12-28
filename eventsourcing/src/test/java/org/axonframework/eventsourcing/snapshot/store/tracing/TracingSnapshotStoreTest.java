@@ -17,6 +17,7 @@
 package org.axonframework.eventsourcing.snapshot.store.tracing;
 
 import org.axonframework.common.infra.ComponentDescriptor;
+import org.axonframework.conversion.Converter;
 import org.axonframework.conversion.jackson.JacksonConverter;
 import org.axonframework.messaging.core.Context;
 import org.axonframework.messaging.tracing.support.TestSpanFactory;
@@ -58,12 +59,12 @@ class TracingSnapshotStoreTest {
     }
 
     @Test
-    void forwardsTheSnapshotConverter() {
+    void forwardsTheConverterOfTheDelegate() {
         JacksonConverter converter = new JacksonConverter();
         TracingSnapshotStore store = new TracingSnapshotStore(new InMemorySnapshotStore(converter), spanFactory);
 
-        assertThat(store.snapshotConverter()).isSameAs(converter);
-        assertThat(testSubject.snapshotConverter()).isNull();
+        assertThat(store.converter()).isSameAs(converter);
+        assertThat(testSubject.converter()).isNull();
     }
 
     @Nested
@@ -173,6 +174,11 @@ class TracingSnapshotStoreTest {
         private @Nullable SnapshotQuery loadAggregateBasedQuery;
         private @Nullable ProcessingContext storeContext;
         private @Nullable ProcessingContext loadContext;
+
+        @Override
+        public @Nullable Converter converter() {
+            return null;
+        }
 
         @Override
         public CompletableFuture<Void> store(QualifiedName qualifiedName, Object identifier, Snapshot snapshot,

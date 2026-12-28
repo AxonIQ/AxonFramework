@@ -80,7 +80,7 @@ public class InMemorySnapshotStore implements SnapshotStore {
     }
 
     @Override
-    public @Nullable Converter snapshotConverter() {
+    public @Nullable Converter converter() {
         return converter;
     }
 

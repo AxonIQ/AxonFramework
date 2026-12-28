@@ -76,8 +76,8 @@ public final class TracingSnapshotStore implements SnapshotStore, DecoratingComp
     }
 
     @Override
-    public @Nullable Converter snapshotConverter() {
-        return delegate.snapshotConverter();
+    public @Nullable Converter converter() {
+        return delegate.converter();
     }
 
     @Override

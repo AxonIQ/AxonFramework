@@ -50,9 +50,7 @@ public interface SnapshotStore extends DescribableComponent {
      *
      * @return the snapshot converter, or {@code null} if none is configured
      */
-    default @Nullable Converter snapshotConverter() {
-        return null;
-    }
+    @Nullable Converter converter();
 
     /**
      * Persists a snapshot under the given name and identifier. This replaces any previous

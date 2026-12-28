@@ -145,9 +145,8 @@ public class SnapshotCapableEventStorageEngine implements EventStorageEngine {
             return source(Position.START, condition.criteria(), context);
         }
 
-        SnapshotEventMessage message = new SnapshotEventMessage(
-            match.qualifiedName(), match.snapshot(), snapshotStore.snapshotConverter()
-        );
+        SnapshotEventMessage message = new SnapshotEventMessage(match.qualifiedName(), match.snapshot())
+            .withConverter(snapshotStore.converter());
         return MessageStream.<EventMessage>just(message)
             .concatWith(source(match.snapshot().position(), condition.criteria(), context));
     }

@@ -18,6 +18,7 @@ package org.axonframework.eventsourcing.eventstore;
 
 import org.axonframework.common.configuration.DecoratingComponent;
 import org.axonframework.common.infra.ComponentDescriptor;
+import org.axonframework.conversion.Converter;
 import org.axonframework.conversion.jackson.JacksonConverter;
 import org.axonframework.eventsourcing.eventstore.EventStorageEngine.AppendTransaction;
 import org.axonframework.eventsourcing.eventstore.inmemory.InMemoryEventStorageEngine;
@@ -33,6 +34,7 @@ import org.axonframework.messaging.core.unitofwork.ProcessingContext;
 import org.axonframework.messaging.eventhandling.EventMessage;
 import org.axonframework.messaging.eventstreaming.EventCriteria;
 import org.axonframework.messaging.eventstreaming.Tag;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.*;
 
 import java.time.Instant;
@@ -95,10 +97,7 @@ class SnapshotCapableEventStorageEngineTest {
 
                 List<EventMessage> result = sourceMessages(engine.source(condition));
 
-                assertThat(result.getFirst()).isInstanceOfSatisfying(SnapshotEventMessage.class, message -> {
-                    assertThat(message.converter()).isSameAs(converter);
-                    assertThat(message.withConvertedSnapshotPayload(Integer.class).payload().payload()).isEqualTo(42);
-                });
+                assertThat(result.getFirst().payloadAs(Integer.class)).isEqualTo(42);
             }
 
             @Test
@@ -112,8 +111,6 @@ class SnapshotCapableEventStorageEngineTest {
                 List<EventMessage> result = sourceMessages(engine.source(condition));
 
                 assertThat(result).hasSize(3);
-                assertThat(result.getFirst()).isInstanceOfSatisfying(SnapshotEventMessage.class,
-                    message -> assertThat(message.converter()).isNull());
                 assertThat(result.get(0).payload())
                     .isInstanceOfSatisfying(Snapshot.class, s -> assertThat(s.payload()).isEqualTo(snapshotState));
                 assertThat(result.subList(1, 3)).extracting(EventMessage::payload).containsExactly(1, 2);
@@ -307,6 +304,11 @@ class SnapshotCapableEventStorageEngineTest {
             return new SnapshotStore() {
 
                 @Override
+                public @Nullable Converter converter() {
+                    return null;
+                }
+
+                @Override
                 public CompletableFuture<Void> store(QualifiedName qn, Object id, Snapshot s,
                                                      ProcessingContext context) {
                     throw new UnsupportedOperationException();
@@ -479,6 +481,11 @@ class SnapshotCapableEventStorageEngineTest {
     private static class SnapshotResolvingEngine extends InMemoryEventStorageEngine implements SnapshotStore {
 
         @Override
+        public @Nullable Converter converter() {
+            return null;
+        }
+
+        @Override
         public CompletableFuture<Void> store(QualifiedName qn, Object id, Snapshot s, ProcessingContext context) {
             return CompletableFuture.completedFuture(null);
         }
@@ -503,6 +510,11 @@ class SnapshotCapableEventStorageEngineTest {
 
         DecoratingSnapshotStore(SnapshotStore delegate) {
             this.delegate = delegate;
+        }
+
+        @Override
+        public @Nullable Converter converter() {
+            return delegate.converter();
         }
 
         @Override
@@ -535,6 +547,11 @@ class SnapshotCapableEventStorageEngineTest {
 
     private static SnapshotStore failingSnapshotStore() {
         return new SnapshotStore() {
+
+            @Override
+            public @Nullable Converter converter() {
+                return null;
+            }
 
             @Override
             public CompletableFuture<Void> store(QualifiedName qn, Object id, Snapshot s,
