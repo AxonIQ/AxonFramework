@@ -10,7 +10,7 @@ The components are only available, and the secured handler definition only regis
 
 Two components make this work.
 The `axon-spring-boot-starter` registers both when Spring Security's `@Secured` annotation is on the classpath.
-With `axon-spring` alone, neither is registered, so register them through the configuration API yourself.
+With `axon-spring` alone, neither is registered, so register them through the configuration API yourself, as shown in <<registering_without_sb,Registering without Spring Boot>>.
 
 [cols="2,3",options="header"]
 |===
@@ -123,3 +123,13 @@ Authenticate and authorize at the edge of your system, for example in your HTTP 
 
 Tests that run with the Spring Boot test support start your application with its Spring configuration, including the security components described above.
 See xref:testing:advanced-testing.adoc#testing-with-spring-boot[Testing with Spring Boot] for how to set up such tests, and xref:configuration:spring.adoc[Spring Boot integration] for how Spring and Axon share their components.
+
+[#registering_without_sb]
+== Registering without Spring Boot
+
+Without the Spring Boot starter, register both components on the `MessagingConfigurer`:
+
+[source,java]
+----
+include::example$extensions/spring/security/PlainJavaSecurityConfiguration.java[tag=plain-java-registration,indent=0]
+----
