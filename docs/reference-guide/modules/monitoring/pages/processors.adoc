@@ -16,7 +16,7 @@ It returns a map where the key is the segment identifier and the value is an "Ev
 [TIP]
 .Out-of-the-box status monitoring
 ====
-AxonIQ Platform and Axon Server's dashboard use this exact tracker status to show users how event processors are behaving. Although you can implement custom tooling using the `StreamingEventProcessor#processingStatus` method, you can save time by using either of these tools.
+Axoniq Platform and Axon Server's dashboard use this exact tracker status to show users how event processors are behaving. Although you can implement custom tooling using the `StreamingEventProcessor#processingStatus` method, you can save time by using either of these tools.
 ====
 
 The Event Tracker Status exposes a couple of metrics:
