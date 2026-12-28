@@ -3,6 +3,16 @@
 
 Any patch release made for an Axon project is tailored towards resolving bugs. This page aims to provide a dedicated overview of patch releases per project.
 
+[#release_5_5]
+== Release 5.5
+
+=== Release 5.5.0
+
+==== Behavior changes
+
+Using `@Secured` on both the message payload and the message handler method is no longer supported: only the annotation on the payload is checked, and the one on the method (or class) is ignored.
+See link:https://github.com/AxonIQ/AxonFramework/pull/5408[PR #5408] for more details.
+
 [#release_5_4]
 == Release 5.4
 
