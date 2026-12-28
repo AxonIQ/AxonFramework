@@ -99,6 +99,10 @@ include::example$extensions/spring/security/AccountFreezeHandler.java[tag=payloa
 A handler that declares another representation of the message, such as a `JsonNode` or `Map`, or no payload at all, is not secured through the message class.
 Place `@Secured` on such a handler instead.
 
+NOTE: Only annotated handler methods are secured.
+Handlers registered as a lambda or as a functional `CommandHandler`, `EventHandler`, or `QueryHandler`, for example through `CommandHandlingModule`, are not checked, so `@Secured` on their payload class has no effect.
+Check the authorities inside such a handler yourself.
+
 === Conflicting annotations
 
 When several interfaces or super types at the same level declare `@Secured` with different authorities, registering the handler fails with an `AxonConfigurationException`.
