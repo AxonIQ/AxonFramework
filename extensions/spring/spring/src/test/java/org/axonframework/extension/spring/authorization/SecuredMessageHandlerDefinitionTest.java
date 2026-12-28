@@ -18,6 +18,8 @@ package org.axonframework.extension.spring.authorization;
 import org.axonframework.common.AxonConfigurationException;
 import org.axonframework.common.FutureUtils;
 import org.axonframework.eventsourcing.annotation.EventSourcingHandler;
+import org.axonframework.messaging.core.interception.annotation.MessageHandlerInterceptor;
+import org.axonframework.messaging.eventhandling.replay.annotation.ResetHandler;
 import org.axonframework.messaging.commandhandling.GenericCommandMessage;
 import org.axonframework.messaging.commandhandling.annotation.CommandHandler;
 import org.axonframework.messaging.core.ClassBasedMessageTypeResolver;
@@ -199,6 +201,58 @@ class SecuredMessageHandlerDefinitionTest {
             assertThatThrownBy(() -> resolve(
                     eventHandler.handle(message("ROLE_USER"), new StubProcessingContext(), target)))
                     .isInstanceOf(UnauthorizedMessageException.class);
+        }
+    }
+
+    @Nested
+    class ResetHandlersAndInterceptors {
+
+        @Test
+        void doesNotGuardResetHandlerOfSecuredClass() throws NoSuchMethodException {
+            // given
+            var original = handler(ClassSecuredWithResetHandlerAndInterceptor.class, "reset");
+
+            // when
+            var result = testSubject.wrapHandler(original);
+
+            // then reset messages carry no authorities
+            assertThat(result).isSameAs(original);
+        }
+
+        @Test
+        void doesNotGuardInterceptorOfSecuredClass() throws NoSuchMethodException {
+            // given
+            var original = handler(ClassSecuredWithResetHandlerAndInterceptor.class, "intercept");
+
+            // when
+            var result = testSubject.wrapHandler(original);
+
+            // then
+            assertThat(result).isSameAs(original);
+        }
+
+        @Test
+        void doesNotGuardResetHandlerAndInterceptorWithMethodLevelAnnotation() throws NoSuchMethodException {
+            // given
+            var resetHandler = handler(MethodSecuredResetHandlerAndInterceptor.class, "reset");
+            var interceptor = handler(MethodSecuredResetHandlerAndInterceptor.class, "intercept");
+
+            // when / then
+            assertThat(testSubject.wrapHandler(resetHandler)).isSameAs(resetHandler);
+            assertThat(testSubject.wrapHandler(interceptor)).isSameAs(interceptor);
+        }
+
+        @Test
+        void stillGuardsCommandHandlerOfSecuredClass() throws NoSuchMethodException {
+            // given
+            var commandHandler = testSubject.wrapHandler(
+                    handler(ClassSecuredWithResetHandlerAndInterceptor.class, "handle")
+            );
+
+            // when / then
+            assertThatThrownBy(() -> resolve(commandHandler.handle(
+                    message("ROLE_USER"), new StubProcessingContext(), new ClassSecuredWithResetHandlerAndInterceptor()
+            ))).isInstanceOf(UnauthorizedMessageException.class);
         }
     }
 
@@ -419,6 +473,35 @@ class SecuredMessageHandlerDefinitionTest {
 
         @EventSourcingHandler
         public void on(String event) {
+        }
+    }
+
+    @Secured("ROLE_ADMIN")
+    static class ClassSecuredWithResetHandlerAndInterceptor {
+
+        @CommandHandler
+        public void handle(String command) {
+        }
+
+        @ResetHandler
+        public void reset(String message) {
+        }
+
+        @MessageHandlerInterceptor
+        public void intercept(String message) {
+        }
+    }
+
+    static class MethodSecuredResetHandlerAndInterceptor {
+
+        @Secured("ROLE_ADMIN")
+        @ResetHandler
+        public void reset(String message) {
+        }
+
+        @Secured("ROLE_ADMIN")
+        @MessageHandlerInterceptor
+        public void intercept(String message) {
         }
     }
 
