@@ -18,6 +18,7 @@ package org.axonframework.eventsourcing.eventstore;
 
 import org.axonframework.common.annotation.Internal;
 import org.axonframework.common.infra.ComponentDescriptor;
+import org.axonframework.common.ExceptionUtils;
 import org.axonframework.messaging.core.MessageStream;
 import org.axonframework.messaging.core.unitofwork.ProcessingContext;
 import org.axonframework.messaging.eventhandling.EventMessage;
@@ -29,6 +30,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
+import java.util.Optional;
 
 /**
  * Decorator for an {@link EventStorageEngine} that, upon an {@link AppendEventsTransactionRejectedException},
@@ -100,9 +102,13 @@ public class ConflictDiagnosingEventStorageEngine implements EventStorageEngine 
      */
     private <T> CompletableFuture<T> diagnose(Throwable failure, AppendCondition condition,
                                               @Nullable ProcessingContext context) {
-        if (!(failure instanceof AppendEventsTransactionRejectedException rejection)) {
+
+        Optional<AppendEventsTransactionRejectedException> found =
+        ExceptionUtils.findException(failure, AppendEventsTransactionRejectedException.class);
+        if (found.isEmpty()) {
             return CompletableFuture.failedFuture(failure);
         }
+        AppendEventsTransactionRejectedException rejection = found.get();
 
         SourcingCondition sourcingCondition =
                 SourcingCondition.conditionFor(condition.consistencyMarker().position(), condition.criteria());
