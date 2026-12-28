@@ -53,6 +53,8 @@ import org.axonframework.messaging.eventstreaming.StreamableEventSource;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.*;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.time.Duration;
 import java.util.List;
@@ -244,6 +246,75 @@ class PooledStreamingEventProcessorModuleTest {
             // then
             await().atMost(Duration.ofSeconds(1))
                    .untilAsserted(() -> assertThat(component.handled(event)).isTrue());
+            assertThat(interceptorInvocations).hasValue(1);
+
+            // cleanup
+            configuration.shutdown();
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"component", "other-component"})
+        void eventHandlingComponentsReplacedAfterBuildHandleEvents(String replacementName) {
+            // given
+            AsyncInMemoryStreamableEventSource eventSource = new AsyncInMemoryStreamableEventSource();
+            RecordingEventHandlingComponent replaced = simpleRecordingTestComponent();
+            RecordingEventHandlingComponent replacement = simpleRecordingTestComponent();
+            var module = EventProcessorModule
+                    .pooledStreaming("test-processor")
+                    .eventHandlingComponents(components -> components.declarative("component", cfg -> replaced))
+                    .customized((cfg, c) -> c.eventSource(eventSource))
+                    .build();
+            module.eventHandlingComponents(components -> components.declarative(replacementName, cfg -> replacement));
+            var configurer = MessagingConfigurer.create();
+            configurer.componentRegistry(cr -> cr.registerModule(module));
+            var configuration = configurer.build();
+            configuration.start();
+
+            // when
+            EventMessage event = EventTestUtils.asEventMessage("test-event");
+            eventSource.publishMessage(event);
+
+            // then
+            await().atMost(Duration.ofSeconds(1))
+                   .untilAsserted(() -> assertThat(replacement.handled(event)).isTrue());
+            assertThat(replaced.recorded()).isEmpty();
+
+            // cleanup
+            configuration.shutdown();
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"component", "other-component"})
+        void eventHandlingComponentsReplacedBetweenTwoBuildsHandleEvents(String replacementName) {
+            // given
+            AsyncInMemoryStreamableEventSource eventSource = new AsyncInMemoryStreamableEventSource();
+            RecordingEventHandlingComponent replaced = simpleRecordingTestComponent();
+            RecordingEventHandlingComponent replacement = simpleRecordingTestComponent();
+            AtomicInteger interceptorInvocations = new AtomicInteger();
+            var module = EventProcessorModule
+                    .pooledStreaming("test-processor")
+                    .eventHandlingComponents(components -> components.declarative("component", cfg -> replaced))
+                    .customized((cfg, c) -> c.eventSource(eventSource)
+                                             .withInterceptor((message, context, chain) -> {
+                                                 interceptorInvocations.incrementAndGet();
+                                                 return chain.proceed(message, context);
+                                             }))
+                    .build();
+            module.eventHandlingComponents(components -> components.declarative(replacementName, cfg -> replacement));
+            var configurer = MessagingConfigurer.create();
+            // the configurer builds the module again
+            configurer.eventProcessing(ep -> ep.pooledStreaming(processors -> processors.processor(module)));
+            var configuration = configurer.build();
+            configuration.start();
+
+            // when
+            EventMessage event = EventTestUtils.asEventMessage("test-event");
+            eventSource.publishMessage(event);
+
+            // then
+            await().atMost(Duration.ofSeconds(1))
+                   .untilAsserted(() -> assertThat(replacement.handled(event)).isTrue());
+            assertThat(replaced.recorded()).isEmpty();
             assertThat(interceptorInvocations).hasValue(1);
 
             // cleanup

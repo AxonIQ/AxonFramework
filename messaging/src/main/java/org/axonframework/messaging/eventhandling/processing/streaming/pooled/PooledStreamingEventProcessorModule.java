@@ -102,6 +102,8 @@ public class PooledStreamingEventProcessorModule extends BaseModule<PooledStream
      * <p>
      * Registers the components of this module. Only the first invocation does so. Invoking this method is optional, as
      * {@link #build(Configuration, LifecycleRegistry)} takes care of it for a module that has not been built yet.
+     * Invoking {@link #eventHandlingComponents(Function)} afterwards still replaces the event handling components,
+     * until the module is built into a {@link Configuration}.
      */
     @Override
     public PooledStreamingEventProcessorModule build() {
@@ -200,11 +202,13 @@ public class PooledStreamingEventProcessorModule extends BaseModule<PooledStream
     }
 
     private void registerEventHandlingComponents() {
-        for (var componentBuilderEntry : eventHandlingComponentBuilders.entrySet()) {
-            var configuredComponentName = componentBuilderEntry.getKey();
-            var componentBuilder = componentBuilderEntry.getValue();
-            var componentName = processorEventHandlingComponentName(configuredComponentName);
-            componentRegistry(cr -> {
+        // Reads the builders once this module is built into a Configuration, not now, because
+        // eventHandlingComponents(...) may still replace them after build().
+        componentRegistry(cr -> {
+            for (var componentBuilderEntry : eventHandlingComponentBuilders.entrySet()) {
+                var configuredComponentName = componentBuilderEntry.getKey();
+                var componentBuilder = componentBuilderEntry.getValue();
+                var componentName = processorEventHandlingComponentName(configuredComponentName);
                 cr.registerComponent(
                         EventHandlingComponent.class, componentName,
                         cfg -> {
@@ -231,8 +235,8 @@ public class PooledStreamingEventProcessorModule extends BaseModule<PooledStream
                                                  delegate
                                          );
                                      });
-            });
-        }
+            }
+        });
     }
 
     private List<EventHandlingComponent> getEventHandlingComponents(Configuration configuration) {
