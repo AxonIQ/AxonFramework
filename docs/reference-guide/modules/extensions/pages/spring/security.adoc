@@ -21,7 +21,7 @@ With `axon-spring` alone, neither is registered, so register them through the co
 Registered automatically by the Spring Boot starter.
 
 |`MessageAuthorizationDispatchInterceptor`
-|Adds the `username` and `authorities` of the current `Authentication` to the metadata of every dispatched message.
+|Adds the `authorities` and (optional) the `username` of the current `Authentication` to the metadata of every dispatched message.
 Registered automatically by the Spring Boot starter for all message types.
 Declare your own `MessageAuthorizationDispatchInterceptor` bean to replace it.
 |===
