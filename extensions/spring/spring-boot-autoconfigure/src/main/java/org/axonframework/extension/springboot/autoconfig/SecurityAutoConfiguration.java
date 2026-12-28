@@ -25,6 +25,7 @@ import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.AutoConfigureBefore;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 
@@ -34,8 +35,10 @@ import org.springframework.context.annotation.Bean;
  * {@link MessageAuthorizationDispatchInterceptor} carrying the authorities of the current {@code Authentication} in the
  * metadata of every message.
  * <p>
- * Only triggered if the {@code org.springframework.security.access.annotation.Secured} class is on the classpath. The
- * {@code username} is only added to the metadata when {@code axon.security.include-username} is {@code true}.
+ * Only triggered if the {@code org.springframework.security.access.annotation.Secured} class is on the classpath, and
+ * unless {@code axon.security.enabled} is set to {@code false}. Disabling it registers neither component, so
+ * {@code @Secured} is not enforced and no {@code authorities} are added to the metadata. The {@code username} is only
+ * added to the metadata when {@code axon.security.include-username} is {@code true}.
  *
  * @author Roald Bankras
  * @since 4.11.0
@@ -43,6 +46,7 @@ import org.springframework.context.annotation.Bean;
 @AutoConfiguration
 @AutoConfigureBefore(InterceptorAutoConfiguration.class)
 @ConditionalOnClass(name = "org.springframework.security.access.annotation.Secured")
+@ConditionalOnProperty(prefix = "axon.security", name = "enabled", havingValue = "true", matchIfMissing = true)
 @EnableConfigurationProperties(SecurityProperties.class)
 public class SecurityAutoConfiguration {
 

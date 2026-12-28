@@ -27,6 +27,15 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 public class SecurityProperties {
 
     /**
+     * Whether the Spring Security support is enabled. Defaults to {@code true}.
+     * <p>
+     * When {@code false}, neither the {@code SecuredMessageHandlerDefinition} nor the
+     * {@code MessageAuthorizationDispatchInterceptor} is registered, so {@code @Secured} is not enforced and no
+     * {@code authorities} are added to message metadata.
+     */
+    private boolean enabled = true;
+
+    /**
      * Whether the {@code username} of the current {@code Authentication} is added to the metadata of dispatched
      * messages. Defaults to {@code false}.
      * <p>
@@ -35,6 +44,24 @@ public class SecurityProperties {
      * {@code java.security.Principal}, which may expose more than a name.
      */
     private boolean includeUsername = false;
+
+    /**
+     * Whether the Spring Security support is enabled. Defaults to {@code true}.
+     *
+     * @return {@code true} if the Spring Security support is enabled, {@code false} otherwise
+     */
+    public boolean isEnabled() {
+        return enabled;
+    }
+
+    /**
+     * Sets whether the Spring Security support is enabled.
+     *
+     * @param enabled {@code true} to enable the Spring Security support, {@code false} otherwise
+     */
+    public void setEnabled(boolean enabled) {
+        this.enabled = enabled;
+    }
 
     /**
      * Whether the {@code username} is added to the metadata of dispatched messages. Defaults to {@code false}.
