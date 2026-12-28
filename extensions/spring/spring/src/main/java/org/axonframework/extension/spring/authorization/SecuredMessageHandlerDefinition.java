@@ -27,12 +27,15 @@ import org.axonframework.messaging.core.MessageStream;
 import org.axonframework.messaging.core.annotation.HandlerEnhancerDefinition;
 import org.axonframework.messaging.core.annotation.MessageHandlingMember;
 import org.axonframework.messaging.core.annotation.WrappedMessageHandlingMember;
+import org.axonframework.messaging.core.interception.annotation.MessageHandlerInterceptor;
+import org.axonframework.messaging.eventhandling.replay.annotation.ResetHandler;
 import org.axonframework.messaging.core.unitofwork.ProcessingContext;
 import org.springframework.core.annotation.MergedAnnotation;
 import org.springframework.core.annotation.MergedAnnotationPredicates;
 import org.springframework.core.annotation.MergedAnnotations;
 import org.springframework.security.access.annotation.Secured;
 
+import java.lang.annotation.Annotation;
 import java.lang.reflect.AnnotatedElement;
 import java.lang.reflect.Executable;
 import java.util.List;
@@ -59,9 +62,11 @@ import static org.axonframework.extension.spring.authorization.MessageAuthorizat
  * declare {@code @Secured} with different authorities, wrapping the handler fails with an
  * {@link AxonConfigurationException}.
  * <p>
- * Event sourcing handlers are never guarded, regardless of where the annotation is placed. They evolve an entity from
- * events that already happened, carrying the authorities of whoever published them, so guarding them would reject
- * stored events and block the entity from being sourced.
+ * Event sourcing handlers, reset handlers, and message handler interceptors are never guarded, regardless of where the
+ * annotation is placed. Event sourcing handlers evolve an entity from events that already happened, carrying the
+ * authorities of whoever published them, so guarding them would reject stored events and block the entity from being
+ * sourced. Reset messages carry no authorities, so guarding a reset handler would make every reset fail. A guarded
+ * interceptor would reject callers that the handlers it surrounds accept.
  * <p>
  * The required authorities are matched against the {@code authorities} metadata of the handled message, which is
  * trusted as-is. A message without any of the required authorities, or without {@code authorities} metadata at all,
@@ -79,12 +84,16 @@ public class SecuredMessageHandlerDefinition implements HandlerEnhancerDefinitio
 
     private static final Logger logger = LoggerFactory.getLogger(SecuredMessageHandlerDefinition.class);
 
+    private static final List<Class<? extends Annotation>> UNSUPPORTED_HANDLERS = List.of(
+            EventSourcingHandler.class,
+            ResetHandler.class,
+            MessageHandlerInterceptor.class
+    );
+
     @Override
     public <T> MessageHandlingMember<T> wrapHandler(MessageHandlingMember<T> original) {
         return original.unwrap(Executable.class)
-                       .filter(executable -> !AnnotationUtils.isAnnotationPresent(
-                               executable, EventSourcingHandler.class
-                       ))
+                       .filter(executable -> !isUnsupportedHandler(executable))
                        .flatMap(executable -> findSecured(
                                executable, original.declaringClass(), original.payloadType()
                        ))
@@ -92,6 +101,11 @@ public class SecuredMessageHandlerDefinition implements HandlerEnhancerDefinitio
                                original, secured.value()
                        ))
                        .orElse(original);
+    }
+
+    private static boolean isUnsupportedHandler(Executable executable) {
+        return UNSUPPORTED_HANDLERS.stream()
+                                   .anyMatch(annotation -> AnnotationUtils.isAnnotationPresent(executable, annotation));
     }
 
     private static Optional<Secured> findSecured(Executable executable,

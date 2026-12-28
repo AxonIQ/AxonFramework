@@ -76,8 +76,9 @@ An annotation on the payload class replaces the one on the method, and an annota
 Only the authorities of the annotation that is used are checked.
 Entities, which Axon instantiates itself and Spring therefore cannot proxy, are secured the same way.
 
-Note that `@EventSourcingHandlers` are never secured, whether the annotation is on the class or on the method.
-They evolve an entity from events that already happened, and those events carry the authorities of whoever published them.
+Note that `@EventSourcingHandler`, `@ResetHandler`, and `@MessageHandlerInterceptor` methods are never secured, whether the annotation is on the class or on the method.
+Event sourcing handlers evolve an entity from events that already happened, and those events carry the authorities of whoever published them.
+Reset messages carry no authorities, and a secured interceptor would reject callers that the handlers it surrounds accept.
 
 [source,java]
 ----
