@@ -50,11 +50,10 @@ import java.util.stream.StreamSupport;
  * {@link CompletableFuture} first, so that {@code List<T>} and {@code CompletableFuture<List<T>>} yield the same
  * cardinality.
  * <p>
- * This utility class currently has a drawback, which is that it only takes the "top level" type into account.
- * Differently put, if we receive a {@code Mono<Message>} as the given {@code result}, we will push that
- * {@code Message} through the given {@code typeResolver} and make it the {@link Message#payload()}.
- * <p>
- * This is a known limitation that will be supported in due time.
+ * A result that already is a {@code Message} is used as is, whether it is returned directly, inside a container such as
+ * {@code Mono<Message>}, or as an element of a collection. Its {@link Message#type() type} and
+ * {@link Message#metadata() metadata} are thus the ones the handler set. Any other result becomes the
+ * {@code Message#payload()} of a new {@code Message}.
  *
  * @author Simon Zambrovski
  * @author Steven van Beelen
@@ -136,10 +135,10 @@ public class MessageStreamResolverUtils {
         // Handle Project Reactor types first with traditional if-statements
         if (ClasspathResolver.projectReactorOnClasspath()) {
             if (result instanceof Mono<?> mono) {
-                return MonoUtils.asSingle(mono.map(r -> new GenericMessage(typeResolver.apply(r), r)));
+                return MonoUtils.asSingle(mono.map(r -> asMessage(r, typeResolver)));
             }
             if (result instanceof Flux<?> flux) {
-                return FluxUtils.asMessageStream(flux.map(r -> new GenericMessage(typeResolver.apply(r), r)));
+                return FluxUtils.asMessageStream(flux.map(r -> asMessage(r, typeResolver)));
             }
         }
 
@@ -155,13 +154,17 @@ public class MessageStreamResolverUtils {
             case Optional<?> empty -> MessageStream.empty();
             case Iterable<?> iterable when spreadIterables -> MessageStream.fromStream(
                     StreamSupport.stream(iterable.spliterator(), false)
-                                 .map(r -> new GenericMessage(typeResolver.apply(r), r))
+                                 .map(r -> asMessage(r, typeResolver))
             );
             case Stream<?> stream -> MessageStream.fromStream(
-                    stream.map(r -> new GenericMessage(typeResolver.apply(r), r))
+                    stream.map(r -> asMessage(r, typeResolver))
             );
-            default -> MessageStream.just(new GenericMessage(typeResolver.apply(result), result));
+            default -> MessageStream.just(asMessage(result, typeResolver));
         };
+    }
+
+    private static Message asMessage(Object result, Function<Object, MessageType> typeResolver) {
+        return result instanceof Message message ? message : new GenericMessage(typeResolver.apply(result), result);
     }
 
     @SuppressWarnings("unchecked")
