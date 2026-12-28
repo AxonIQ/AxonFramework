@@ -28,15 +28,16 @@ import java.util.stream.Collectors;
 /**
  * An {@link AppendObserver} that logs every append outcome at {@code DEBUG} level.
  * <p>
- * This is the observer that {@link AppendObservingEventStorageEngine#decoratorDefinition()} uses when no
- * {@link AppendObserver} component is registered.
+ * Register it as the {@link AppendObserver} component to use it:
+ * <pre>{@code
+ * registry.registerComponent(AppendObserver.class, config -> new LoggingAppendObserver());
+ * }</pre>
  * <p>
  * Events are logged by their {@link EventMessage#type() type}, {@link EventMessage#identifier() identifier} and
  * {@link TaggedEventMessage#tags() tags}, without their payload and metadata. Tags, the {@link AppendCondition}, the
  * consistency marker and exceptions are logged as is, so check these for sensitive data before enabling {@code DEBUG}.
  *
  * @author Alexey Afanasyev
- * @see AppendObservingEventStorageEngine
  * @since 5.5.0
  */
 public final class LoggingAppendObserver implements AppendObserver {

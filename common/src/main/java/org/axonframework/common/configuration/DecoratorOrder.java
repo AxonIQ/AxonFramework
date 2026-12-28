@@ -93,6 +93,13 @@ public final class DecoratorOrder {
     public static final int HIERARCHICAL = OUTERMOST >> 1;
 
     /**
+     * Order of the decorators that monitor a component, such as the one reporting the outcome of every append to an
+     * event storage engine. They are positioned outside of the {@link #DEFAULT} decorators and inside of the
+     * {@link #TRACING} decorators, yet leave room for custom decorators on both sides.
+     */
+    public static final int MONITORING = OUTERMOST - 2000;
+
+    /**
      * Order of the tracing decorators. They are positioned outside of the {@link #INTERCEPTING} and {@link #RETRYING}
      * decorators, resulting in a stack of {@code Tracing(...(Intercepting(Simple...)))}, yet leave room for custom
      * decorators to wrap them.

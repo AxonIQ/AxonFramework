@@ -16,10 +16,11 @@
 
 package org.axonframework.eventsourcing.eventstore;
 
+import org.axonframework.common.configuration.BaseModule;
 import org.axonframework.common.configuration.Configuration;
-import org.axonframework.common.infra.MockComponentDescriptor;
 import org.axonframework.conversion.GeneralConverter;
 import org.axonframework.eventsourcing.configuration.EventSourcingConfigurer;
+import org.axonframework.eventsourcing.eventstore.inmemory.InMemoryEventStorageEngine;
 import org.axonframework.eventsourcing.eventstore.tracing.TracingEventStorageEngine;
 import org.axonframework.eventsourcing.snapshot.inmemory.InMemorySnapshotStore;
 import org.axonframework.eventsourcing.snapshot.store.SnapshotStore;
@@ -37,12 +38,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.axonframework.common.FutureUtils.joinAndUnwrap;
 
 /**
- * Test class validating the {@link AppendObservingEventStorageEngine#decoratorDefinition() decorator definition} of the
- * {@link AppendObservingEventStorageEngine}.
+ * Test class validating the {@link AppendObserverConfigurationEnhancer}.
  *
  * @author Alexey Afanasyev
  */
-class AppendObservingEventStorageEngineConfigurationTest {
+class AppendObserverConfigurationEnhancerTest {
 
     private static final Duration TIMEOUT = Duration.ofSeconds(5);
 
@@ -50,29 +50,13 @@ class AppendObservingEventStorageEngineConfigurationTest {
     private final AppendObserver recordingObserver = observations::add;
 
     @Nested
-    class DecoratorDefinition {
+    class Decoration {
 
         @Test
-        void decoratesTheEventStorageEngine() {
-            // given
-            EventSourcingConfigurer configurer = EventSourcingConfigurer.create().componentRegistry(
-                    registry -> registry.registerDecorator(AppendObservingEventStorageEngine.decoratorDefinition())
-            );
-
-            // when
-            Configuration configuration = configurer.build();
-
-            // then
-            assertThat(configuration.getComponent(EventStorageEngine.class))
-                    .isInstanceOf(AppendObservingEventStorageEngine.class);
-        }
-
-        @Test
-        void reportsToTheRegisteredAppendObserverComponent() {
+        void reportsAppendsToTheRegisteredAppendObserver() {
             // given
             EventSourcingConfigurer configurer = EventSourcingConfigurer.create().componentRegistry(
                     registry -> registry.registerComponent(AppendObserver.class, config -> recordingObserver)
-                                        .registerDecorator(AppendObservingEventStorageEngine.decoratorDefinition())
             );
             EventStore eventStore = configurer.build().getComponent(EventStore.class);
 
@@ -86,19 +70,41 @@ class AppendObservingEventStorageEngineConfigurationTest {
         }
 
         @Test
-        void fallsBackToTheLoggingAppendObserverWhenNoObserverIsRegistered() {
+        void leavesTheEventStorageEngineUndecoratedWhenNoAppendObserverIsRegistered() {
             // given
+            InMemoryEventStorageEngine engine = new InMemoryEventStorageEngine();
             EventSourcingConfigurer configurer = EventSourcingConfigurer.create().componentRegistry(
-                    registry -> registry.registerDecorator(AppendObservingEventStorageEngine.decoratorDefinition())
+                    registry -> registry.registerComponent(EventStorageEngine.class, config -> engine)
             );
-            EventStorageEngine engine = configurer.build().getComponent(EventStorageEngine.class);
-            MockComponentDescriptor descriptor = new MockComponentDescriptor();
 
             // when
-            engine.describeTo(descriptor);
+            Configuration configuration = configurer.build();
 
             // then
-            assertThat((Object) descriptor.getProperty("observer")).isInstanceOf(LoggingAppendObserver.class);
+            assertThat(configuration.getComponent(EventStorageEngine.class)).isSameAs(engine);
+        }
+
+        @Test
+        void decoratesTheEventStorageEngineOfAModuleExactlyOnce() {
+            // given
+            InMemoryEventStorageEngine engine = new InMemoryEventStorageEngine();
+            EventSourcingConfigurer configurer = EventSourcingConfigurer.create().componentRegistry(
+                    registry -> registry.registerComponent(AppendObserver.class, config -> recordingObserver)
+                                        .registerModule(new TestModule("module").componentRegistry(
+                                                moduleRegistry -> moduleRegistry.registerComponent(
+                                                        EventStorageEngine.class, config -> engine
+                                                )
+                                        ))
+            );
+
+            // when
+            Configuration moduleConfiguration = configurer.build().getModuleConfiguration("module").orElseThrow();
+
+            // then
+            assertThat(moduleConfiguration.getComponent(EventStorageEngine.class)).isInstanceOfSatisfying(
+                    AppendObservingEventStorageEngine.class,
+                    observing -> assertThat(observing.decoratedDelegate()).isSameAs(engine)
+            );
         }
     }
 
@@ -109,10 +115,10 @@ class AppendObservingEventStorageEngineConfigurationTest {
         void observesAppendsOutsideOfTheSnapshotSupportingDecorator() {
             // given
             EventSourcingConfigurer configurer = EventSourcingConfigurer.create().componentRegistry(
-                    registry -> registry.registerComponent(SnapshotStore.class, config -> new InMemorySnapshotStore(
+                    registry -> registry.registerComponent(AppendObserver.class, config -> recordingObserver)
+                                        .registerComponent(SnapshotStore.class, config -> new InMemorySnapshotStore(
                                                 config.getComponent(GeneralConverter.class)
                                         ))
-                                        .registerDecorator(AppendObservingEventStorageEngine.decoratorDefinition())
             );
 
             // when
@@ -130,8 +136,8 @@ class AppendObservingEventStorageEngineConfigurationTest {
         void observesAppendsInsideOfTheTracingDecorator() {
             // given
             EventSourcingConfigurer configurer = EventSourcingConfigurer.create().componentRegistry(
-                    registry -> registry.registerComponent(SpanFactory.class, config -> new TestSpanFactory())
-                                        .registerDecorator(AppendObservingEventStorageEngine.decoratorDefinition())
+                    registry -> registry.registerComponent(AppendObserver.class, config -> recordingObserver)
+                                        .registerComponent(SpanFactory.class, config -> new TestSpanFactory())
             );
 
             // when
@@ -143,6 +149,13 @@ class AppendObservingEventStorageEngineConfigurationTest {
                     tracing -> assertThat(tracing.decoratedDelegate())
                             .isInstanceOf(AppendObservingEventStorageEngine.class)
             );
+        }
+    }
+
+    private static class TestModule extends BaseModule<TestModule> {
+
+        private TestModule(String name) {
+            super(name);
         }
     }
 }

@@ -36,7 +36,6 @@ import java.util.Objects;
  * }</pre>
  *
  * @author Alexey Afanasyev
- * @see AppendObservingEventStorageEngine
  * @since 5.5.0
  */
 public class MultiAppendObserver implements AppendObserver {

@@ -19,8 +19,6 @@ package org.axonframework.eventsourcing.eventstore;
 import org.axonframework.common.ExceptionUtils;
 import org.axonframework.common.FutureUtils;
 import org.axonframework.common.configuration.DecoratingComponent;
-import org.axonframework.common.configuration.DecoratorDefinition;
-import org.axonframework.common.configuration.DecoratorOrder;
 import org.axonframework.common.infra.ComponentDescriptor;
 import org.axonframework.eventsourcing.eventstore.AppendObservation.Outcome;
 import org.axonframework.messaging.core.MessageStream;
@@ -47,16 +45,14 @@ import java.util.function.Supplier;
  * An append is reported at most once, with the first {@link Outcome} that is known. All other operations are delegated
  * to the wrapped engine unchanged.
  * <p>
- * Install it through {@link #decoratorDefinition()}, as shown in the {@link AppendObserver} documentation. In a Spring
- * Boot application, declare the returned {@link DecoratorDefinition} as a bean. To use your own {@link AppendObserver},
- * declare it as a bean too.
+ * Applied by the {@link AppendObserverConfigurationEnhancer} when an {@code AppendObserver} is configured.
  *
  * @author Alexey Afanasyev
  * @see AppendObserver
  * @see AppendObservation
  * @since 5.5.0
  */
-public final class AppendObservingEventStorageEngine implements EventStorageEngine, DecoratingComponent {
+final class AppendObservingEventStorageEngine implements EventStorageEngine, DecoratingComponent {
 
     private static final Logger logger = LoggerFactory.getLogger(AppendObservingEventStorageEngine.class);
 
@@ -70,29 +66,9 @@ public final class AppendObservingEventStorageEngine implements EventStorageEngi
      * @param delegate the {@link EventStorageEngine} to delegate to, cannot be {@code null}
      * @param observer the {@link AppendObserver} to report append outcomes to, cannot be {@code null}
      */
-    public AppendObservingEventStorageEngine(EventStorageEngine delegate, AppendObserver observer) {
+    AppendObservingEventStorageEngine(EventStorageEngine delegate, AppendObserver observer) {
         this.delegate = Objects.requireNonNull(delegate, "The delegate parameter cannot be null.");
         this.observer = Objects.requireNonNull(observer, "The observer parameter cannot be null.");
-    }
-
-    /**
-     * Returns a {@link DecoratorDefinition} decorating every {@link EventStorageEngine} component with an
-     * {@code AppendObservingEventStorageEngine} at order {@link DecoratorOrder#DEFAULT} + 100, outside the decorator
-     * adding snapshot support and inside the tracing decorators.
-     * <p>
-     * Append outcomes are reported to the {@link AppendObserver} component of the configuration, if one is registered,
-     * and to a {@link LoggingAppendObserver} otherwise.
-     *
-     * @return a {@link DecoratorDefinition} observing the appends of every {@link EventStorageEngine} component
-     */
-    public static DecoratorDefinition<EventStorageEngine, AppendObservingEventStorageEngine> decoratorDefinition() {
-        return DecoratorDefinition.forType(EventStorageEngine.class)
-                                  .with((config, name, delegate) -> new AppendObservingEventStorageEngine(
-                                          delegate,
-                                          config.getOptionalComponent(AppendObserver.class)
-                                                .orElseGet(LoggingAppendObserver::new)
-                                  ))
-                                  .order(DecoratorOrder.DEFAULT + 100);
     }
 
     @Override

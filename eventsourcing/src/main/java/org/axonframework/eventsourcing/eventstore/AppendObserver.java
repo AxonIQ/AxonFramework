@@ -17,15 +17,13 @@
 package org.axonframework.eventsourcing.eventstore;
 
 /**
- * Callback receiving the final outcome of every append that passes through an
- * {@link AppendObservingEventStorageEngine}.
+ * Callback receiving the final outcome of every append to an {@link EventStorageEngine}.
  * <p>
  * The observer is invoked as part of the append, on any thread, so implementations should be fast and non-blocking, and
  * must be thread-safe. An {@link Exception} thrown by an observer is logged and does not affect the append. An
  * {@link Error} is not caught, and can make the append look failed although the events are stored.
  * <p>
- * Register an observer as a component, so that {@link AppendObservingEventStorageEngine#decoratorDefinition()} picks it
- * up:
+ * Register an observer as a component to receive the outcomes:
  * <pre>{@code
  * AppendObserver observer = observation -> {
  *     switch (observation.outcome()) {
@@ -37,13 +35,12 @@ package org.axonframework.eventsourcing.eventstore;
  * };
  * EventSourcingConfigurer.create()
  *                        .componentRegistry(registry -> registry
- *                                .registerComponent(AppendObserver.class, config -> observer)
- *                                .registerDecorator(AppendObservingEventStorageEngine.decoratorDefinition()));
+ *                                .registerComponent(AppendObserver.class, config -> observer));
  * }</pre>
  * To use several observers, see {@link MultiAppendObserver}.
  *
  * @author Alexey Afanasyev
- * @see AppendObservingEventStorageEngine
+ * @see AppendObservation
  * @see LoggingAppendObserver
  * @since 5.5.0
  */

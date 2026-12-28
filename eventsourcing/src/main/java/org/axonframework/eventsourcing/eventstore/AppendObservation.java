@@ -23,8 +23,7 @@ import java.util.List;
 import java.util.Objects;
 
 /**
- * The final outcome of a single append, as reported to an {@link AppendObserver} by the
- * {@link AppendObservingEventStorageEngine}.
+ * The final outcome of a single append, as reported to an {@link AppendObserver}.
  * <p>
  * The {@link #context()} may already be committing or completed when the observation is made, so use it to read
  * resources only.

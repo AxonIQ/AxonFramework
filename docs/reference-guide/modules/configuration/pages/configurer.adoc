@@ -262,6 +262,9 @@ The constants, from innermost to outermost, are:
 |`HIERARCHICAL`
 |The decorators that late-bind a parent-aware variant of a component, such as the `StateManager` that falls back to the parent configuration.
 
+|`MONITORING`
+|The decorators that monitor a component, as for xref:monitoring:event-store.adoc[event store monitoring].
+
 |`TRACING`
 |The tracing decorators. They wrap the decorators above, yet leave room for custom decorators to wrap them.
 
