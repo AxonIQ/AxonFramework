@@ -23,7 +23,7 @@ import java.util.List;
 import java.util.Objects;
 
 /**
- * The terminal outcome of a single append, as reported to an {@link AppendObserver} by the
+ * The final outcome of a single append, as reported to an {@link AppendObserver} by the
  * {@link AppendObservingEventStorageEngine}.
  * <p>
  * The {@link #context()} may already be committing or completed when the observation is made, so use it to read
@@ -32,7 +32,7 @@ import java.util.Objects;
  * @param condition the {@link AppendCondition} the append was validated against
  * @param events    the {@link TaggedEventMessage events} offered for the append, as an unmodifiable list
  * @param context   the {@link ProcessingContext} the append took place in, or {@code null} if there was none
- * @param outcome   the terminal {@link Outcome} of the append
+ * @param outcome   the final {@link Outcome} of the append
  * @author Alexey Afanasyev
  * @see AppendObserver
  * @since 5.5.0
@@ -54,7 +54,7 @@ public record AppendObservation(AppendCondition condition,
     }
 
     /**
-     * The terminal outcome of an append: exactly one of {@link Committed}, {@link Rejected}, {@link Failed} or
+     * The final outcome of an append: exactly one of {@link Committed}, {@link Rejected}, {@link Failed} or
      * {@link RolledBack}.
      */
     public sealed interface Outcome {
@@ -76,9 +76,7 @@ public record AppendObservation(AppendCondition condition,
         }
 
         /**
-         * The append was rejected because events matching the {@link AppendCondition#criteria() criteria} of its
-         * {@link AppendCondition} were appended beyond its
-         * {@link AppendCondition#consistencyMarker() consistency marker}.
+         * The append was rejected because it conflicted with another event.
          *
          * @param exception the {@link AppendEventsTransactionRejectedException} describing the rejection
          */
@@ -93,8 +91,8 @@ public record AppendObservation(AppendCondition condition,
         }
 
         /**
-         * The append failed for a reason other than a violated {@link AppendCondition}, for example because the
-         * underlying storage was unavailable.
+         * The append failed for a reason other than a conflict, for example because the underlying storage was
+         * unavailable.
          * <p>
          * The events may still be stored, for example when the storage did not confirm the commit.
          *

@@ -32,8 +32,8 @@ import java.util.stream.Collectors;
  * {@link AppendObserver} component is registered.
  * <p>
  * Events are logged by their {@link EventMessage#type() type}, {@link EventMessage#identifier() identifier} and
- * {@link TaggedEventMessage#tags() tags}, without their payload and metadata. Tags, the {@link AppendCondition} and
- * exceptions are logged as is, so check these for sensitive data before enabling {@code DEBUG}.
+ * {@link TaggedEventMessage#tags() tags}, without their payload and metadata. Tags, the {@link AppendCondition}, the
+ * consistency marker and exceptions are logged as is, so check these for sensitive data before enabling {@code DEBUG}.
  *
  * @author Alexey Afanasyev
  * @see AppendObservingEventStorageEngine
@@ -43,11 +43,6 @@ public final class LoggingAppendObserver implements AppendObserver {
 
     private static final Logger logger = LoggerFactory.getLogger(LoggingAppendObserver.class);
 
-    /**
-     * Logs the given {@code observation} at {@code DEBUG} level, if that level is enabled.
-     *
-     * @param observation the outcome of an append, together with what was appended
-     */
     @Override
     public void observe(AppendObservation observation) {
         if (!logger.isDebugEnabled()) {

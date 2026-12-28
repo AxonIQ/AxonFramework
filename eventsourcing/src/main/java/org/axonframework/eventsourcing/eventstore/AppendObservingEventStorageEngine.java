@@ -41,15 +41,15 @@ import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 /**
- * Decorator for an {@link EventStorageEngine} that reports the terminal outcome of every append to an
+ * Decorator for an {@link EventStorageEngine} that reports the final outcome of every append to an
  * {@link AppendObserver}.
  * <p>
  * An append is reported at most once, with the first {@link Outcome} that is known. All other operations are delegated
  * to the wrapped engine unchanged.
  * <p>
  * Install it through {@link #decoratorDefinition()}, as shown in the {@link AppendObserver} documentation. In a Spring
- * Boot application, declare the returned {@link DecoratorDefinition} as a bean, optionally next to an
- * {@link AppendObserver} bean.
+ * Boot application, declare the returned {@link DecoratorDefinition} as a bean. To use your own {@link AppendObserver},
+ * declare it as a bean too.
  *
  * @author Alexey Afanasyev
  * @see AppendObserver
@@ -57,13 +57,6 @@ import java.util.function.Supplier;
  * @since 5.5.0
  */
 public final class AppendObservingEventStorageEngine implements EventStorageEngine, DecoratingComponent {
-
-    /**
-     * The order in which the {@link #decoratorDefinition() decorator definition} decorates an
-     * {@link EventStorageEngine}: outside the decorator adding snapshot support and inside the tracing decorators, so a
-     * traced append also covers the time spent in the {@link AppendObserver}.
-     */
-    public static final int DECORATION_ORDER = DecoratorOrder.DEFAULT + 100;
 
     private static final Logger logger = LoggerFactory.getLogger(AppendObservingEventStorageEngine.class);
 
@@ -84,7 +77,8 @@ public final class AppendObservingEventStorageEngine implements EventStorageEngi
 
     /**
      * Returns a {@link DecoratorDefinition} decorating every {@link EventStorageEngine} component with an
-     * {@code AppendObservingEventStorageEngine} at {@link #DECORATION_ORDER}.
+     * {@code AppendObservingEventStorageEngine} at order {@link DecoratorOrder#DEFAULT} + 100, outside the decorator
+     * adding snapshot support and inside the tracing decorators.
      * <p>
      * Append outcomes are reported to the {@link AppendObserver} component of the configuration, if one is registered,
      * and to a {@link LoggingAppendObserver} otherwise.
@@ -98,7 +92,7 @@ public final class AppendObservingEventStorageEngine implements EventStorageEngi
                                           config.getOptionalComponent(AppendObserver.class)
                                                 .orElseGet(LoggingAppendObserver::new)
                                   ))
-                                  .order(DECORATION_ORDER);
+                                  .order(DecoratorOrder.DEFAULT + 100);
     }
 
     @Override
@@ -180,13 +174,14 @@ public final class AppendObservingEventStorageEngine implements EventStorageEngi
                 failed(failure);
                 throw failure;
             }
+            // Copied, so that a caller completing the future early does not prevent the report.
             return result.whenComplete((value, failure) -> {
                 if (failure != null) {
                     failed(failure);
                 } else {
                     onSuccess.accept(value);
                 }
-            });
+            }).copy();
         }
 
         private void failed(Throwable failure) {

@@ -153,6 +153,25 @@ class AppendObservingEventStorageEngineTest {
             // then
             assertThat(joinAndUnwrap(observationsSeenByCaller)).isEqualTo(1);
         }
+
+        @Test
+        void reportsCommittedWhenTheCallerCompletesTheAfterCommitStepEarly() {
+            // given
+            CompletableFuture<ConsistencyMarker> delegateMarker = new CompletableFuture<>();
+            AppendTransaction<?> transaction = appendThroughStub(new StubAppendTransaction(
+                    () -> CompletableFuture.completedFuture("committed"),
+                    result -> delegateMarker,
+                    StubAppendTransaction.NO_OP
+            ));
+            boolean cancelled = uncheckedAfterCommit(transaction, "committed").cancel(false);
+
+            // when
+            delegateMarker.complete(ConsistencyMarker.ORIGIN);
+
+            // then
+            assertThat(cancelled).isTrue();
+            assertThat(observer.outcomes()).containsExactly(new Outcome.Committed(ConsistencyMarker.ORIGIN));
+        }
     }
 
     @Nested
@@ -366,7 +385,7 @@ class AppendObservingEventStorageEngineTest {
         }
 
         @Test
-        void aRejectionIsRelayedUnchangedDespiteAFailingObserver() {
+        void aRejectionIsRelayedDespiteAFailingObserver() {
             // given
             AppendEventsTransactionRejectedException rejection =
                     AppendEventsTransactionRejectedException.conflictingEventsDetected(ConsistencyMarker.ORIGIN);
@@ -459,6 +478,8 @@ class AppendObservingEventStorageEngineTest {
             assertThat(awaitResult(testSubject.latestToken())).isEqualTo(awaitResult(inMemoryEngine.latestToken()));
             assertThat(awaitResult(testSubject.tokenAt(Instant.EPOCH)))
                     .isEqualTo(awaitResult(inMemoryEngine.tokenAt(Instant.EPOCH)));
+            assertThat(awaitResult(testSubject.tokenAt(Instant.MAX)))
+                    .isEqualTo(awaitResult(inMemoryEngine.tokenAt(Instant.MAX)));
         }
 
         @Test

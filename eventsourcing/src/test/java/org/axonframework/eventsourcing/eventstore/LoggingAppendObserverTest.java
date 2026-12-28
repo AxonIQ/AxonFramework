@@ -89,7 +89,8 @@ class LoggingAppendObserverTest {
             // then
             assertThat(loggedMessage())
                     .startsWith("Append committed: ")
-                    .contains(new GlobalIndexConsistencyMarker(7).toString());
+                    .contains(new GlobalIndexConsistencyMarker(7).toString())
+                    .contains("condition [" + condition + "]");
         }
 
         @Test
@@ -104,7 +105,8 @@ class LoggingAppendObserverTest {
             // then
             assertThat(loggedMessage())
                     .startsWith("Append rejected: ")
-                    .contains(rejection.getMessage());
+                    .contains(rejection.getMessage())
+                    .contains("condition [" + condition + "]");
         }
 
         @Test
@@ -120,7 +122,8 @@ class LoggingAppendObserverTest {
 
             // then
             assertThat(loggedMessage())
-                    .contains(conflictingEvent.identifier())
+                    .contains("conflicting event [%s (%s)]".formatted(conflictingEvent.type(),
+                                                                      conflictingEvent.identifier()))
                     .doesNotContain(SENSITIVE_PAYLOAD);
         }
 
@@ -133,7 +136,9 @@ class LoggingAppendObserverTest {
             testSubject.observe(observationOf(new Outcome.Failed(failure)));
 
             // then the cause is logged with its stack trace rather than as part of the message
-            assertThat(loggedMessage()).startsWith("Append failed: ");
+            assertThat(loggedMessage())
+                    .startsWith("Append failed: ")
+                    .contains("condition [" + condition + "]");
             assertThat(appender.getEvents().getFirst().getThrown()).isSameAs(failure);
         }
 
@@ -143,7 +148,9 @@ class LoggingAppendObserverTest {
             testSubject.observe(observationOf(new Outcome.RolledBack()));
 
             // then
-            assertThat(loggedMessage()).startsWith("Append rolled back: ");
+            assertThat(loggedMessage())
+                    .startsWith("Append rolled back: ")
+                    .contains("condition [" + condition + "]");
         }
 
         @Test

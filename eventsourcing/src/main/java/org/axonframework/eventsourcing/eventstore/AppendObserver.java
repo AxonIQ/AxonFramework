@@ -17,7 +17,7 @@
 package org.axonframework.eventsourcing.eventstore;
 
 /**
- * Callback receiving the terminal outcome of every append that passes through an
+ * Callback receiving the final outcome of every append that passes through an
  * {@link AppendObservingEventStorageEngine}.
  * <p>
  * The observer is invoked as part of the append, on any thread, so implementations should be fast and non-blocking, and
@@ -40,6 +40,7 @@ package org.axonframework.eventsourcing.eventstore;
  *                                .registerComponent(AppendObserver.class, config -> observer)
  *                                .registerDecorator(AppendObservingEventStorageEngine.decoratorDefinition()));
  * }</pre>
+ * To use several observers, see {@link MultiAppendObserver}.
  *
  * @author Alexey Afanasyev
  * @see AppendObservingEventStorageEngine
@@ -50,9 +51,10 @@ package org.axonframework.eventsourcing.eventstore;
 public interface AppendObserver {
 
     /**
-     * Observes the terminal outcome of a single append. Invoked at most once per append.
+     * Observes the final outcome of a single append. Invoked at most once per append, and not at all if the transaction
+     * ends without a commit or rollback.
      *
-     * @param observation the outcome of an append, together with what was appended
+     * @param observation the outcome of an append, together with the events offered for it
      */
     void observe(AppendObservation observation);
 }
