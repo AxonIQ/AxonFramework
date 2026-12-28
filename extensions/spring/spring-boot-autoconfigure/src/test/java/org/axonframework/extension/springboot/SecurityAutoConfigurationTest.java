@@ -48,6 +48,17 @@ import static org.junit.jupiter.api.Assertions.*;
 class SecurityAutoConfigurationTest {
 
     @Test
+    void securitySupportIsNotRegisteredWhenDisabled() {
+        new ApplicationContextRunner()
+                .withUserConfiguration(Context.class)
+                .withPropertyValues("axon.security.enabled=false")
+                .run(context -> {
+                    assertThat(context).doesNotHaveBean(MessageAuthorizationDispatchInterceptor.class);
+                    assertThat(context).doesNotHaveBean(SecuredMessageHandlerDefinition.class);
+                });
+    }
+
+    @Test
     void handlerEnhancerDefinitionIsRegistered() {
         new ApplicationContextRunner()
                 .withUserConfiguration(Context.class)

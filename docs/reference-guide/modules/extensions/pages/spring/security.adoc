@@ -33,6 +33,10 @@ The `MessageAuthorizationDispatchInterceptor` stores the following in the metada
 * `authorities`: the comma-separated authorities of the `Authentication`.
 * `username`: the result of `Authentication#getName()`, only when enabled.
 
+The Spring Boot starter registers the `MessageAuthorizationDispatchInterceptor` and the `@Secured` enforcement by default if `@Secured` is present on the classpath.
+Set `axon.security.enabled` to `false` to register neither.
+Events then store no `authorities`, but `@Secured` is no longer enforced either, so secured handlers accept every caller.
+
 The `username` is left out by default.
 Set `axon.security.include-username` to `true` to add it to the interceptor the Spring Boot starter registers.
 When constructing the `MessageAuthorizationDispatchInterceptor` yourself, pass `true` for the `includeUsername` parameter instead.
