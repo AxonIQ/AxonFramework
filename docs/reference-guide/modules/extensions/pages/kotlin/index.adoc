@@ -1,4 +1,4 @@
-:navtitle: Kotlin Extension
+:navtitle: Kotlin
 = Kotlin
 
 link:https://kotlinlang.org/[Kotlin,window=_blank,role=external] is a programming language which interoperates fully with Java and the JVM.

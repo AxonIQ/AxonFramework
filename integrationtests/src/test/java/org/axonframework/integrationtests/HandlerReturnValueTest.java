@@ -20,12 +20,16 @@ import org.axonframework.common.configuration.AxonConfiguration;
 import org.axonframework.messaging.commandhandling.annotation.CommandHandler;
 import org.axonframework.messaging.commandhandling.configuration.CommandHandlingModule;
 import org.axonframework.messaging.commandhandling.gateway.CommandGateway;
+import org.axonframework.messaging.core.GenericMessage;
+import org.axonframework.messaging.core.Message;
+import org.axonframework.messaging.core.MessageType;
 import org.axonframework.messaging.core.configuration.MessagingConfigurer;
 import org.axonframework.messaging.queryhandling.annotation.QueryHandler;
 import org.axonframework.messaging.queryhandling.configuration.QueryHandlingModule;
 import org.axonframework.messaging.queryhandling.gateway.QueryGateway;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.*;
+import reactor.core.publisher.Mono;
 
 import java.util.List;
 import java.util.Optional;
@@ -235,6 +239,49 @@ class HandlerReturnValueTest {
         }
     }
 
+    @Nested
+    class HandlerReturningAMessage {
+
+        @Test
+        void sendAndWaitReturnsThePayloadOfTheMessage() {
+            // when
+            String result = commandGateway.sendAndWait(new AsyncMessageCommand("id"), String.class);
+
+            // then
+            assertThat(result).isEqualTo(SINGLE);
+        }
+
+        @Test
+        void queryReturnsThePayloadOfTheMessage() throws Exception {
+            // when
+            String result = queryGateway.query(new MessageQuery("id"), String.class, null)
+                                        .get(5, TimeUnit.SECONDS);
+
+            // then
+            assertThat(result).isEqualTo(SINGLE);
+        }
+
+        @Test
+        void queryReturnsThePayloadOfTheMessageForAnAsyncHandler() throws Exception {
+            // when
+            String result = queryGateway.query(new AsyncMessageQuery("id"), String.class, null)
+                                        .get(5, TimeUnit.SECONDS);
+
+            // then
+            assertThat(result).isEqualTo(SINGLE);
+        }
+
+        @Test
+        void queryReturnsThePayloadOfTheMessageForAMonoHandler() throws Exception {
+            // when
+            String result = queryGateway.query(new MonoMessageQuery("id"), String.class, null)
+                                        .get(5, TimeUnit.SECONDS);
+
+            // then
+            assertThat(result).isEqualTo(SINGLE);
+        }
+    }
+
     record ListCommand(String id) {
 
     }
@@ -295,7 +342,32 @@ class HandlerReturnValueTest {
 
     }
 
+    record AsyncMessageCommand(String id) {
+
+    }
+
+    record MessageQuery(String id) {
+
+    }
+
+    record AsyncMessageQuery(String id) {
+
+    }
+
+    record MonoMessageQuery(String id) {
+
+    }
+
+    private static Message singleMessage() {
+        return new GenericMessage(new MessageType("my-response"), SINGLE);
+    }
+
     static class ReturnValueCommandHandler {
+
+        @CommandHandler
+        CompletableFuture<Message> handle(AsyncMessageCommand command) {
+            return CompletableFuture.completedFuture(singleMessage());
+        }
 
         @CommandHandler
         List<String> handle(ListCommand command) {
@@ -340,6 +412,21 @@ class HandlerReturnValueTest {
     }
 
     static class ReturnValueQueryHandler {
+
+        @QueryHandler
+        Message handle(MessageQuery query) {
+            return singleMessage();
+        }
+
+        @QueryHandler
+        CompletableFuture<Message> handle(AsyncMessageQuery query) {
+            return CompletableFuture.completedFuture(singleMessage());
+        }
+
+        @QueryHandler
+        Mono<Message> handle(MonoMessageQuery query) {
+            return Mono.just(singleMessage());
+        }
 
         @QueryHandler
         List<String> handle(ListQuery query) {

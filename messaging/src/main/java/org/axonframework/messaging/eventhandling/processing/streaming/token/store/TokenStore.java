@@ -17,6 +17,7 @@
 package org.axonframework.messaging.eventhandling.processing.streaming.token.store;
 
 import org.jspecify.annotations.Nullable;
+import org.axonframework.common.infra.DescribableComponent;
 import org.axonframework.messaging.eventhandling.processing.streaming.StreamingEventProcessor;
 import org.axonframework.messaging.eventhandling.processing.streaming.segmenting.Segment;
 import org.axonframework.messaging.eventhandling.processing.streaming.token.TrackingToken;
@@ -44,7 +45,7 @@ import java.util.concurrent.CompletableFuture;
  * @author Rene de Waele
  * @since 3.0.0
  */
-public interface TokenStore {
+public interface TokenStore extends DescribableComponent {
 
     /**
      * Initializes a given number of segments for the given {@code processorName} to track its tokens.

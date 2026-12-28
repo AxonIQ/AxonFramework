@@ -18,6 +18,7 @@ package org.axonframework.common;
 
 import org.junit.jupiter.api.*;
 
+import java.time.Duration;
 import java.util.Random;
 
 import static org.axonframework.common.BuilderUtils.*;
@@ -137,6 +138,18 @@ class BuilderUtilsTest {
                 testAssertFails(() -> assertStrictPositive(value, "fail"), "Value " + value + " is negative.");
             }
         }
+    }
+
+    @Test
+    void assertStrictPositiveDuration() {
+        Duration duration = Duration.ofSeconds(1);
+        assertSame(duration, assertStrictPositive(duration, "One second is positive"));
+        testAssertFails(() -> assertStrictPositive(Duration.ZERO, "Zero is not strict positive"),
+                        "BuilderUtils.assertStrictPositive() should have failed on a zero duration.");
+        testAssertFails(() -> assertStrictPositive(Duration.ofSeconds(-1), "Minus one second is not positive"),
+                        "BuilderUtils.assertStrictPositive() should have failed on a negative duration.");
+        testAssertFails(() -> assertStrictPositive((Duration) null, "Should fail on null"),
+                        "BuilderUtils.assertStrictPositive() should have failed on a null duration.");
     }
 
     @Test

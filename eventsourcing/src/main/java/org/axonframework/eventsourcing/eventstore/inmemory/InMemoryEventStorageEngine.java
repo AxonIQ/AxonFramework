@@ -389,6 +389,7 @@ public class InMemoryEventStorageEngine implements EventStorageEngine {
         @Override
         public void close() {
             this.position.set(this.end + 1);
+            openStreams.remove(this);
         }
 
         Runnable callback() {
