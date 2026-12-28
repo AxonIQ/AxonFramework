@@ -114,7 +114,10 @@ public class MessageAuthorizationDispatchInterceptor<T extends Message> implemen
      * @param converter ignored, as the {@link Authentication#getName() name} of the authentication is a {@code String}
      *                  and requires no conversion
      * @deprecated in favor of {@link #MessageAuthorizationDispatchInterceptor()}, as the {@link Converter} is no longer
-     * required
+     * required. This constructor no longer adds the {@code username} to the metadata. Use
+     * {@link #MessageAuthorizationDispatchInterceptor(boolean) MessageAuthorizationDispatchInterceptor(true)} to keep
+     * it. The {@code axon.security.include-username} property only applies to the interceptor the Spring Boot starter
+     * registers.
      */
     @Deprecated(since = "5.5.0", forRemoval = true)
     public MessageAuthorizationDispatchInterceptor(Converter converter) {
