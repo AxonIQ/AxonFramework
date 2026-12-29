@@ -124,7 +124,7 @@ public class AnnotationBasedTagResolver implements TagResolver {
         for (Field field : ReflectionUtils.fieldsOf(payloadType)) {
             var keys = eventTagKeysOf(field);
             if (!keys.isEmpty()) {
-                var target = targetOf(field);
+                Member target = field; // mutation: no record dedup
                 groupsByTarget.computeIfAbsent(target, member -> new TargetGroup(target))
                               .add(target, withMemberName(defaultKeyOf(field), keys));
             }
@@ -133,7 +133,7 @@ public class AnnotationBasedTagResolver implements TagResolver {
             var keys = eventTagKeysOf(method);
             if (!keys.isEmpty()) {
                 assertValidTagMethod(method);
-                groupsByTarget.computeIfAbsent(ReflectionUtils.dispatchTarget(payloadType, method),
+                groupsByTarget.computeIfAbsent(method,
                                                member -> new TargetGroup(method))
                               .add(method, withMemberName(defaultKeyOf(method), keys));
             }
