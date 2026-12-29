@@ -71,6 +71,19 @@ public final class StringUtils {
     }
 
     /**
+     * Returns the {@link Object#toString()} of the given {@code instance}, <em>if</em> it is not {@code null}. If it
+     * is {@code null}, {@code null} is returned. As a {@code toString()} implementation may return {@code null} too,
+     * the result may be {@code null} for a non-{@code null} {@code instance} as well.
+     *
+     * @param instance the object to return the {@link Object#toString()} for
+     * @return the {@link Object#toString()} of the given {@code instance}, or {@code null} if the {@code instance} is
+     * {@code null} or its {@code toString()} returns {@code null}
+     */
+    public static @Nullable String toStringOrNull(@Nullable Object instance) {
+        return instance != null ? instance.toString() : null;
+    }
+
+    /**
      * Return the given {@code s}, with its first character lowercase.
      *
      * @param s The input string to adjust to a version with the first character as a lowercase.
