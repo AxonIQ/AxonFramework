@@ -29,7 +29,7 @@ import java.lang.annotation.Target;
  * an explicit key (see below).
  * <p>
  * For both fields and methods, the value is obtained by calling {@code toString()} on the field value or method return
- * value. If the value (returned from {@code toString()} is null), no tag will be created. This means in the following
+ * value. If the value (returned from {@code toString()}) is null or empty, no tag will be created. This means in the following
  * example if a class contains the orderId field as below the created Tag will have key "orderId" and the value
  * "Order:123".
  * <pre>
