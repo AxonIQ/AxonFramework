@@ -239,6 +239,28 @@ By default, the tag key matches the field name, but you can override it by speci
 
 When an `OrderPlacedEvent` is appended, the `TagResolver` automatically extracts `orderId` and `region` as tags from the annotated fields.
 
+The `@EventTag` annotation can also be placed on methods without parameters that return a value, such as a getter.
+It can be repeated to derive several tags from the same member.
+Inherited fields and methods count too, including the methods of an interface, but not its constants.
+To give every event of a class the same tag, annotate a static constant of that class.
+An xref:infrastructure.adoc#aggregatebasedjpaeventstorageengine[aggregate-based event store] accepts one tag per event.
+
+The value of a tag is the `toString()` of the annotated value.
+An `Iterable`, an array or a `Map` results in a tag for each element or entry instead.
+An `Optional` results in a tag for its content.
+A `null` value, an empty `Optional` and a `toString()` that returns `null` result in no tag.
+An annotated enum constant results in no tag either, as it is the same for every value of the enum.
+To tag an event by an enum value, annotate the field that holds the value.
+Event criteria find an event by the exact text of its tags.
+So annotate values whose `toString()` returns the same text for equal values.
+Without its own `toString()`, a class usually returns a different text for each instance.
+
+Annotate either a field or its getter.
+When both are annotated and their values differ, the event can get a tag for each value.
+
+To change the value of an inherited tag in a subclass, assign the inherited field, or override the annotated getter.
+When the subclass declares the field again and annotates it too, the event gets the values of both fields.
+
 === Custom tag resolution
 
 For more complex scenarios where annotation-based tagging is insufficient, you can implement a custom `TagResolver`:
