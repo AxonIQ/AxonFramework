@@ -12,7 +12,7 @@ The identifier-based and first-event-based forms are the foundation for **immuta
 
 [TIP]
 ====
-A creator is optional when the entity is created by a xref:commands:entities/event-sourced-entity.adoc#_static_event_sourcing_handlers[static event sourcing handler].
+A creator is optional when the entity is created by a xref:commands:entities/event-sourced-entity.adoc#_static_event_sourcing_handlers[static event sourcing handler], except for a polymorphic entity.
 Such a handler receives the event and the current state, which is `null` before the first event, and returns the next state, so it can create the entity from its first event without a creator.
 ====
 

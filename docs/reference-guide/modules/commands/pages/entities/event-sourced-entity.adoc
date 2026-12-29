@@ -152,7 +152,8 @@ Once the entity exists, an entity it returns replaces the current state, and any
 [NOTE]
 ====
 A static event sourcing handler cannot create a xref:commands:entities/entity-polymorphism.adoc[polymorphic entity], because the concrete type is chosen from an existing entity.
-Give a polymorphic entity an entity creator; once the entity exists, static handlers evolve it as usual.
+Give a polymorphic entity an entity creator; without one, the application fails at startup.
+Once the entity exists, static handlers evolve it as usual.
 ====
 
 == Configuring an entity

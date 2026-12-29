@@ -147,7 +147,7 @@ public class AnnotationBasedEventSourcedEntityFactory<E, ID> implements EventSou
         this.messageTypeResolver = Objects.requireNonNull(messageTypeResolver,
                                                           "The messageTypeResolver must not be null.");
         this.converter = Objects.requireNonNull(converter, "The converter must not be null.");
-        this.declaresStaticEventHandler = scanForStaticEventHandlers();
+        this.declaresStaticEventHandler = !isPolymorphic() && scanForStaticEventHandlers();
 
         initialize();
     }
@@ -158,7 +158,17 @@ public class AnnotationBasedEventSourcedEntityFactory<E, ID> implements EventSou
         validate();
     }
 
+    private boolean isPolymorphic() {
+        return types.size() > 1;
+    }
+
     private void validate() {
+        if (creators.isEmpty() && isPolymorphic()) {
+            throw new AxonConfigurationException(
+                    ("No @EntityCreator present on polymorphic entity of type [%s]. A static @EventSourcingHandler "
+                            + "cannot create a polymorphic entity, so declare an @EntityCreator.")
+                            .formatted(entityType.getName()));
+        }
         if (creators.isEmpty() && !declaresStaticEventHandler) {
             throw new AxonConfigurationException(
                     "No @EntityCreator present on entity of type [%s], nor any static @EventSourcingHandler. Can not initialize AnnotationBasedEventSourcedEntityFactory.".formatted(
