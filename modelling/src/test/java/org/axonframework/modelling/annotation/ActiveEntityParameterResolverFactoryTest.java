@@ -63,8 +63,12 @@ class ActiveEntityParameterResolverFactoryTest {
 
     }
 
+    private interface Identifiable {
+
+    }
+
     @SuppressWarnings("unused")
-    private static class Shape {
+    private static class Shape implements Identifiable {
 
         @EventHandler
         static Shape onHappened(Happened event, @Nullable Shape state) {
@@ -74,6 +78,11 @@ class ActiveEntityParameterResolverFactoryTest {
         @EventHandler
         static Circle onHappenedWithSubtype(Happened event, @Nullable Circle state) {
             return state;
+        }
+
+        @EventHandler
+        static Shape onHappenedWithSuperType(Happened event, @Nullable Identifiable state) {
+            return (Shape) state;
         }
 
         @EventHandler
@@ -137,6 +146,30 @@ class ActiveEntityParameterResolverFactoryTest {
 
             // when / then
             assertThat(resolverFor(handler, 1)).isNotNull();
+        }
+
+        @Test
+        void resolvesParameterTypedAsSuperTypeOfTheDeclaringEntity() throws Exception {
+            // given
+            Shape active = new Shape();
+            ProcessingContext context = ActiveEntity.set(new StubProcessingContext(), active);
+            ParameterResolver<?> resolver =
+                    resolverFor(method("onHappenedWithSuperType", Happened.class, Identifiable.class), 1);
+
+            // when / then
+            assertThat(resolver.matches(context)).isTrue();
+            assertThat(resolver.resolveParameterValue(context)).succeedsWithin(TIMEOUT).isEqualTo(active);
+        }
+
+        @Test
+        void doesNotMatchAnActiveEntityThatIsNotOfTheParameterType() throws Exception {
+            // given
+            ProcessingContext context = ActiveEntity.set(new StubProcessingContext(), new Shape());
+            ParameterResolver<?> resolver =
+                    resolverFor(method("onHappenedWithSubtype", Happened.class, Circle.class), 1);
+
+            // when / then
+            assertThat(resolver.matches(context)).isFalse();
         }
 
         @Test

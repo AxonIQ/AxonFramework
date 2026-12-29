@@ -462,4 +462,66 @@ class StaticEventSourcingHandlerTest {
             assertThat(((Circle) result).radius()).isEqualTo(7);
         }
     }
+
+    @Nested
+    class StateParameterTypedAsOneSubtype {
+
+        sealed interface Shape permits Circle, Square {
+
+            @EventHandler
+            static Shape onResized(Resized event, @Nullable Circle state) {
+                return state == null ? null : new Circle(event.size());
+            }
+        }
+
+        record Circle(int radius) implements Shape {
+
+        }
+
+        record Square(int side) implements Shape {
+
+        }
+
+        private record Resized(int size) {
+
+        }
+
+        private final EntityEvolver<Shape> evolver = new AnnotationBasedEntityEvolvingComponent<>(
+                Shape.class,
+                inspectType(
+                        Shape.class,
+                        messageTypeResolver,
+                        ClasspathParameterResolverFactory.forClass(Shape.class),
+                        ClasspathHandlerDefinition.forClass(Shape.class),
+                        Set.of(Circle.class, Square.class)
+                ),
+                converter,
+                messageTypeResolver,
+                Set.of(Shape.class, Circle.class, Square.class)
+        );
+
+        @Test
+        void handlerEvolvesTheSubtypeItsStateParameterDeclares() {
+            // given
+            EventMessage resized = asEventMessage(new Resized(5));
+
+            // when
+            Shape result = evolver.evolve(new Circle(2), resized, StubProcessingContext.forMessage(resized));
+
+            // then
+            assertThat(result).isEqualTo(new Circle(5));
+        }
+
+        @Test
+        void handlerIsSkippedForAnotherSubtype() {
+            // given
+            EventMessage resized = asEventMessage(new Resized(5));
+
+            // when
+            Shape result = evolver.evolve(new Square(2), resized, StubProcessingContext.forMessage(resized));
+
+            // then
+            assertThat(result).isEqualTo(new Square(2));
+        }
+    }
 }

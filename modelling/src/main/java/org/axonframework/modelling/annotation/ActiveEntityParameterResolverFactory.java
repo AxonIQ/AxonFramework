@@ -49,8 +49,9 @@ import java.lang.reflect.Parameter;
  * <p>
  * This factory is registered through the {@link java.util.ServiceLoader} mechanism, like other parameter resolver
  * factories. It only acts on parameters after the first one of {@code static} {@code @EventHandler} methods, when the
- * parameter is typed as the declaring entity type, one of its super types, or one of its subtypes. It never resolves
- * parameters of instance handlers, command handlers, or other methods.
+ * parameter is typed as the declaring entity type, one of its super types, or one of its subtypes. A handler whose
+ * parameter is typed as a subtype only runs for entities of that subtype, and while the entity does not exist yet. It
+ * never resolves parameters of instance handlers, command handlers, or other methods.
  * <p>
  * The first factory that accepts a parameter resolves it, so the priority is {@link Priority#LOWER}: a parameter of
  * the entity's type that another resolver can fill, such as a configuration component or a Spring bean, keeps getting
@@ -64,8 +65,6 @@ import java.lang.reflect.Parameter;
 @Priority(Priority.LOWER)
 public class ActiveEntityParameterResolverFactory implements ParameterResolverFactory {
 
-    private static final ActiveEntityParameterResolver ACTIVE_ENTITY_RESOLVER = new ActiveEntityParameterResolver();
-
     @Nullable
     @Override
     public ParameterResolver<?> createInstance(Executable executable, Parameter[] parameters, int parameterIndex) {
@@ -75,8 +74,9 @@ public class ActiveEntityParameterResolverFactory implements ParameterResolverFa
                 || !AnnotationUtils.isAnnotationPresent(executable, EventHandler.class)) {
             return null;
         }
-        return isEntityTyped(parameters[parameterIndex].getType(), method.getDeclaringClass())
-                ? ACTIVE_ENTITY_RESOLVER
+        Class<?> parameterType = parameters[parameterIndex].getType();
+        return isEntityTyped(parameterType, method.getDeclaringClass())
+                ? new ActiveEntityParameterResolver(parameterType)
                 : null;
     }
 

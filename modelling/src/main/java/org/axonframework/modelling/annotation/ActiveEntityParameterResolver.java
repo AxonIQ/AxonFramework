@@ -27,12 +27,24 @@ import java.util.concurrent.CompletableFuture;
  * {@link ProcessingContext} by the {@link AnnotationBasedEntityEvolvingComponent} before invoking the handler.
  * <p>
  * The resolved value is {@code null} when the entity does not exist yet, allowing a static handler to create it from a
- * {@code null} state or to decide not to create it at all.
+ * {@code null} state or to decide not to create it at all. An existing entity that is not an instance of the parameter
+ * type does not match, so the handler is skipped for that entity.
  *
  * @author Mateusz Nowak
  * @since 5.5.0
  */
 class ActiveEntityParameterResolver implements ParameterResolver<Object> {
+
+    private final Class<?> parameterType;
+
+    /**
+     * Construct a resolver for a parameter of the given {@code parameterType}.
+     *
+     * @param parameterType the type of the parameter the active entity is injected into
+     */
+    ActiveEntityParameterResolver(Class<?> parameterType) {
+        this.parameterType = parameterType;
+    }
 
     @Override
     public CompletableFuture<Object> resolveParameterValue(ProcessingContext context) {
@@ -42,6 +54,11 @@ class ActiveEntityParameterResolver implements ParameterResolver<Object> {
 
     @Override
     public boolean matches(ProcessingContext context) {
-        return context.containsResource(ActiveEntity.RESOURCE_KEY);
+        ActiveEntity activeEntity = context.getResource(ActiveEntity.RESOURCE_KEY);
+        if (activeEntity == null) {
+            return false;
+        }
+        Object entity = activeEntity.entity();
+        return entity == null || parameterType.isInstance(entity);
     }
 }
