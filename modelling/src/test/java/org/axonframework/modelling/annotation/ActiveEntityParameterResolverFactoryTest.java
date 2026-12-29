@@ -152,7 +152,7 @@ class ActiveEntityParameterResolverFactoryTest {
         void resolvesParameterTypedAsSuperTypeOfTheDeclaringEntity() throws Exception {
             // given
             Shape active = new Shape();
-            ProcessingContext context = ActiveEntity.set(new StubProcessingContext(), active);
+            ProcessingContext context = ActiveEntity.addToContext(new StubProcessingContext(), active);
             ParameterResolver<?> resolver =
                     resolverFor(method("onHappenedWithSuperType", Happened.class, Identifiable.class), 1);
 
@@ -164,7 +164,7 @@ class ActiveEntityParameterResolverFactoryTest {
         @Test
         void doesNotMatchAnActiveEntityThatIsNotOfTheParameterType() throws Exception {
             // given
-            ProcessingContext context = ActiveEntity.set(new StubProcessingContext(), new Shape());
+            ProcessingContext context = ActiveEntity.addToContext(new StubProcessingContext(), new Shape());
             ParameterResolver<?> resolver =
                     resolverFor(method("onHappenedWithSubtype", Happened.class, Circle.class), 1);
 
@@ -176,7 +176,7 @@ class ActiveEntityParameterResolverFactoryTest {
         void resolvesTheActiveEntityWhileItIsBeingEvolved() throws Exception {
             // given
             Shape active = new Shape();
-            ProcessingContext context = ActiveEntity.set(new StubProcessingContext(), active);
+            ProcessingContext context = ActiveEntity.addToContext(new StubProcessingContext(), active);
             ParameterResolver<?> resolver = resolverFor(method("onHappened", Happened.class, Shape.class), 1);
 
             // when / then
@@ -187,7 +187,7 @@ class ActiveEntityParameterResolverFactoryTest {
         @Test
         void resolvesNullWhileTheEntityDoesNotExistYet() throws Exception {
             // given
-            ProcessingContext context = ActiveEntity.set(new StubProcessingContext(), null);
+            ProcessingContext context = ActiveEntity.addToContext(new StubProcessingContext(), null);
             ParameterResolver<?> resolver = resolverFor(method("onHappened", Happened.class, Shape.class), 1);
 
             // when / then
@@ -324,7 +324,7 @@ class ActiveEntityParameterResolverFactoryTest {
 
             // then the entity-typed parameter is resolved to the active entity
             Shape active = new Shape();
-            ProcessingContext context = ActiveEntity.set(new StubProcessingContext(), active);
+            ProcessingContext context = ActiveEntity.addToContext(new StubProcessingContext(), active);
             assertThat(resolver).isNotNull();
             assertThat(resolver.resolveParameterValue(context)).succeedsWithin(TIMEOUT).isEqualTo(active);
         }

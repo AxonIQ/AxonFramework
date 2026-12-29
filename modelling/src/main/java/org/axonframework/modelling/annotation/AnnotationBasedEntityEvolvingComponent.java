@@ -225,7 +225,7 @@ public class AnnotationBasedEntityEvolvingComponent<E> implements EntityEvolving
                 }
                 var handler = evolvingHandler.member();
                 var convertedEvent = event.withConvertedPayload(handler.payloadType(), converter);
-                var contextWithEntity = ActiveEntity.set(context, evolvedEntity);
+                var contextWithEntity = ActiveEntity.addToContext(context, evolvedEntity);
                 if (!handler.canHandle(convertedEvent, contextWithEntity)) {
                     continue;
                 }

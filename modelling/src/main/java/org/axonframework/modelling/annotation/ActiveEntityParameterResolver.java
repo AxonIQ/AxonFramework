@@ -19,6 +19,7 @@ package org.axonframework.modelling.annotation;
 import org.axonframework.messaging.core.annotation.ParameterResolver;
 import org.axonframework.messaging.core.unitofwork.ProcessingContext;
 
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 
 /**
@@ -48,17 +49,18 @@ class ActiveEntityParameterResolver implements ParameterResolver<Object> {
 
     @Override
     public CompletableFuture<Object> resolveParameterValue(ProcessingContext context) {
-        ActiveEntity activeEntity = context.getResource(ActiveEntity.RESOURCE_KEY);
-        return CompletableFuture.completedFuture(activeEntity == null ? null : activeEntity.entity());
+        return CompletableFuture.completedFuture(
+                ActiveEntity.fromContext(context).map(ActiveEntity::entity).orElse(null)
+        );
     }
 
     @Override
     public boolean matches(ProcessingContext context) {
-        ActiveEntity activeEntity = context.getResource(ActiveEntity.RESOURCE_KEY);
-        if (activeEntity == null) {
+        Optional<ActiveEntity> activeEntity = ActiveEntity.fromContext(context);
+        if (activeEntity.isEmpty()) {
             return false;
         }
-        Object entity = activeEntity.entity();
+        Object entity = activeEntity.get().entity();
         return entity == null || parameterType.isInstance(entity);
     }
 }

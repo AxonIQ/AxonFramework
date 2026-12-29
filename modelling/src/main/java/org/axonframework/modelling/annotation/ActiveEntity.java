@@ -20,6 +20,8 @@ import org.axonframework.messaging.core.Context;
 import org.axonframework.messaging.core.unitofwork.ProcessingContext;
 import org.jspecify.annotations.Nullable;
 
+import java.util.Optional;
+
 /**
  * Holder carrying the active, possibly {@code null}, entity state that is being evolved, so it can be injected as an
  * argument into a {@code static} {@code @EventHandler} method through the {@link ActiveEntityParameterResolver}.
@@ -33,7 +35,7 @@ import org.jspecify.annotations.Nullable;
  */
 final class ActiveEntity {
 
-    static final Context.ResourceKey<ActiveEntity> RESOURCE_KEY =
+    private static final Context.ResourceKey<ActiveEntity> RESOURCE_KEY =
             Context.ResourceKey.withLabel("AnnotationBasedEntityEvolvingComponent.activeEntity");
 
     private final @Nullable Object entity;
@@ -50,8 +52,18 @@ final class ActiveEntity {
      * @param entity  the active entity being evolved, or {@code null} when the entity does not exist yet
      * @return a context carrying the active entity
      */
-    static ProcessingContext set(ProcessingContext context, @Nullable Object entity) {
+    static ProcessingContext addToContext(ProcessingContext context, @Nullable Object entity) {
         return context.withResource(RESOURCE_KEY, new ActiveEntity(entity));
+    }
+
+    /**
+     * Returns the active entity holder of the given {@code context}, which is empty outside of an evolve step.
+     *
+     * @param context the context to retrieve the active entity holder from
+     * @return the active entity holder, or an empty {@link Optional} outside of an evolve step
+     */
+    static Optional<ActiveEntity> fromContext(Context context) {
+        return Optional.ofNullable(context.getResource(RESOURCE_KEY));
     }
 
     /**
