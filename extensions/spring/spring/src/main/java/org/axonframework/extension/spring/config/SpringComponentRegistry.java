@@ -218,6 +218,12 @@ public class SpringComponentRegistry implements
     }
 
     @Override
+    public ComponentRegistry registerEnhancer(ConfigurationEnhancer enhancer) {
+        Objects.requireNonNull(enhancer, "The ConfigurationEnhancer must not be null.");
+        return registerEnhancer(enhancer.getClass().getName(), enhancer);
+    }
+
+    @Override
     public ComponentRegistry registerEnhancer(String name, ConfigurationEnhancer enhancer) {
         //noinspection ConstantValue
         if (name == null || name.isEmpty()) {

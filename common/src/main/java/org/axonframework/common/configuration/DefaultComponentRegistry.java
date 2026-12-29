@@ -187,8 +187,15 @@ public class DefaultComponentRegistry implements ComponentRegistry {
     }
 
     @Override
+    public ComponentRegistry registerEnhancer(ConfigurationEnhancer enhancer) {
+        requireNonNull(enhancer, "The ConfigurationEnhancer must not be null.");
+        return registerEnhancer(enhancer.getClass().getName(), enhancer);
+    }
+
+    @Override
     public ComponentRegistry registerEnhancer(String name, ConfigurationEnhancer enhancer) {
-        // Check directly rather than calling org.axonframework.common.Assert to satisfy ArchitectureTest.
+        // Existing Assert.nonEmpty call in LocalConfiguration is frozen in
+        // archunit_store/package-hierarchy-violations.txt; calling it here fails ArchitectureTest.
         //noinspection ConstantValue
         if (name == null || name.isEmpty()) {
             throw new IllegalArgumentException("The enhancer name must not be null or empty.");

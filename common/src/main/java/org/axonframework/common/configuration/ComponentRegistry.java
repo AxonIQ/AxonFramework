@@ -20,8 +20,6 @@ import org.axonframework.common.configuration.Component.Identifier;
 import org.axonframework.common.infra.DescribableComponent;
 import org.jspecify.annotations.Nullable;
 
-import java.util.Objects;
-
 /**
  * The starting point when configuring any Axon Framework application.
  * <p>
@@ -378,10 +376,7 @@ public interface ComponentRegistry extends DescribableComponent {
      *                 {@link ApplicationConfigurer#build()}.
      * @return The current instance of the {@code Configurer} for a fluent API.
      */
-    default ComponentRegistry registerEnhancer(ConfigurationEnhancer enhancer) {
-        Objects.requireNonNull(enhancer, "The ConfigurationEnhancer must not be null.");
-        return registerEnhancer(enhancer.getClass().getName(), enhancer);
-    }
+    ComponentRegistry registerEnhancer(ConfigurationEnhancer enhancer);
 
     /**
      * Registers a {@link ConfigurationEnhancer} with this {@code ComponentRegistry} under the given {@code name}.
@@ -398,10 +393,17 @@ public interface ComponentRegistry extends DescribableComponent {
      * @param enhancer the configuration enhancer to enhance this {@code ComponentRegistry} during
      *                 {@link ApplicationConfigurer#build()}
      * @return the current instance of the {@code ComponentRegistry} for a fluent API
-     * @throws IllegalArgumentException if {@code name} is {@code null} or empty
-     * @throws NullPointerException     if {@code enhancer} is {@code null}
+     * @throws IllegalArgumentException      if {@code name} is {@code null} or empty
+     * @throws NullPointerException          if {@code enhancer} is {@code null}
+     * @throws UnsupportedOperationException if this {@code ComponentRegistry} does not support registering enhancers
+     *                                       by name
+     * @since 5.6.0
      */
-    ComponentRegistry registerEnhancer(String name, ConfigurationEnhancer enhancer);
+    default ComponentRegistry registerEnhancer(String name, ConfigurationEnhancer enhancer) {
+        throw new UnsupportedOperationException(
+                "Registering a ConfigurationEnhancer by name is not supported by this ComponentRegistry."
+        );
+    }
 
     /**
      * Registers a {@link Module} with this registry.
