@@ -28,6 +28,9 @@ import org.axonframework.messaging.core.annotation.HandlerDefinition;
 import org.axonframework.messaging.core.annotation.MessageHandlingMember;
 import org.axonframework.messaging.core.annotation.ParameterResolverFactory;
 import org.axonframework.messaging.core.annotation.UnsupportedHandlerException;
+import org.axonframework.messaging.core.interception.annotation.ChainedMessageHandlerInterceptorMember;
+import org.axonframework.messaging.core.interception.annotation.MessageHandlerInterceptorMemberChain;
+import org.axonframework.messaging.core.interception.annotation.NoMoreInterceptors;
 import org.axonframework.messaging.core.unitofwork.ProcessingContext;
 import org.axonframework.messaging.eventhandling.EventMessage;
 import org.axonframework.messaging.eventhandling.annotation.EventHandler;
@@ -42,6 +45,7 @@ import java.lang.reflect.Member;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
@@ -84,6 +88,7 @@ public class AnnotationBasedEntityEvolvingComponent<E> implements EntityEvolving
     private final Map<Class<?>, Map<QualifiedName, List<EvolvingHandler<E>>>> handlersByEntityType;
     private final Set<Class<? extends E>> evolvableTypes;
     private final boolean hasStaticHandlers;
+    private final MessageHandlerInterceptorMemberChain<E> interceptorsWhileAbsent;
 
     /**
      * Initialize a new annotation-based {@link EntityEvolver}.
@@ -188,6 +193,7 @@ public class AnnotationBasedEntityEvolvingComponent<E> implements EntityEvolving
                                                      .flatMap(handlers -> handlers.values().stream())
                                                      .flatMap(List::stream)
                                                      .anyMatch(EvolvingHandler::isStatic);
+        this.interceptorsWhileAbsent = staticInterceptorsOf(entityType);
     }
 
     @Nullable
@@ -227,7 +233,9 @@ public class AnnotationBasedEntityEvolvingComponent<E> implements EntityEvolving
                     assertHandlerCanRunOn(handler, previous, evolvedEntity, event);
                 }
                 previous = handler;
-                var interceptor = inspector.chainedInterceptor(listenerType);
+                var interceptor = evolvedEntity == null
+                        ? interceptorsWhileAbsent
+                        : inspector.chainedInterceptor(listenerType);
                 var result = interceptor.handle(convertedEvent, contextWithEntity, evolvedEntity, handler)
                                         .first()
                                         .asCompletableFuture()
@@ -277,12 +285,29 @@ public class AnnotationBasedEntityEvolvingComponent<E> implements EntityEvolving
     }
 
     private EvolvingHandler<E> toEvolvingHandler(MessageHandlingMember<? super E> handler) {
-        Optional<Method> method = handler.unwrap(Method.class);
-        boolean isStatic = method.map(m -> Modifier.isStatic(m.getModifiers())).orElse(false);
+        boolean isStatic = isStatic(handler);
         if (isStatic) {
-            assertReturnsNextState(method.get());
+            assertReturnsNextState(handler.unwrap(Method.class).orElseThrow());
         }
         return new EvolvingHandler<>(handler, isStatic);
+    }
+
+    private static boolean isStatic(MessageHandlingMember<?> member) {
+        return member.unwrap(Method.class).map(m -> Modifier.isStatic(m.getModifiers())).orElse(false);
+    }
+
+    /**
+     * Returns the chain of the {@code static} interceptors declared for the given {@code type}, the only interceptors
+     * that can run while the entity does not exist yet.
+     */
+    private MessageHandlerInterceptorMemberChain<E> staticInterceptorsOf(Class<?> type) {
+        List<MessageHandlingMember<? super E>> staticInterceptors =
+                inspector.getAllInterceptors().getOrDefault(type, Collections.emptySortedSet()).stream()
+                         .filter(AnnotationBasedEntityEvolvingComponent::isStatic)
+                         .toList();
+        return staticInterceptors.isEmpty()
+                ? NoMoreInterceptors.instance()
+                : new ChainedMessageHandlerInterceptorMember<>(staticInterceptors.iterator());
     }
 
     /**

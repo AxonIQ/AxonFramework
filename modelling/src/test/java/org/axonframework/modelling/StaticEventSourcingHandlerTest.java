@@ -22,6 +22,7 @@ import org.axonframework.messaging.core.annotation.ClasspathHandlerDefinition;
 import org.axonframework.messaging.core.annotation.ClasspathParameterResolverFactory;
 import org.axonframework.messaging.core.annotation.MetadataValue;
 import org.axonframework.messaging.core.annotation.UnsupportedHandlerException;
+import org.axonframework.messaging.core.interception.annotation.MessageHandlerInterceptor;
 import org.axonframework.messaging.core.unitofwork.StubProcessingContext;
 import org.axonframework.messaging.eventhandling.EventMessage;
 import org.axonframework.messaging.eventhandling.annotation.EventHandler;
@@ -32,7 +33,10 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -460,6 +464,67 @@ class StaticEventSourcingHandlerTest {
             // then
             assertThat(result).isInstanceOf(Circle.class);
             assertThat(((Circle) result).radius()).isEqualTo(7);
+        }
+    }
+
+    @Nested
+    class InstanceInterceptors {
+
+        @SuppressWarnings("unused")
+        private static final class Audited {
+
+            private static final List<String> STATICALLY_INTERCEPTED = new CopyOnWriteArrayList<>();
+
+            private final List<String> intercepted = new ArrayList<>();
+
+            @MessageHandlerInterceptor(messageType = EventMessage.class)
+            static void interceptStatically(EventMessage event) {
+                STATICALLY_INTERCEPTED.add(event.type().name());
+            }
+
+            @MessageHandlerInterceptor(messageType = EventMessage.class)
+            void intercept(EventMessage event) {
+                intercepted.add(event.type().name());
+            }
+
+            @EventHandler
+            static Audited onCreated(Created event, @Nullable Audited state) {
+                return new Audited();
+            }
+        }
+
+        private final EntityEvolver<Audited> evolver = new AnnotationBasedEntityEvolvingComponent<>(
+                Audited.class, converter, messageTypeResolver,
+                ClasspathParameterResolverFactory.forClass(Audited.class),
+                ClasspathHandlerDefinition.forClass(Audited.class)
+        );
+
+        @Test
+        void staticHandlerCreatesEntityWhileOnlyItsStaticInterceptorCanRun() {
+            // given
+            Audited.STATICALLY_INTERCEPTED.clear();
+            EventMessage created = asEventMessage(new Created());
+
+            // when
+            Audited result = evolver.evolve(null, created, StubProcessingContext.forMessage(created));
+
+            // then
+            assertThat(result).isNotNull();
+            assertThat(result.intercepted).isEmpty();
+            assertThat(Audited.STATICALLY_INTERCEPTED).containsExactly(created.type().name());
+        }
+
+        @Test
+        void instanceInterceptorRunsOnceTheEntityExists() {
+            // given
+            Audited existing = new Audited();
+            EventMessage created = asEventMessage(new Created());
+
+            // when
+            evolver.evolve(existing, created, StubProcessingContext.forMessage(created));
+
+            // then
+            assertThat(existing.intercepted).containsExactly(created.type().name());
         }
     }
 
