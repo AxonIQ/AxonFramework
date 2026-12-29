@@ -146,6 +146,12 @@ A static event sourcing handler that returns `null` for an existing entity is re
 Model the end of an entity's lifecycle as a terminal state, for example a `closed` flag, rather than as a `null` entity.
 ====
 
+[NOTE]
+====
+A static event sourcing handler cannot create a xref:commands:entities/entity-polymorphism.adoc[polymorphic entity], because the concrete type is chosen from an existing entity.
+Give a polymorphic entity an entity creator; once the entity exists, static handlers evolve it as usual.
+====
+
 == Configuring an entity
 
 Three approaches are available to wire this entity into Axon:
