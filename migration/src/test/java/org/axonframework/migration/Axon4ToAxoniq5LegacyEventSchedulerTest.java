@@ -356,11 +356,10 @@ class Axon4ToAxoniq5LegacyEventSchedulerTest implements RewriteTest {
                                     package com.example;
 
                                     import com.github.kagkarlsson.scheduler.Scheduler;
-                                    import org.axonframework.common.transaction.TransactionManager;
+                                    import org.axonframework.common.configuration.Configuration;
                                     import org.axonframework.eventhandling.scheduling.EventScheduler;
                                     import org.axonframework.eventhandling.scheduling.dbscheduler.DbSchedulerEventScheduler;
                                     import org.axonframework.eventhandling.scheduling.quartz.QuartzEventScheduler;
-                                    import org.axonframework.common.configuration.Configuration;
                                     import org.axonframework.messaging.core.unitofwork.UnitOfWorkFactory;
                                     import org.axonframework.messaging.eventhandling.EventSink;
                                     import org.axonframework.messaging.eventhandling.conversion.EventConverter;
@@ -371,7 +370,6 @@ class Axon4ToAxoniq5LegacyEventSchedulerTest implements RewriteTest {
                                         @Bean
                                         EventScheduler dbSchedulerEventScheduler(Scheduler scheduler,
                                                                                  EventSink eventBus,
-                                                                                 TransactionManager transactionManager,
                                                                                  EventConverter eventConverter,
                                                                                  UnitOfWorkFactory unitOfWorkFactory) {
                                             // TODO(axon4to5): check that this converter reads the events already scheduled. They were written by the Axon Framework 4 serializer this parameter received; configure the converter to match that serializer, so pending events stay readable.

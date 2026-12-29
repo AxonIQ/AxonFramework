@@ -302,6 +302,118 @@ class MigrateEventSchedulerBuildersTest implements RewriteTest {
         }
 
         @Test
+        void dropsSpringBeanParameterOnlyPassedToTransactionManager() {
+            rewriteRun(
+                    java(
+                            """
+                            package com.example;
+
+                            import org.axonframework.common.transaction.TransactionManager;
+                            import org.axonframework.eventhandling.EventBus;
+                            import org.axonframework.eventhandling.scheduling.EventScheduler;
+                            import org.axonframework.eventhandling.scheduling.java.SimpleEventScheduler;
+                            import org.springframework.context.annotation.Bean;
+
+                            class SchedulerConfig {
+                                @Bean
+                                EventScheduler eventScheduler(EventBus eventBus, TransactionManager transactionManager) {
+                                    return SimpleEventScheduler.builder()
+                                                               .eventBus(eventBus)
+                                                               .transactionManager(transactionManager)
+                                                               .build();
+                                }
+                            }
+                            """,
+                            """
+                            package com.example;
+
+                            import org.axonframework.eventhandling.EventBus;
+                            import org.axonframework.eventhandling.scheduling.EventScheduler;
+                            import org.axonframework.eventhandling.scheduling.java.SimpleEventScheduler;
+                            import org.axonframework.messaging.core.unitofwork.UnitOfWorkFactory;
+                            import org.springframework.context.annotation.Bean;
+
+                            class SchedulerConfig {
+                                @Bean
+                                EventScheduler eventScheduler(EventBus eventBus, UnitOfWorkFactory unitOfWorkFactory) {
+                                    return SimpleEventScheduler.builder()
+                                                               .unitOfWorkFactory(unitOfWorkFactory)
+                                                               .eventSink(eventBus)
+                                                               .build();
+                                }
+                            }
+                            """
+                    )
+            );
+        }
+
+        @Test
+        void keepsTransactionManagerParameterSharedWithAnotherBuilder() {
+            rewriteRun(
+                    java(
+                            """
+                            package com.example;
+
+                            import org.axonframework.common.transaction.TransactionManager;
+                            import org.axonframework.eventhandling.EventBus;
+                            import org.axonframework.eventhandling.SimpleEventHandlerInvoker;
+                            import org.axonframework.eventhandling.SubscribingEventProcessor;
+                            import org.axonframework.eventhandling.scheduling.EventScheduler;
+                            import org.axonframework.eventhandling.scheduling.java.SimpleEventScheduler;
+                            import org.springframework.context.annotation.Bean;
+
+                            class SchedulerConfig {
+                                @Bean
+                                EventScheduler eventScheduler(EventBus eventBus,
+                                                              TransactionManager transactionManager) {
+                                    SubscribingEventProcessor.builder()
+                                                             .name("processor")
+                                                             .eventHandlerInvoker(SimpleEventHandlerInvoker.builder().build())
+                                                             .messageSource(eventBus)
+                                                             .transactionManager(transactionManager)
+                                                             .build();
+                                    return SimpleEventScheduler.builder()
+                                                               .eventBus(eventBus)
+                                                               .transactionManager(transactionManager)
+                                                               .build();
+                                }
+                            }
+                            """,
+                            """
+                            package com.example;
+
+                            import org.axonframework.common.transaction.TransactionManager;
+                            import org.axonframework.eventhandling.EventBus;
+                            import org.axonframework.eventhandling.SimpleEventHandlerInvoker;
+                            import org.axonframework.eventhandling.SubscribingEventProcessor;
+                            import org.axonframework.eventhandling.scheduling.EventScheduler;
+                            import org.axonframework.eventhandling.scheduling.java.SimpleEventScheduler;
+                            import org.axonframework.messaging.core.unitofwork.UnitOfWorkFactory;
+                            import org.springframework.context.annotation.Bean;
+
+                            class SchedulerConfig {
+                                @Bean
+                                EventScheduler eventScheduler(EventBus eventBus,
+                                                              TransactionManager transactionManager,
+                                                              UnitOfWorkFactory unitOfWorkFactory) {
+                                    SubscribingEventProcessor.builder()
+                                                             .name("processor")
+                                                             .eventHandlerInvoker(SimpleEventHandlerInvoker.builder().build())
+                                                             .messageSource(eventBus)
+                                                             .transactionManager(transactionManager)
+                                                             .build();
+                                    return SimpleEventScheduler.builder()
+                                                               .unitOfWorkFactory(unitOfWorkFactory)
+                                                               .eventSink(eventBus)
+                                                               .build();
+                                }
+                            }
+                            """
+                    )
+            );
+        }
+
+        @Test
         void takesUnitOfWorkFactoryFromLambdaConfiguration() {
             rewriteRun(
                     java(

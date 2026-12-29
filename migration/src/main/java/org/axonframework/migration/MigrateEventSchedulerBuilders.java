@@ -52,7 +52,9 @@ import static org.axonframework.migration.MigrateDeadlineManagerBuilders.isDefau
 import static org.axonframework.migration.MigrateDeadlineManagerBuilders.isSpringBean;
 import static org.axonframework.migration.MigrateDeadlineManagerBuilders.isUnitOfWorkFactoryType;
 import static org.axonframework.migration.MigrateDeadlineManagerBuilders.mark;
+import static org.axonframework.migration.MigrateDeadlineManagerBuilders.noteRemovedArgument;
 import static org.axonframework.migration.MigrateDeadlineManagerBuilders.parameterReference;
+import static org.axonframework.migration.MigrateDeadlineManagerBuilders.removeUnusedParameters;
 import static org.axonframework.migration.MigrateDeadlineManagerBuilders.resolvedName;
 import static org.axonframework.migration.MigrateDeadlineManagerBuilders.serializerParameter;
 import static org.axonframework.migration.MigrateDeadlineManagerBuilders.unitOfWorkFactoryCall;
@@ -181,7 +183,8 @@ public class MigrateEventSchedulerBuilders extends Recipe {
     @Override
     public String getDescription() {
         return "Renames `eventBus(..)` to `eventSink(..)` and removes `transactionManager(..)` on the builders of "
-                + "the Axon Framework 4 event schedulers. Replaces `serializer(..)` or `eventSerializer(..)` with "
+                + "the Axon Framework 4 event schedulers, dropping a Spring `@Bean` method parameter that only fed "
+                + "`transactionManager(..)`. Replaces `serializer(..)` or `eventSerializer(..)` with "
                 + "`converter(new JacksonConverter())` for a default `JacksonSerializer`, and with `converter(..)` "
                 + "on the matching `EventConverter`, `MessageConverter` or `GeneralConverter` parameter for a Spring "
                 + "`@Bean` method parameter, marking that statement to check the converter against the events "
@@ -217,7 +220,7 @@ public class MigrateEventSchedulerBuilders extends Recipe {
                     maybeAddImport(UNIT_OF_WORK_FACTORY_FQN, null, false);
                     declaration = MethodParameters.append(declaration, false, UNIT_OF_WORK_FACTORY_FQN, parameter);
                 }
-                return declaration;
+                return removeUnusedParameters(getCursor(), declaration);
             }
 
             @Override
@@ -264,6 +267,7 @@ public class MigrateEventSchedulerBuilders extends Recipe {
 
             private @Nullable J removeCall(J.MethodInvocation invocation) {
                 maybeRemoveImport(TRANSACTION_MANAGER_FQN);
+                noteRemovedArgument(getCursor(), invocation);
                 if (getCursor().getParentTreeCursor().getValue() instanceof J.Block) {
                     // A call on a builder held in a variable is a statement of its own.
                     return null;

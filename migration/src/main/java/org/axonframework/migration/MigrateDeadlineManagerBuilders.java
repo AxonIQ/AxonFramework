@@ -114,6 +114,7 @@ public class MigrateDeadlineManagerBuilders extends Recipe {
     private static final String SPRING_BEAN_FQN = "org.springframework.context.annotation.Bean";
 
     private static final String CONVERTER_PARAMETERS_KEY = "converterParameters";
+    private static final String REMOVED_ARGUMENTS_KEY = "removedArguments";
     private static final String SERIALIZER_FQN = "org.axonframework.serialization.Serializer";
     private static final String QUALIFIER_FQN = "org.springframework.beans.factory.annotation.Qualifier";
     private static final String GENERAL_CONVERTER_FQN = "org.axonframework.conversion.GeneralConverter";
@@ -156,7 +157,8 @@ public class MigrateDeadlineManagerBuilders extends Recipe {
     @Override
     public String getDescription() {
         return "Removes the `spanFactory(..)` and `transactionManager(..)` calls from the builders of the Axon "
-                + "Framework 4 deadline managers. Replaces `serializer(JacksonSerializer.defaultSerializer())` with "
+                + "Framework 4 deadline managers, dropping a Spring `@Bean` method parameter that only fed one of "
+                + "them. Replaces `serializer(JacksonSerializer.defaultSerializer())` with "
                 + "`converter(new JacksonConverter())`, and `serializer(..)` on a Spring `@Bean` method parameter "
                 + "with `converter(..)` on the matching `EventConverter`, `MessageConverter` or `GeneralConverter` "
                 + "parameter, marking that statement to check the converter against the stored deadlines. Adds the "
@@ -193,7 +195,7 @@ public class MigrateDeadlineManagerBuilders extends Recipe {
                     maybeAddImport(UNIT_OF_WORK_FACTORY_FQN, null, false);
                     declaration = MethodParameters.append(declaration, false, UNIT_OF_WORK_FACTORY_FQN, parameter);
                 }
-                return declaration;
+                return removeUnusedParameters(getCursor(), declaration);
             }
 
             @Override
@@ -235,6 +237,7 @@ public class MigrateDeadlineManagerBuilders extends Recipe {
             private @Nullable J removeCall(J.MethodInvocation invocation) {
                 // The span factory types are not ported, so an import left unused would no longer compile.
                 REMOVED_ARGUMENT_TYPE_FQNS.forEach(this::maybeRemoveImport);
+                noteRemovedArgument(getCursor(), invocation);
                 if (getCursor().getParentTreeCursor().getValue() instanceof J.Block) {
                     // A call on a builder held in a variable is a statement of its own.
                     return null;
@@ -450,6 +453,62 @@ public class MigrateDeadlineManagerBuilders extends Recipe {
             }
         }.visit(block, 0);
         return assigned[0];
+    }
+
+    /**
+     * Notes on the enclosing Spring {@code @Bean} method that the given call, about to be removed, passed one of the
+     * method's parameters. {@link #removeUnusedParameters} drops the parameter once nothing else uses it, as its type,
+     * such as the Axon Framework 4 {@code TransactionManager}, may no longer exist.
+     *
+     * @param cursor the cursor of the call being removed
+     * @param call   the call being removed
+     */
+    static void noteRemovedArgument(Cursor cursor, J.MethodInvocation call) {
+        if (call.getArguments().size() != 1 || !(call.getArguments().getFirst() instanceof J.Identifier argument)) {
+            return;
+        }
+        Cursor methodCursor = cursor.dropParentUntil(value -> value instanceof J.MethodDeclaration
+                || value instanceof J.ClassDeclaration
+                || value == Cursor.ROOT_VALUE);
+        if (methodCursor.getValue() instanceof J.MethodDeclaration declaration
+                && isSpringBean(declaration)
+                && isParameter(declaration, argument.getSimpleName())) {
+            Map<String, Integer> removed = methodCursor.computeMessageIfAbsent(REMOVED_ARGUMENTS_KEY,
+                                                                               key -> new HashMap<>());
+            removed.merge(argument.getSimpleName(), 1, Integer::sum);
+        }
+    }
+
+    /**
+     * Removes the parameters that {@link #noteRemovedArgument} noted for the given method, as far as the removed calls
+     * were their only use.
+     *
+     * @param cursor   the cursor of the method declaration, holding the original declaration
+     * @param migrated the method declaration after its body was migrated
+     * @return the migrated declaration without the parameters no longer used
+     */
+    static J.MethodDeclaration removeUnusedParameters(Cursor cursor, J.MethodDeclaration migrated) {
+        Map<String, Integer> removed = cursor.pollMessage(REMOVED_ARGUMENTS_KEY);
+        if (removed == null) {
+            return migrated;
+        }
+        J.MethodDeclaration original = cursor.getValue();
+        J.MethodDeclaration result = migrated;
+        for (Map.Entry<String, Integer> argument : removed.entrySet()) {
+            // The declaration itself is one use; the removed calls must account for all the others.
+            if (identifierCount(original, argument.getKey()) == 1 + argument.getValue()) {
+                result = MethodParameters.remove(result, argument.getKey());
+            }
+        }
+        return result;
+    }
+
+    private static boolean isParameter(J.MethodDeclaration declaration, String name) {
+        return declaration.getParameters().stream().anyMatch(
+                parameter -> parameter instanceof J.VariableDeclarations variables
+                        && variables.getVariables().size() == 1
+                        && name.equals(variables.getVariables().getFirst().getSimpleName())
+        );
     }
 
     static boolean isSpringBean(J.MethodDeclaration declaration) {

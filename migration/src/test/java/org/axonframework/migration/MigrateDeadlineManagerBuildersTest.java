@@ -539,6 +539,129 @@ class MigrateDeadlineManagerBuildersTest implements RewriteTest {
         }
 
         @Test
+        void dropsSpringBeanParametersOnlyPassedToRemovedCalls() {
+            rewriteRun(
+                    java(
+                            """
+                            package com.example;
+
+                            import org.axonframework.common.transaction.TransactionManager;
+                            import org.axonframework.deadline.DeadlineManager;
+                            import org.axonframework.deadline.DeadlineManagerSpanFactory;
+                            import org.axonframework.deadline.quartz.QuartzDeadlineManager;
+                            import org.axonframework.messaging.ScopeAwareProvider;
+                            import org.axonframework.serialization.json.JacksonSerializer;
+                            import org.quartz.Scheduler;
+                            import org.springframework.context.annotation.Bean;
+
+                            class DeadlineConfig {
+                                @Bean
+                                DeadlineManager deadlineManager(Scheduler scheduler,
+                                                                TransactionManager transactionManager,
+                                                                ScopeAwareProvider provider,
+                                                                DeadlineManagerSpanFactory spanFactory) {
+                                    return QuartzDeadlineManager.builder()
+                                                                .scheduler(scheduler)
+                                                                .scopeAwareProvider(provider)
+                                                                .serializer(JacksonSerializer.defaultSerializer())
+                                                                .transactionManager(transactionManager)
+                                                                .spanFactory(spanFactory)
+                                                                .build();
+                                }
+                            }
+                            """,
+                            """
+                            package com.example;
+
+                            import org.axonframework.conversion.jackson.JacksonConverter;
+                            import org.axonframework.deadline.DeadlineManager;
+                            import org.axonframework.deadline.quartz.QuartzDeadlineManager;
+                            import org.axonframework.messaging.ScopeAwareProvider;
+                            import org.axonframework.messaging.core.unitofwork.UnitOfWorkFactory;
+                            import org.quartz.Scheduler;
+                            import org.springframework.context.annotation.Bean;
+
+                            class DeadlineConfig {
+                                @Bean
+                                DeadlineManager deadlineManager(Scheduler scheduler,
+                                                                ScopeAwareProvider provider,
+                                                                UnitOfWorkFactory unitOfWorkFactory) {
+                                    return QuartzDeadlineManager.builder()
+                                                                .unitOfWorkFactory(unitOfWorkFactory)
+                                                                .scheduler(scheduler)
+                                                                .scopeAwareProvider(provider)
+                                                                .converter(new JacksonConverter())
+                                                                .build();
+                                }
+                            }
+                            """
+                    )
+            );
+        }
+
+        @Test
+        void keepsSpringBeanParameterTheMethodStillUses() {
+            rewriteRun(
+                    java(
+                            """
+                            package com.example;
+
+                            import org.axonframework.common.transaction.TransactionManager;
+                            import org.axonframework.deadline.DeadlineManager;
+                            import org.axonframework.deadline.quartz.QuartzDeadlineManager;
+                            import org.axonframework.messaging.ScopeAwareProvider;
+                            import org.axonframework.serialization.json.JacksonSerializer;
+                            import org.quartz.Scheduler;
+                            import org.springframework.context.annotation.Bean;
+
+                            class DeadlineConfig {
+                                @Bean
+                                DeadlineManager deadlineManager(Scheduler scheduler,
+                                                                ScopeAwareProvider provider,
+                                                                TransactionManager transactionManager) {
+                                    transactionManager.executeInTransaction(() -> { });
+                                    return QuartzDeadlineManager.builder()
+                                                                .scheduler(scheduler)
+                                                                .scopeAwareProvider(provider)
+                                                                .serializer(JacksonSerializer.defaultSerializer())
+                                                                .transactionManager(transactionManager)
+                                                                .build();
+                                }
+                            }
+                            """,
+                            """
+                            package com.example;
+
+                            import org.axonframework.common.transaction.TransactionManager;
+                            import org.axonframework.conversion.jackson.JacksonConverter;
+                            import org.axonframework.deadline.DeadlineManager;
+                            import org.axonframework.deadline.quartz.QuartzDeadlineManager;
+                            import org.axonframework.messaging.ScopeAwareProvider;
+                            import org.axonframework.messaging.core.unitofwork.UnitOfWorkFactory;
+                            import org.quartz.Scheduler;
+                            import org.springframework.context.annotation.Bean;
+
+                            class DeadlineConfig {
+                                @Bean
+                                DeadlineManager deadlineManager(Scheduler scheduler,
+                                                                ScopeAwareProvider provider,
+                                                                TransactionManager transactionManager,
+                                                                UnitOfWorkFactory unitOfWorkFactory) {
+                                    transactionManager.executeInTransaction(() -> { });
+                                    return QuartzDeadlineManager.builder()
+                                                                .unitOfWorkFactory(unitOfWorkFactory)
+                                                                .scheduler(scheduler)
+                                                                .scopeAwareProvider(provider)
+                                                                .converter(new JacksonConverter())
+                                                                .build();
+                                }
+                            }
+                            """
+                    )
+            );
+        }
+
+        @Test
         void sharesOneUniquelyNamedParameterBetweenBuildersOfOneSpringBeanMethod() {
             rewriteRun(
                     java(
