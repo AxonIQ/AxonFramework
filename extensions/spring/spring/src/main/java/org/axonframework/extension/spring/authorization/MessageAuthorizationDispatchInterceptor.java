@@ -35,7 +35,9 @@ import java.util.stream.Collectors;
 
 /**
  * A {@link MessageDispatchInterceptor} that adds the {@code authorities} of the current {@link Authentication} to the
- * {@link Metadata} of outgoing {@link Message Messages}.
+ * {@link Metadata} of outgoing {@link Message Messages}, intended for
+ * {@link org.axonframework.messaging.commandhandling.CommandMessage} and
+ * {@link org.axonframework.messaging.queryhandling.QueryMessage} implementations first and foremost
  * <p>
  * The {@code authorities} are the comma-separated {@link GrantedAuthority#getAuthority() authorities} of the
  * authentication. Optionally, the {@code username}, being the {@link Authentication#getName() name} of the

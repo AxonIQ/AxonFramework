@@ -25,14 +25,17 @@ import org.axonframework.messaging.commandhandling.gateway.CommandGateway;
 import org.axonframework.messaging.core.Message;
 import org.axonframework.messaging.core.Metadata;
 import org.axonframework.messaging.core.annotation.HandlerEnhancerDefinition;
+import org.axonframework.messaging.eventhandling.EventMessage;
 import org.axonframework.messaging.eventhandling.processing.streaming.token.store.TokenStore;
 import org.axonframework.messaging.eventhandling.processing.streaming.token.store.inmemory.InMemoryTokenStore;
+import org.axonframework.messaging.queryhandling.QueryMessage;
 import org.junit.jupiter.api.*;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
 import org.springframework.boot.test.context.FilteredClassLoader;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.EnableMBeanExport;
+import org.springframework.core.ResolvableType;
 import org.springframework.jmx.support.RegistrationPolicy;
 import org.springframework.security.access.annotation.Secured;
 import org.springframework.security.authentication.TestingAuthenticationToken;
@@ -81,10 +84,32 @@ class SecurityAutoConfigurationTest {
     }
 
     @Test
-    void dispatchInterceptorIsRegistered() {
+    void dispatchInterceptorsAreRegisteredForCommandsAndQueriesOnly() {
         new ApplicationContextRunner()
                 .withUserConfiguration(Context.class)
-                .run(context -> assertThat(context).hasSingleBean(MessageAuthorizationDispatchInterceptor.class));
+                .run(context -> {
+                    assertThat(context.getBeanNamesForType(interceptorFor(CommandMessage.class)))
+                            .containsExactly("commandAuthorizationDispatchInterceptor");
+                    assertThat(context.getBeanNamesForType(interceptorFor(QueryMessage.class)))
+                            .containsExactly("queryAuthorizationDispatchInterceptor");
+                    assertThat(context.getBeanNamesForType(interceptorFor(EventMessage.class))).isEmpty();
+                });
+    }
+
+    @Test
+    void genericDispatchInterceptorOfApplicationReplacesTheCommandAndQueryInterceptors() {
+        new ApplicationContextRunner()
+                .withUserConfiguration(Context.class, CustomInterceptorContext.class)
+                .run(context -> {
+                    assertThat(context.getBeanNamesForType(interceptorFor(Message.class)))
+                            .containsExactly("customInterceptor");
+                    assertThat(context.getBeanNamesForType(interceptorFor(CommandMessage.class))).isEmpty();
+                    assertThat(context.getBeanNamesForType(interceptorFor(QueryMessage.class))).isEmpty();
+                });
+    }
+
+    private static ResolvableType interceptorFor(Class<? extends Message> messageType) {
+        return ResolvableType.forClassWithGenerics(MessageAuthorizationDispatchInterceptor.class, messageType);
     }
 
     @Test
@@ -102,6 +127,7 @@ class SecurityAutoConfigurationTest {
                 .run(context -> {
                     assertThat(context).hasSingleBean(MessageAuthorizationDispatchInterceptor.class);
                     assertThat(context).hasBean("customInterceptor");
+                    assertThat(context).doesNotHaveBean("commandAuthorizationDispatchInterceptor");
                 });
     }
 

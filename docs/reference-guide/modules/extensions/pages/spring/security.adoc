@@ -1,7 +1,7 @@
 = Spring Security
 :navtitle: Security
 
-The Spring extension carries the authorities of the current Spring Security `Authentication` along with every message, and lets handlers declare which authorities they require.
+The Spring extension carries the authorities of the current Spring Security `Authentication` along with commands and queries, and lets handlers declare which authorities they require.
 This works for distributed and asynchronous handling too, because the authorities travel in the message's metadata instead of in the thread-bound `SecurityContextHolder`.
 
 This page assumes the Spring extension, either through `axon-spring` or the `axon-spring-boot-starter`.
@@ -21,9 +21,9 @@ With `axon-spring` alone, neither is registered, so register them through the co
 Registered automatically by the Spring Boot starter.
 
 |`MessageAuthorizationDispatchInterceptor`
-|Adds the `authorities` and (optional) the `username` of the current `Authentication` to the metadata of every dispatched message.
-Registered automatically by the Spring Boot starter for all message types.
-Declare your own `MessageAuthorizationDispatchInterceptor` bean to replace it.
+|Adds the `authorities` and (optional) the `username` of the current `Authentication` to the metadata of the dispatched messages it is registered for.
+Registered automatically by the Spring Boot starter for commands and queries.
+Declare your own `MessageAuthorizationDispatchInterceptor` bean to replace them.
 |===
 
 == Propagating the authentication
@@ -33,9 +33,9 @@ The `MessageAuthorizationDispatchInterceptor` stores the following in the metada
 * `authorities`: the comma-separated authorities of the `Authentication`.
 * `username`: the result of `Authentication#getName()`, only when enabled.
 
-The Spring Boot starter registers the `MessageAuthorizationDispatchInterceptor` and the `@Secured` enforcement by default if `@Secured` is present on the classpath.
+The Spring Boot starter registers the `MessageAuthorizationDispatchInterceptor` for commands and queries, and the `@Secured` enforcement, by default if `@Secured` is present on the classpath.
 Set `axon.security.enabled` to `false` to register neither.
-Events then store no `authorities`, but `@Secured` is no longer enforced either, so secured handlers accept every caller.
+`@Secured` is then no longer enforced either, so secured handlers accept every caller.
 
 The `username` is left out by default.
 Set `axon.security.include-username` to `true` to add it to the interceptor the Spring Boot starter registers.
@@ -47,15 +47,9 @@ Adding the token to your `Metadata` is in mostly any case not desired, of course
 Thus, when using a custom principal, implement `java.security.Principal` or `AuthenticatedPrincipal` so only its name is stored.
 Only enable the `username` when your principals meet that requirement.
 
-NOTE: An interceptor declared for `Message`, as in the sample below, applies to commands, events, and queries alike.
-Events published while an `Authentication` is present therefore store the `authorities`, and the `username` if enabled, in the event store, without any xref:messaging-concepts:message-correlation.adoc#correlation_data_provider[correlation data provider].
-
-To replace the interceptor the starter registers, for example to always include the `username`, declare your own bean:
-
-[source,java]
-----
-include::example$extensions/spring/security/SecurityConfiguration.java[tag=dispatch-interceptor-bean,indent=0]
-----
+NOTE: Default configuration does not add the `authorities` to events, as events are stored indefinitely and the `authorities` are only valid when the event was recorded.
+To store them anyway, declare a `MessageAuthorizationDispatchInterceptor` bean for `Message`.
+It replaces the interceptors the starter registers.
 
 == Securing message handlers
 
