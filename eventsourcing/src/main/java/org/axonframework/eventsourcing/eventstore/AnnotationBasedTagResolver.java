@@ -17,6 +17,7 @@
 package org.axonframework.eventsourcing.eventstore;
 
 import org.axonframework.common.ReflectionUtils;
+import org.axonframework.common.StringUtils;
 import org.axonframework.common.annotation.AnnotationUtils;
 import org.axonframework.eventsourcing.annotation.EventTag;
 import org.axonframework.eventsourcing.annotation.EventTags;
@@ -24,11 +25,14 @@ import org.axonframework.messaging.eventhandling.EventMessage;
 import org.axonframework.messaging.eventstreaming.Tag;
 import org.jspecify.annotations.Nullable;
 
+import java.beans.Introspector;
 import java.lang.reflect.AnnotatedElement;
+import java.lang.reflect.Array;
 import java.lang.reflect.Field;
 import java.lang.reflect.Member;
 import java.lang.reflect.Method;
 import java.lang.reflect.RecordComponent;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -36,11 +40,13 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
 import static java.lang.String.format;
 import static org.axonframework.common.ReflectionUtils.getMemberValue;
+import static org.axonframework.common.StringUtils.toStringOrNull;
 
 /**
  * Implementation of {@link TagResolver} that processes {@link EventTag} and {@link EventTags} annotation on fields and
@@ -122,6 +128,10 @@ public class AnnotationBasedTagResolver implements TagResolver {
     private List<TaggedMember> taggedMembersOf(Class<?> payloadType) {
         var groupsByTarget = new LinkedHashMap<Member, TargetGroup>();
         for (Field field : ReflectionUtils.fieldsOf(payloadType)) {
+            if (field.isEnumConstant()) {
+                // An enum constant is the same for every value of the enum, so it cannot describe a single event.
+                continue;
+            }
             var keys = eventTagKeysOf(field);
             if (!keys.isEmpty()) {
                 var target = targetOf(field);
@@ -175,7 +185,7 @@ public class AnnotationBasedTagResolver implements TagResolver {
     private Set<Tag> tagsFrom(TaggedMember taggedMember, Object payload) {
         var member = taggedMember.member();
         try {
-            Object value = readValue(member, payload);
+            Object value = unwrap(readValue(member, payload));
             if (value == null) {
                 return Set.of();
             }
@@ -204,8 +214,8 @@ public class AnnotationBasedTagResolver implements TagResolver {
     private static Set<Tag> tagsFromIterable(Iterable<?> iterable, List<TagKey> tagKeys) {
         var tags = new HashSet<Tag>();
         iterable.spliterator().forEachRemaining(item -> {
-            if (item != null) {
-                var text = item.toString();
+            var text = toStringOrNull(item);
+            if (text != null) {
                 for (var tagKey : tagKeys) {
                     tags.add(new Tag(annotationKeyOrMemberName(tagKey.key(), tagKey.memberName()), text));
                 }
@@ -220,19 +230,50 @@ public class AnnotationBasedTagResolver implements TagResolver {
             if (annotationKeyProvided) {
                 // If key provided in annotation, use it for all values
                 return map.values().stream()
+                          .map(StringUtils::toStringOrNull)
                           .filter(Objects::nonNull)
-                          .map(val -> new Tag(annotationKey, val.toString()))
+                          .map(text -> new Tag(annotationKey, text))
                           .collect(Collectors.toSet());
             }
             // If no key provided in annotation, use map keys regardless of property name
-            return map.entrySet().stream()
-                      .filter(entry -> entry.getKey() != null && entry.getValue() != null)
-                      .map(entry -> new Tag(entry.getKey().toString(), entry.getValue().toString()))
-                      .collect(Collectors.toSet());
+            var tags = new HashSet<Tag>();
+            map.forEach((mapKey, mapValue) -> {
+                if (mapKey == null || mapValue == null) {
+                    return;
+                }
+                var keyText = toStringOrNull(mapKey);
+                var valueText = toStringOrNull(mapValue);
+                if (keyText != null && valueText != null) {
+                    tags.add(new Tag(keyText, valueText));
+                }
+            });
+            return tags;
         }
 
-        var key = annotationKeyOrMemberName(annotationKey, memberName);
-        return Set.of(new Tag(key, value.toString()));
+        var text = toStringOrNull(value);
+        if (text == null) {
+            return Set.of();
+        }
+        return Set.of(new Tag(annotationKeyOrMemberName(annotationKey, memberName), text));
+    }
+
+    /**
+     * Returns what tags are created from, given the {@code value} of a tagged member: the content of an
+     * {@link Optional}, or {@code null} when it is empty, and the elements of an array as a {@link List}. Any other
+     * {@code value} is returned as is.
+     */
+    @Nullable
+    private static Object unwrap(@Nullable Object value) {
+        Object unwrapped = value instanceof Optional<?> optional ? optional.orElse(null) : value;
+        if (unwrapped == null || !unwrapped.getClass().isArray()) {
+            return unwrapped;
+        }
+        int length = Array.getLength(unwrapped);
+        List<Object> elements = new ArrayList<>(length);
+        for (int index = 0; index < length; index++) {
+            elements.add(Array.get(unwrapped, index));
+        }
+        return elements;
     }
 
     private static String annotationKeyOrMemberName(String annotationKey, String memberName) {
@@ -305,7 +346,7 @@ public class AnnotationBasedTagResolver implements TagResolver {
     private String getMemberIdentifierName(Member member) {
         var identifierName = member.getName();
         return member instanceof Method && isGetterByConvention(identifierName)
-                ? stripGetterConvention(identifierName)
+                ? Introspector.decapitalize(identifierName.substring(3))
                 : identifierName;
     }
 
@@ -313,10 +354,6 @@ public class AnnotationBasedTagResolver implements TagResolver {
         return identifierName.startsWith("get")
                 && identifierName.length() >= 4
                 && Character.isUpperCase(identifierName.charAt(3));
-    }
-
-    private String stripGetterConvention(String identifierName) {
-        return identifierName.substring(3, 4).toLowerCase() + identifierName.substring(4);
     }
 
     /**
