@@ -188,19 +188,17 @@ class SecuredMessageHandlerDefinitionTest {
         }
 
         @Test
-        void stillGuardsCommandAndEventHandlersOfSecuredClass() throws NoSuchMethodException {
+        void guardsCommandHandlerButNotEventHandlerOfSecuredClass() throws NoSuchMethodException {
             // given
             var commandHandler = testSubject.wrapHandler(handler(ClassSecuredWithEventSourcingHandler.class, "handle"));
-            var eventHandler = testSubject.wrapHandler(handler(ClassSecuredWithEventSourcingHandler.class, "onEvent"));
+            var eventHandler = handler(ClassSecuredWithEventSourcingHandler.class, "onEvent");
             var target = new ClassSecuredWithEventSourcingHandler();
 
             // when / then
             assertThatThrownBy(() -> resolve(
                     commandHandler.handle(message("ROLE_USER"), new StubProcessingContext(), target)))
                     .isInstanceOf(UnauthorizedMessageException.class);
-            assertThatThrownBy(() -> resolve(
-                    eventHandler.handle(message("ROLE_USER"), new StubProcessingContext(), target)))
-                    .isInstanceOf(UnauthorizedMessageException.class);
+            assertThat(testSubject.wrapHandler(eventHandler)).isSameAs(eventHandler);
         }
     }
 

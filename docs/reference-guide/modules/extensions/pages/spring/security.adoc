@@ -78,6 +78,9 @@ Note that `@EventSourcingHandler`, `@ResetHandler`, and `@MessageHandlerIntercep
 Event sourcing handlers evolve an entity from events that already happened, and those events carry the authorities of whoever published them.
 Reset messages carry no authorities, and a secured interceptor would reject callers that the handlers it surrounds accept.
 
+An `@EventHandler` method is not secured by an annotation on its class either, because events carry no `authorities` by default.
+Place `@Secured` on the method or on the event class to secure it, and make sure that events carry the `authorities`.
+
 [source,java]
 ----
 include::example$extensions/spring/security/Account.java[tag=class-level,indent=0]

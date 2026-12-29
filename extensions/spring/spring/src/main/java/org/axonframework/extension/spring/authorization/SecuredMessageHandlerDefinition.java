@@ -28,6 +28,7 @@ import org.axonframework.messaging.core.annotation.HandlerEnhancerDefinition;
 import org.axonframework.messaging.core.annotation.MessageHandlingMember;
 import org.axonframework.messaging.core.annotation.WrappedMessageHandlingMember;
 import org.axonframework.messaging.core.interception.annotation.MessageHandlerInterceptor;
+import org.axonframework.messaging.eventhandling.annotation.EventHandler;
 import org.axonframework.messaging.eventhandling.replay.annotation.ResetHandler;
 import org.axonframework.messaging.core.unitofwork.ProcessingContext;
 import org.springframework.core.annotation.MergedAnnotation;
@@ -67,6 +68,10 @@ import static org.axonframework.extension.spring.authorization.MessageAuthorizat
  * authorities of whoever published them, so guarding them would reject stored events and block the entity from being
  * sourced. Reset messages carry no authorities, so guarding a reset handler would make every reset fail. A guarded
  * interceptor would reject callers that the handlers it surrounds accept.
+ * <p>
+ * Event handlers are not guarded by the annotation on their class, since events carry no authorities by default and a
+ * rejected event blocks its event processor. An annotation on the event handler method or on the event class does
+ * guard them.
  * <p>
  * The required authorities are matched against the {@code authorities} metadata of the handled message, which is
  * trusted as-is. A message without any of the required authorities, or without {@code authorities} metadata at all,
@@ -112,7 +117,12 @@ public class SecuredMessageHandlerDefinition implements HandlerEnhancerDefinitio
                                                  Class<?> declaringClass,
                                                  Class<?> payloadType) {
         return findUniqueSecured(payloadType).or(() -> findUniqueSecured(executable))
-                                             .or(() -> findUniqueSecured(declaringClass));
+                                             .or(() -> isEventHandler(executable)
+                                                     ? Optional.empty() : findUniqueSecured(declaringClass));
+    }
+
+    private static boolean isEventHandler(Executable executable) {
+        return AnnotationUtils.isAnnotationPresent(executable, EventHandler.class);
     }
 
     private static Optional<Secured> findUniqueSecured(AnnotatedElement element) {
