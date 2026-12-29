@@ -56,11 +56,15 @@ public final class LoggingAppendObserver implements AppendObserver {
                     "Append committed: consistency marker [{}], condition [{}], events [{}].",
                     committed.consistencyMarker(), condition, events
             );
-            case AppendObservation.Outcome.Rejected rejected -> logger.debug(
-                    "Append rejected: [{}], conflicting event [{}], condition [{}], events [{}].",
-                    rejected.exception().getMessage(),
-                    rejected.exception().conflictingEvent().map(LoggingAppendObserver::describe).orElse("unknown"),
-                    condition, events
+            case AppendObservation.Outcome.Rejected rejected -> rejected.exception().conflictingEvent().ifPresentOrElse(
+                    conflictingEvent -> logger.debug(
+                            "Append rejected: [{}], conflicting event [{}], condition [{}], events [{}].",
+                            rejected.exception().getMessage(), describe(conflictingEvent), condition, events
+                    ),
+                    () -> logger.debug(
+                            "Append rejected: [{}], condition [{}], events [{}].",
+                            rejected.exception().getMessage(), condition, events
+                    )
             );
             case AppendObservation.Outcome.Failed failed -> logger.debug(
                     "Append failed: condition [{}], events [{}].",

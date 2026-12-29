@@ -94,7 +94,7 @@ class LoggingAppendObserverTest {
         }
 
         @Test
-        void logsARejectedAppendWithTheRejectionMessage() {
+        void logsARejectedAppendWithoutAnUnknownConflictingEvent() {
             // given
             AppendEventsTransactionRejectedException rejection =
                     AppendEventsTransactionRejectedException.conflictingEventsDetected(ConsistencyMarker.ORIGIN);
@@ -106,7 +106,8 @@ class LoggingAppendObserverTest {
             assertThat(loggedMessage())
                     .startsWith("Append rejected: ")
                     .contains(rejection.getMessage())
-                    .contains("condition [" + condition + "]");
+                    .contains("condition [" + condition + "]")
+                    .doesNotContain("conflicting event");
         }
 
         @Test
