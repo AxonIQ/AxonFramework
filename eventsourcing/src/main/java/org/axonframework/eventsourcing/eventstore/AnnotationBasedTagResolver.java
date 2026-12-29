@@ -16,7 +16,6 @@
 
 package org.axonframework.eventsourcing.eventstore;
 
-import jakarta.annotation.Nullable;
 import org.axonframework.common.ReflectionUtils;
 import org.axonframework.common.StringUtils;
 import org.axonframework.common.annotation.AnnotationUtils;
@@ -24,6 +23,7 @@ import org.axonframework.eventsourcing.annotation.EventTag;
 import org.axonframework.eventsourcing.annotation.EventTags;
 import org.axonframework.messaging.eventhandling.EventMessage;
 import org.axonframework.messaging.eventstreaming.Tag;
+import org.jspecify.annotations.Nullable;
 
 import java.beans.Introspector;
 import java.lang.reflect.AnnotatedElement;
@@ -260,7 +260,7 @@ public class AnnotationBasedTagResolver implements TagResolver {
      * {@code value} is returned as is.
      */
     @Nullable
-    private static Object unwrap(Object value) {
+    private static Object unwrap(@Nullable Object value) {
         Object unwrapped = value instanceof Optional<?> optional ? optional.orElse(null) : value;
         if (unwrapped == null || !unwrapped.getClass().isArray()) {
             return unwrapped;
