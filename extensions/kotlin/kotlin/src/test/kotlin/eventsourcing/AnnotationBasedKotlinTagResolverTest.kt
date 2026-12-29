@@ -140,6 +140,8 @@ internal class AnnotationBasedKotlinTagResolverTest {
                 @field:EventTag val generic: Any = courseId(),
             )
 
+            class FullValueClass(@field:EventTag(key = "field") @get:EventTag val semester: Semester)
+
             data class Nulls(
                 @field:EventTag val seats: Seats? = null,
                 @field:EventTag val courseId: CourseId? = null,
@@ -156,13 +158,24 @@ internal class AnnotationBasedKotlinTagResolverTest {
                     Tag.of("seats", "seats_4"),
                     Tag.of("generic", course),
                 ),
+                case(
+                    "a value class without @JvmInline",
+                    FullValueClass(Semester(2026, 1)),
+                    Tag.of("field", "semester_2026-1"),
+                    Tag.of("semester", "semester_2026-1"),
+                ),
                 case("null values, also of a value class that wraps null", Nulls()),
                 case(
                     "a function that shares its JVM name and parameters with a value class getter",
                     SharedJvmName(),
                     Tag.of("count", "7"),
                 ),
-                case("a static getter of an object", StaticGetter, Tag.of("code", "c")),
+                case(
+                    "static getters of an object",
+                    StaticGetter,
+                    Tag.of("code", "c"),
+                    Tag.of("semester", "semester_2026-2"),
+                ),
                 case(
                     "a getter of another type whose name ends like a mangled one",
                     LooksMangledGetter("s"),
@@ -401,6 +414,11 @@ internal class AnnotationBasedKotlinTagResolverTest {
         @get:EventTag
         val code: String
             get() = "c"
+
+        @get:JvmStatic
+        @get:EventTag
+        val semester: Semester
+            get() = Semester(2026, 2)
     }
 
     class LooksMangledGetter(@get:EventTag val `course-section`: String)

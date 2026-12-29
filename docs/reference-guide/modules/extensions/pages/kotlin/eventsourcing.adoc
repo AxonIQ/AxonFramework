@@ -65,7 +65,7 @@ For `@EventTag(key = "course") val courseId: CourseId`, the tags are:
 |without its own `toString()` |`course=<uuid>` |`course=CourseId(uuid=<uuid>)`
 |===
 
-Kotlin also adds a hash to the JVM name of a getter that returns a value class.
+Kotlin usually also adds a hash to the JVM name of a getter that returns a value class.
 For `@get:EventTag val courseId: CourseId`, the default key is therefore `courseId-<hash>`.
 With `AnnotationBasedKotlinTagResolver`, it is `courseId`.
 

@@ -94,7 +94,7 @@ class AnnotationBasedKotlinTagResolver : AnnotationBasedTagResolver() {
 
             fun of(member: Member): ValueClassMember {
                 val callable = kotlinCallableOf(member) ?: return NONE
-                val valueClass = callable.returnType.jvmErasure.takeIf { it.isValue }?.java ?: return NONE
+                val valueClass = callable.returnType.jvmErasure.java.takeIf { isInlined(it) } ?: return NONE
                 // The field of the delegate of a delegated property holds the delegate and not the value.
                 if (member is Field && member.name == callable.name + DELEGATE_FIELD_SUFFIX) {
                     return NONE
@@ -109,6 +109,12 @@ class AnnotationBasedKotlinTagResolver : AnnotationBasedTagResolver() {
                     mangledPartOf(member, callable),
                 )
             }
+
+            /**
+             * Kotlin only inlines a value class with [JvmInline]. A member whose type is another value class holds that
+             * value class itself.
+             */
+            private fun isInlined(type: Class<*>): Boolean = type.isAnnotationPresent(JvmInline::class.java)
 
             /**
              * Returns the `-<hash>` that the compiler adds to the name of the given [callable] in the JVM name of the
@@ -144,15 +150,15 @@ class AnnotationBasedKotlinTagResolver : AnnotationBasedTagResolver() {
              * finds the property of a `@JvmStatic` getter of a companion object, and of the bridge to a getter
              * implemented in an interface.
              *
-             * Properties of another type than a value class are left out, because [javaGetter] fails for some of them,
-             * such as one with a `@JvmStatic` getter in an object.
+             * Properties of a type that Kotlin does not inline are left out, because [javaGetter] fails for some of
+             * them, such as one with a `@JvmStatic` getter in an object.
              */
             private fun propertyWithGetter(method: Method): KCallable<*>? {
                 val kotlinClass = method.declaringClass.kotlin
                 val properties = kotlinClass.memberProperties +
                         kotlinClass.companionObject?.memberProperties.orEmpty()
                 return properties
-                    .filter { (it.returnType.classifier as? KClass<*>)?.isValue != false }
+                    .filter { (it.returnType.classifier as? KClass<*>)?.let { type -> isInlined(type.java) } != false }
                     .firstOrNull {
                         it.javaGetter?.name == method.name && it.javaGetter?.returnType == method.returnType
                     }

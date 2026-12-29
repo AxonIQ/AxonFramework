@@ -77,6 +77,17 @@
             <plugin>
                 <groupId>org.jetbrains.kotlin</groupId>
                 <artifactId>kotlin-maven-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>default-test-compile</id>
+                        <configuration>
+                            <args combine.children="append">
+                                <!-- Lets the tests declare a value class without @JvmInline. -->
+                                <arg>-Xfull-value-classes</arg>
+                            </args>
+                        </configuration>
+                    </execution>
+                </executions>
             </plugin>
         </plugins>
     </build>

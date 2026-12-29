@@ -60,6 +60,11 @@ value class LazyId(val raw: Lazy<String>) {
     override fun toString() = "lazy_${raw.value}"
 }
 
+/** A full value class, which Kotlin does not inline. */
+value class Semester(val year: Int, val term: Int) {
+    override fun toString() = "semester_$year-$term"
+}
+
 /** A Kotlin class whose tagged property is of a value class type, extended by a Java payload. */
 open class KotlinValueClassHolder(@field:EventTag(key = "course") val courseId: CourseId) {
     constructor(courseId: String) : this(CourseId(UUID.fromString(courseId)))
