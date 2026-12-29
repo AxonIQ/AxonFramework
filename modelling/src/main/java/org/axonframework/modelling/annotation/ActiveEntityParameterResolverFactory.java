@@ -80,7 +80,15 @@ public class ActiveEntityParameterResolverFactory implements ParameterResolverFa
                 : null;
     }
 
-    private static boolean isEntityTyped(Class<?> parameterType, Class<?> declaringClass) {
+    /**
+     * Whether a parameter of the given {@code parameterType} on a handler of the given {@code declaringClass} receives
+     * the active entity state.
+     *
+     * @param parameterType  the type of the parameter
+     * @param declaringClass the class declaring the handler
+     * @return whether the parameter receives the active entity state
+     */
+    static boolean isEntityTyped(Class<?> parameterType, Class<?> declaringClass) {
         if (parameterType == Object.class || Message.class.isAssignableFrom(parameterType)) {
             return false;
         }

@@ -170,7 +170,14 @@ public class AnnotationBasedEventSourcedEntityFactory<E, ID> implements EventSou
         return types.stream()
                     .flatMap(type -> StreamSupport.stream(ReflectionUtils.methodsOf(type).spliterator(), false))
                     .anyMatch(method -> Modifier.isStatic(method.getModifiers())
-                            && AnnotationUtils.isAnnotationPresent(method, EventHandler.class));
+                            && AnnotationUtils.isAnnotationPresent(method, EventHandler.class)
+                            && canReturnEntity(method));
+    }
+
+    private static boolean canReturnEntity(Method method) {
+        Class<?> returnType = method.getReturnType();
+        Class<?> declaringType = method.getDeclaringClass();
+        return returnType.isAssignableFrom(declaringType) || declaringType.isAssignableFrom(returnType);
     }
 
     private void scanConstructors() {

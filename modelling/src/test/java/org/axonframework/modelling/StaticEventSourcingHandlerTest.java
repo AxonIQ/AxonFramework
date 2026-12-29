@@ -37,6 +37,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -587,6 +588,93 @@ class StaticEventSourcingHandlerTest {
 
             // then
             assertThat(result).isEqualTo(new Square(2));
+        }
+    }
+
+    @Nested
+    class HandlersWithoutStateParameter {
+
+        private static final AtomicInteger CALLS = new AtomicInteger();
+
+        @SuppressWarnings("unused")
+        private static final class VoidReturning {
+
+            @EventHandler
+            static void onIncremented(Incremented event) {
+                CALLS.incrementAndGet();
+            }
+        }
+
+        @SuppressWarnings("unused")
+        private static final class NullReturning {
+
+            @EventHandler
+            static NullReturning onIncremented(Incremented event) {
+                CALLS.incrementAndGet();
+                return null;
+            }
+        }
+
+        @SuppressWarnings("unused")
+        private static final class UnrelatedTypeReturning {
+
+            @EventHandler
+            static String onIncremented(Incremented event) {
+                CALLS.incrementAndGet();
+                return "not the next state";
+            }
+        }
+
+        private static <E> E evolveExisting(Class<E> type, E existing) {
+            EntityEvolver<E> evolver = new AnnotationBasedEntityEvolvingComponent<>(
+                    type, converter, messageTypeResolver,
+                    ClasspathParameterResolverFactory.forClass(type),
+                    ClasspathHandlerDefinition.forClass(type)
+            );
+            EventMessage incremented = asEventMessage(new Incremented(1));
+            return evolver.evolve(existing, incremented, StubProcessingContext.forMessage(incremented));
+        }
+
+        @Test
+        void staticVoidHandlerRunsAndKeepsTheExistingEntity() {
+            // given
+            CALLS.set(0);
+            VoidReturning existing = new VoidReturning();
+
+            // when
+            VoidReturning result = evolveExisting(VoidReturning.class, existing);
+
+            // then
+            assertThat(result).isSameAs(existing);
+            assertThat(CALLS).hasValue(1);
+        }
+
+        @Test
+        void staticHandlerReturningNullKeepsTheExistingEntity() {
+            // given
+            CALLS.set(0);
+            NullReturning existing = new NullReturning();
+
+            // when
+            NullReturning result = evolveExisting(NullReturning.class, existing);
+
+            // then
+            assertThat(result).isSameAs(existing);
+            assertThat(CALLS).hasValue(1);
+        }
+
+        @Test
+        void staticHandlerReturningAnUnrelatedValueKeepsTheExistingEntity() {
+            // given
+            CALLS.set(0);
+            UnrelatedTypeReturning existing = new UnrelatedTypeReturning();
+
+            // when
+            UnrelatedTypeReturning result = evolveExisting(UnrelatedTypeReturning.class, existing);
+
+            // then
+            assertThat(result).isSameAs(existing);
+            assertThat(CALLS).hasValue(1);
         }
     }
 }

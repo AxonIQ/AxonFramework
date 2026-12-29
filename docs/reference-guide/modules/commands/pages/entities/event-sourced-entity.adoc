@@ -140,10 +140,13 @@ Keep the state parameter (marked `@Nullable`) whenever the next state depends on
 
 [NOTE]
 ====
-A static event sourcing handler always returns the next state: one declared `void`, or returning an unrelated type, is rejected when the entity is inspected.
+A static event sourcing handler with a state parameter always returns the next state: one declared `void`, or returning an unrelated type, is rejected when the entity is inspected.
 Once an entity exists, it stays non-null.
-A static event sourcing handler that returns `null` for an existing entity is rejected with a `StateEvolvingException`.
+A static event sourcing handler with a state parameter that returns `null` for an existing entity is rejected with a `StateEvolvingException`.
 Model the end of an entity's lifecycle as a terminal state, for example a `closed` flag, rather than as a `null` entity.
+
+A static event sourcing handler without a state parameter keeps the rules of earlier versions, so existing handlers keep working.
+Once the entity exists, an entity it returns replaces the current state, and any other result, including `void` and `null`, keeps the current state.
 ====
 
 [NOTE]

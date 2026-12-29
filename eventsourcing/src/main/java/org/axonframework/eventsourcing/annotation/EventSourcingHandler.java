@@ -63,14 +63,17 @@ import java.lang.annotation.Target;
  * current state, and it returns the next state. It can handle any event of the entity. The state is {@code null} while
  * the entity does not exist yet, which allows a static handler to create the entity from an event, or to decline
  * creating it by returning {@code null}. Once the entity exists, returning {@code null} is rejected with a
- * {@link org.axonframework.modelling.StateEvolvingException}. Instance handlers only run once the entity exists. For
- * example:
+ * {@link org.axonframework.modelling.StateEvolvingException}, and a static handler that cannot return the next state,
+ * such as a {@code void} one, is rejected at startup. Instance handlers only run once the entity exists. For example:
  * <pre>{@code
  * @EventSourcingHandler
  * static Account on(AccountOpened event, @Nullable Account state) {
  *     return new Account(event.accountId(), 0);
  * }
  * }</pre>
+ * These rules apply to a static handler that declares the state parameter. A static handler without it keeps the rules
+ * of earlier versions: once the entity exists, an entity it returns replaces the state, and any other result, including
+ * {@code void} and {@code null}, keeps the current state.
  * <p/>
  * An overriding method counts as one handler and runs where the handler it overrides runs; call {@code super} to run
  * the overridden one. Separate methods for the same event all run, parent handlers first, each receiving the entity

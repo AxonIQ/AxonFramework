@@ -44,6 +44,7 @@ import org.jspecify.annotations.Nullable;
 import java.lang.reflect.Member;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
@@ -240,7 +241,7 @@ public class AnnotationBasedEntityEvolvingComponent<E> implements EntityEvolving
                                         .first()
                                         .asCompletableFuture()
                                         .join();
-                evolvedEntity = nextState(result, evolvedEntity, handler, evolvingHandler.isStatic(), event);
+                evolvedEntity = nextState(result, evolvedEntity, handler, evolvingHandler.declaresState(), event);
             }
 
             return evolvedEntity;
@@ -286,10 +287,23 @@ public class AnnotationBasedEntityEvolvingComponent<E> implements EntityEvolving
 
     private EvolvingHandler<E> toEvolvingHandler(MessageHandlingMember<? super E> handler) {
         boolean isStatic = isStatic(handler);
-        if (isStatic) {
+        boolean declaresState = isStatic && declaresStateParameter(handler.unwrap(Method.class).orElseThrow());
+        if (declaresState) {
             assertReturnsNextState(handler.unwrap(Method.class).orElseThrow());
         }
-        return new EvolvingHandler<>(handler, isStatic);
+        return new EvolvingHandler<>(handler, isStatic, declaresState);
+    }
+
+    /**
+     * Whether the given {@code static} handler declares a parameter, after the payload, that receives the entity state.
+     * Such a handler cannot be resolved without that state, so it never existed before static handlers could receive
+     * the state, and only such a handler follows the next state rules.
+     */
+    private static boolean declaresStateParameter(Method method) {
+        return Arrays.stream(method.getParameterTypes())
+                     .skip(1)
+                     .anyMatch(type -> ActiveEntityParameterResolverFactory.isEntityTyped(type,
+                                                                                          method.getDeclaringClass()));
     }
 
     private static boolean isStatic(MessageHandlingMember<?> member) {
@@ -311,9 +325,9 @@ public class AnnotationBasedEntityEvolvingComponent<E> implements EntityEvolving
     }
 
     /**
-     * Rejects a {@code static} event sourcing handler whose return type cannot be the next entity state, such as
-     * {@code void}. The return type is compared with the declaring type rather than this component's entity type, so a
-     * handler on a polymorphic super type may return one concrete subtype.
+     * Rejects a {@code static} event sourcing handler with a state parameter whose return type cannot be the next
+     * entity state, such as {@code void}. The return type is compared with the declaring type rather than this
+     * component's entity type, so a handler on a polymorphic super type may return one concrete subtype.
      */
     private static void assertReturnsNextState(Method method) {
         Class<?> returnType = method.getReturnType();
@@ -379,15 +393,15 @@ public class AnnotationBasedEntityEvolvingComponent<E> implements EntityEvolving
 
     /**
      * Returns the entity state after the given {@code handler} ran: the entity it returned, or {@code existing} when it
-     * returned nothing. A static handler always returns the next state, so a value that is not an entity is rejected,
-     * and a {@code null} is the next state while the entity does not exist yet, declining to create it, and is rejected
-     * once the entity exists.
+     * returned anything else. A static handler with a state parameter always returns the next state, so a value that
+     * is not an entity is rejected, and a {@code null} declines to create the entity while it does not exist yet, and
+     * is rejected once it exists.
      */
     @Nullable
     private E nextState(MessageStream.@Nullable Entry<?> potentialEntityFromStream,
                         @Nullable E existing,
                         MessageHandlingMember<? super E> handler,
-                        boolean staticHandler,
+                        boolean declaresState,
                         EventMessage event) {
         Object resultPayload = potentialEntityFromStream == null ? null : potentialEntityFromStream.message().payload();
         if (resultPayload != null && entityType.isAssignableFrom(resultPayload.getClass())) {
@@ -408,20 +422,17 @@ public class AnnotationBasedEntityEvolvingComponent<E> implements EntityEvolving
             //noinspection unchecked
             return (E) entityType.cast(resultPayload);
         }
-        if (staticHandler && resultPayload != null) {
+        if (declaresState && resultPayload != null) {
             throw new StateEvolvingException(
                     "Cannot apply [" + event.type() + "]: static event sourcing handler [" + handler.signature()
                             + "] returned [" + resultPayload.getClass().getName() + "], which is not an ["
                             + entityType.getName() + "]. Return the next entity state.");
         }
-        if (staticHandler) {
-            if (existing != null) {
-                throw new StateEvolvingException(
-                        "A static event sourcing handler returned null for an existing [" + entityType.getName()
-                                + "] entity. An entity that exists cannot be removed by returning null; "
-                                + "model end-of-life as a terminal state instead.");
-            }
-            return null;
+        if (declaresState && existing != null) {
+            throw new StateEvolvingException(
+                    "A static event sourcing handler returned null for an existing [" + entityType.getName()
+                            + "] entity. An entity that exists cannot be removed by returning null; "
+                            + "model end-of-life as a terminal state instead.");
         }
         return existing;
     }
@@ -434,15 +445,17 @@ public class AnnotationBasedEntityEvolvingComponent<E> implements EntityEvolving
     }
 
     /**
-     * A {@link MessageHandlingMember} together with whether it is {@code static}, determined once at construction
-     * rather than on every event. Only a static handler can run while the entity does not exist yet, and only a static
-     * handler returning {@code null} declines to create it.
+     * A {@link MessageHandlingMember} together with whether it is {@code static} and declares a state parameter,
+     * determined once at construction rather than on every event. Only a static handler can run while the entity does
+     * not exist yet, and only a static handler with a state parameter follows the next state rules.
      *
-     * @param member   the handler to invoke
-     * @param isStatic whether the handler is a {@code static} method
-     * @param <E>      the entity type
+     * @param member        the handler to invoke
+     * @param isStatic      whether the handler is a {@code static} method
+     * @param declaresState whether the handler is {@code static} and declares a parameter receiving the entity state
+     * @param <E>           the entity type
      */
-    private record EvolvingHandler<E>(MessageHandlingMember<? super E> member, boolean isStatic) {
+    private record EvolvingHandler<E>(MessageHandlingMember<? super E> member, boolean isStatic,
+                                      boolean declaresState) {
 
     }
 }

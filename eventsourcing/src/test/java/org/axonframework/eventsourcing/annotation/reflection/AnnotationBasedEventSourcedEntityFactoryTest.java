@@ -605,6 +605,25 @@ class AnnotationBasedEventSourcedEntityFactoryTest {
         }
 
         @Test
+        void throwsWhenTheOnlyStaticEventSourcingHandlerCannotReturnTheEntity() {
+            // given an entity without @EntityCreator whose static event sourcing handler returns void, as on main
+
+            // when
+            var exception = assertThrows(AxonConfigurationException.class,
+                                         () -> new AnnotationBasedEventSourcedEntityFactory<>(
+                                                 StaticVoidHandlerEntity.class,
+                                                 String.class,
+                                                 Collections.singleton(StaticVoidHandlerEntity.class),
+                                                 parameterResolverFactory,
+                                                 messageTypeResolver,
+                                                 converter
+                                         ));
+
+            // then
+            assertTrue(exception.getMessage().contains("No @EntityCreator present on entity of type"));
+        }
+
+        @Test
         void allowsEntityWithoutEntityCreatorWhenStaticEventSourcingHandlerCreatesIt() {
             // given an entity without @EntityCreator, created from its first event by a static event sourcing handler
 
@@ -645,6 +664,13 @@ class AnnotationBasedEventSourcedEntityFactoryTest {
             }
         }
 
+        public static class StaticVoidHandlerEntity {
+
+            @EventSourcingHandler
+            static void on(String event) {
+            }
+        }
+
         public static class StaticallyCreatedEntity {
 
             @EventSourcingHandler
@@ -662,6 +688,21 @@ class AnnotationBasedEventSourcedEntityFactoryTest {
             // given an event-based creator that returns null although its event is the first event
             var factory = new AnnotationBasedEventSourcedEntityFactory<>(
                     NullReturningEntity.class, String.class, parameterResolverFactory, messageTypeResolver, converter
+            );
+            EventMessage firstEvent = new GenericEventMessage(new MessageType(CreatingPayload.class),
+                                                              new CreatingPayload());
+
+            // when / then
+            assertThrows(EntityMissingAfterFirstEventException.class,
+                         () -> factory.create("test-id", firstEvent, StubProcessingContext.forMessage(firstEvent)));
+        }
+
+        @Test
+        void throwsEntityMissingAfterFirstEventExceptionWhenTheStaticHandlerCannotReturnTheEntity() {
+            // given the same creator on an entity whose only static event sourcing handler returns void, as on main
+            var factory = new AnnotationBasedEventSourcedEntityFactory<>(
+                    NullReturningEntityWithStaticVoidHandler.class, String.class, parameterResolverFactory,
+                    messageTypeResolver, converter
             );
             EventMessage firstEvent = new GenericEventMessage(new MessageType(CreatingPayload.class),
                                                               new CreatingPayload());
@@ -707,6 +748,18 @@ class AnnotationBasedEventSourcedEntityFactoryTest {
             static NullReturningEntityWithStaticHandler on(CreatingPayload event,
                                                            @Nullable NullReturningEntityWithStaticHandler state) {
                 return state;
+            }
+        }
+
+        public static class NullReturningEntityWithStaticVoidHandler {
+
+            @EntityCreator
+            public static @Nullable NullReturningEntityWithStaticVoidHandler create(CreatingPayload payload) {
+                return null;
+            }
+
+            @EventSourcingHandler
+            static void on(CreatingPayload event) {
             }
         }
 
