@@ -24,14 +24,9 @@ import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
 /**
- * Field or method level annotation that marks a field or method providing the Tag for the Event. The member name will
- * be used as the {@link Tag#key()} by default, except for Map values without
- * an explicit key (see below).
- * <p>
- * For both fields and methods, the value is obtained by calling {@code toString()} on the field value or method return
- * value. If the value (returned from {@code toString()} is null), no tag will be created. This means in the following
- * example if a class contains the orderId field as below the created Tag will have key "orderId" and the value
- * "Order:123".
+ * Field or method level annotation that marks a field or method providing the {@link Tag} for the Event. The key of the
+ * tag is the member name by default, see {@link #key()}, and its value is the {@code toString()} of the member's value.
+ * In the following example, the created tag has key "orderId" and value "Order:123":
  * <pre>
  * {@literal @}EventTag OrderId orderId = new OrderId("123")
  *
@@ -43,40 +38,42 @@ import java.lang.annotation.Target;
  * }
  * </pre>
  * <p>
- * Special handling is provided for Iterable and Map:
+ * <b>Members that provide tags</b>
  * <ul>
- *     <li>For {@link Iterable} values:
- *         <ul>
- *             <li>A separate tag is created for each non-null element in the iterable.</li>
- *             <li>All tags use the same key (from annotation or member name).</li>
- *             <li>The tag value is obtained by calling toString() on each element.</li>
- *             <li>Example: {@code @EventTag List<Integer> numbers = List.of(1, 2)} creates tags:
- *                 {@code Tag("numbers", "1")} and {@code Tag("numbers", "2")}</li>
- *         </ul>
- *     </li>
- *     <li>For {@link java.util.Map} values:
- *         <ul>
- *             <li>If no key is provided in the annotation:
- *                 <ul>
- *                     <li>Map keys are used as tag keys (member name is ignored).</li>
- *                     <li>Map values are used as tag values.</li>
- *                     <li>Example: {@code @EventTag Map<String,String> map = Map.of("k1", "v1", "k2", "v2")}
- *                         creates tags: {@code Tag("k1", "v1")} and {@code Tag("k2", "v2")}</li>
- *                 </ul>
- *             </li>
- *             <li>If a key is provided in the annotation:
- *                 <ul>
- *                     <li>The provided key is used for all tags (map keys are ignored)</li>
- *                     <li>A tag is created for each non-null value in the map</li>
- *                     <li>Example: {@code @EventTag(key="custom") Map<String,String> map = Map.of("k1", "v1", "k2", "v2")}
- *                         creates tags: {@code Tag("custom", "v1")} and {@code Tag("custom", "v2")}</li>
- *                 </ul>
- *             </li>
- *         </ul>
- *     </li>
+ *     <li>Fields, and methods without parameters that return a value, such as getters, regardless of their
+ *         visibility.</li>
+ *     <li>Fields and methods of superclasses, and methods of interfaces, including default methods.</li>
+ *     <li>Static fields and methods.</li>
+ *     <li>Not: constants of interfaces, enum constants, and the members of the outer instance of an inner class. An
+ *         enum constant is the same for every value of the enum. To tag an event by an enum value, annotate the field
+ *         that holds the value.</li>
  * </ul>
  * <p>
- * If placed on a method, that method must contain no parameters and returns non-void value.
+ * <b>Values that provide tags</b>
+ * <ul>
+ *     <li>Any other value: a single tag with the {@code toString()} of the value.</li>
+ *     <li>{@code null}, or a {@code toString()} that returns {@code null}: no tag. An empty text does result in a
+ *         tag, with an empty value.</li>
+ *     <li>{@link java.util.Optional}: the content is used, and no tag is created when it is empty.</li>
+ *     <li>{@link Iterable} and arrays, including arrays of primitives: a tag for each non-null element, all with the
+ *         same key. {@code @EventTag List<Integer> numbers = List.of(1, 2)} creates {@code Tag("numbers", "1")} and
+ *         {@code Tag("numbers", "2")}.</li>
+ *     <li>{@link java.util.Map}: a tag for each entry with a non-null key and value. Without a key on the annotation,
+ *         the map key is the tag key, so {@code @EventTag Map<String, String> map = Map.of("k1", "v1")} creates
+ *         {@code Tag("k1", "v1")}. With a key on the annotation, that key is used for every value, so
+ *         {@code @EventTag(key = "custom")} on the same map creates {@code Tag("custom", "v1")}.</li>
+ * </ul>
+ * <p>
+ * <b>Things to watch</b>
+ * <ul>
+ *     <li>Criteria match the exact text of a tag, so {@code toString()} should return the same text for equal values.
+ *         The one inherited from {@link Object#toString()} usually does not.</li>
+ *     <li>When a field and its getter, or a field and its redeclaration in a subclass, are both annotated, each
+ *         provides its own value. Under the same key, different values then result in two tags. To change an
+ *         inherited tag in a subclass, assign the inherited field, or override the annotated getter.</li>
+ *     <li>An event store that supports a single tag per event, such as the aggregate-based JPA event storage engine,
+ *         rejects events with more tags.</li>
+ * </ul>
  * <p>
  * This annotation is repeatable, allowing multiple tags to be created from the same field or method.
  *
@@ -89,13 +86,14 @@ import java.lang.annotation.Target;
 public @interface EventTag {
 
     /**
-     * The key of the Tag which will be assigned to the Event. Optional. If left empty:
-     * <ul>
-     *     <li>For Map values: map keys will be used as tag keys.</li>
-     *     <li>For all other values: the member name will be used (with "get" stripped for getter methods).</li>
-     * </ul>
+     * The key of the {@link Tag} which will be assigned to the
+     * {@link org.axonframework.messaging.eventhandling.EventMessage}. Optional.
+     * <p>
+     * If left empty or blank, the key is the name of the member, except for {@link java.util.Map} values, which use
+     * their map keys. For a getter, {@code "get"} is stripped from the name and the first letter is lower-cased, unless
+     * the next letter is a capital as well. So {@code getUrl()} gives "url", and {@code getURL()} gives "URL".
      *
-     * @return The tag key.
+     * @return the tag key
      */
     String key() default "";
 }

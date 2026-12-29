@@ -17,18 +17,25 @@
 package org.axonframework.eventsourcing.eventstore;
 
 import org.axonframework.common.ReflectionUtils;
+import org.axonframework.common.StringUtils;
 import org.axonframework.messaging.eventhandling.EventMessage;
 import org.axonframework.eventsourcing.annotation.EventTag;
 import org.axonframework.eventsourcing.annotation.EventTags;
 import org.axonframework.messaging.eventstreaming.Tag;
+import org.jspecify.annotations.Nullable;
 
+import java.beans.Introspector;
 import java.lang.reflect.AnnotatedElement;
+import java.lang.reflect.Array;
 import java.lang.reflect.Field;
 import java.lang.reflect.Member;
 import java.lang.reflect.Method;
+import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -36,6 +43,7 @@ import java.util.stream.StreamSupport;
 
 import static java.lang.String.format;
 import static org.axonframework.common.ReflectionUtils.getMemberValue;
+import static org.axonframework.common.StringUtils.toStringOrNull;
 
 /**
  * Implementation of {@link TagResolver} that processes {@link EventTag} and {@link EventTags} annotation on fields and
@@ -84,13 +92,15 @@ public class AnnotationBasedTagResolver implements TagResolver {
         var fields = ReflectionUtils.fieldsOf(payload.getClass());
         return StreamSupport.stream(fields.spliterator(), false)
                             .filter(AnnotationBasedTagResolver::isTagAnnotationPresent)
+                            // An enum constant is the same for every value of the enum, so it cannot describe an event
+                            .filter(field -> !field.isEnumConstant())
                             .flatMap(field -> tagsFrom(field, payload).stream())
                             .filter(Objects::nonNull);
     }
 
     private Set<Tag> tagsFrom(Field field, Object payload) {
         try {
-            var value = getMemberValue(field, payload);
+            var value = unwrap(getMemberValue(field, payload));
             if (value == null) {
                 return Set.of();
             }
@@ -124,7 +134,7 @@ public class AnnotationBasedTagResolver implements TagResolver {
     private Set<Tag> tagsFrom(Method method, Object payload) {
         assertValidTagMethod(method);
         try {
-            var value = getMemberValue(method, payload);
+            var value = unwrap(getMemberValue(method, payload));
             if (value == null) {
                 return Set.of();
             }
@@ -146,8 +156,9 @@ public class AnnotationBasedTagResolver implements TagResolver {
         if (value instanceof Iterable<?> iterable) {
             var key = annotationKeyOrMemberName(annotationKey, memberName);
             return StreamSupport.stream(iterable.spliterator(), false)
+                                .map(StringUtils::toStringOrNull)
                                 .filter(Objects::nonNull)
-                                .map(item -> new Tag(key, item.toString()))
+                                .map(text -> new Tag(key, text))
                                 .collect(Collectors.toSet());
         }
         if (value instanceof Map<?, ?> map) {
@@ -155,19 +166,47 @@ public class AnnotationBasedTagResolver implements TagResolver {
             if (annotationKeyProvided) {
                 // If key provided in annotation, use it for all values
                 return map.values().stream()
+                          .map(StringUtils::toStringOrNull)
                           .filter(Objects::nonNull)
-                          .map(val -> new Tag(annotationKey, val.toString()))
+                          .map(text -> new Tag(annotationKey, text))
                           .collect(Collectors.toSet());
             }
             // If no key provided in annotation, use map keys regardless of property name
-            return map.entrySet().stream()
-                      .filter(entry -> entry.getKey() != null && entry.getValue() != null)
-                      .map(entry -> new Tag(entry.getKey().toString(), entry.getValue().toString()))
-                      .collect(Collectors.toSet());
+            var tags = new HashSet<Tag>();
+            map.forEach((mapKey, mapValue) -> {
+                var keyText = toStringOrNull(mapKey);
+                var valueText = toStringOrNull(mapValue);
+                if (keyText != null && valueText != null) {
+                    tags.add(new Tag(keyText, valueText));
+                }
+            });
+            return tags;
         }
 
-        var key = annotationKeyOrMemberName(annotationKey, memberName);
-        return Set.of(new Tag(key, value.toString()));
+        var text = toStringOrNull(value);
+        if (text == null) {
+            return Set.of();
+        }
+        return Set.of(new Tag(annotationKeyOrMemberName(annotationKey, memberName), text));
+    }
+
+    /**
+     * Returns what tags are created from, given the {@code value} of a tagged member: the content of an
+     * {@link Optional}, or {@code null} when it is empty, and the elements of an array as a {@link List}. Any other
+     * {@code value} is returned as is.
+     */
+    @Nullable
+    private static Object unwrap(@Nullable Object value) {
+        Object unwrapped = value instanceof Optional<?> optional ? optional.orElse(null) : value;
+        if (unwrapped == null || !unwrapped.getClass().isArray()) {
+            return unwrapped;
+        }
+        int length = Array.getLength(unwrapped);
+        List<Object> elements = new ArrayList<>(length);
+        for (int index = 0; index < length; index++) {
+            elements.add(Array.get(unwrapped, index));
+        }
+        return elements;
     }
 
     private static String annotationKeyOrMemberName(String annotationKey, String memberName) {
@@ -211,7 +250,8 @@ public class AnnotationBasedTagResolver implements TagResolver {
     }
 
     private String stripGetterConvention(String identifierName) {
-        return identifierName.substring(3, 4).toLowerCase() + identifierName.substring(4);
+        // Like JavaBeans: a name that starts with an acronym, such as "URL", keeps its capitals
+        return Introspector.decapitalize(identifierName.substring(3));
     }
 
     /**

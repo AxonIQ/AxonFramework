@@ -31,9 +31,11 @@ import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.IntStream;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
@@ -697,7 +699,499 @@ class AnnotationBasedTagResolverTest {
         }
     }
 
+    @Nested
+    class MemberAndValueContractTests {
+
+        static class StaticMembersClass {
+
+            @EventTag
+            static final String TYPE = "order";
+
+            @EventTag
+            static String getSource() {
+                return "webshop";
+            }
+        }
+
+        static class FieldAndGetterClass {
+
+            @EventTag
+            private final String name = "bob";
+
+            @EventTag
+            public String getName() {
+                return name.toUpperCase();
+            }
+        }
+
+        static class BlankKeyClass {
+
+            @EventTag(key = "   ")
+            private final String code = "c-1";
+        }
+
+        static class BlankKeyMapClass {
+
+            @EventTag(key = "   ")
+            private final Map<String, String> codes = Map.of("k1", "v1");
+        }
+
+        static class EmptyValueClass {
+
+            @EventTag
+            private final String code = "";
+        }
+
+        static class OuterClass {
+
+            // Not final, so that the inner class keeps a reference to the outer instance to read it
+            @EventTag
+            private String outerId = "outer";
+
+            class InnerClass {
+
+                @EventTag
+                private final String innerId = outerId + "-inner";
+            }
+        }
+
+        static class Money {
+
+        }
+
+        record PriceRecord(@EventTag Money total) {
+
+        }
+
+        static class RedeclaredFieldBaseClass {
+
+            @EventTag
+            protected String id = "base";
+        }
+
+        static class RedeclaredFieldClass extends RedeclaredFieldBaseClass {
+
+            @EventTag
+            protected String id = "child";
+        }
+
+        static class ReplaceableValuesClass {
+
+            @EventTag
+            protected String id = "base";
+
+            @EventTag
+            public String getName() {
+                return "base";
+            }
+        }
+
+        static class ReplacingValuesClass extends ReplaceableValuesClass {
+
+            ReplacingValuesClass() {
+                id = "child";
+            }
+
+            @Override
+            public String getName() {
+                return "child";
+            }
+        }
+
+        interface DefaultMethodTagged {
+
+            // A constant of an interface provides no tag
+            @EventTag
+            String TYPE = "person";
+
+            String personId();
+
+            @EventTag(key = "person")
+            default String personTag() {
+                return personId();
+            }
+        }
+
+        record DefaultMethodRecord(String personId) implements DefaultMethodTagged {
+
+        }
+
+        @Test
+        void shouldResolveTagsFromStaticMembers() {
+            // given
+            var event = anEventMessage(new StaticMembersClass());
+
+            // when
+            var result = tagResolver.resolve(event);
+
+            // then
+            assertThat(result).containsExactlyInAnyOrder(new Tag("TYPE", "order"), new Tag("source", "webshop"));
+        }
+
+        @Test
+        void shouldResolveTagsFromFieldAndItsGetterWhenBothAreAnnotated() {
+            // given
+            var event = anEventMessage(new FieldAndGetterClass());
+
+            // when
+            var result = tagResolver.resolve(event);
+
+            // then
+            assertThat(result).containsExactlyInAnyOrder(new Tag("name", "bob"), new Tag("name", "BOB"));
+        }
+
+        @Test
+        void shouldUseMemberNameWhenKeyIsBlank() {
+            // given
+            var event = anEventMessage(new BlankKeyClass());
+
+            // when
+            var result = tagResolver.resolve(event);
+
+            // then
+            assertThat(result).containsExactlyInAnyOrder(new Tag("code", "c-1"));
+        }
+
+        @Test
+        void shouldUseMapKeysWhenKeyIsBlank() {
+            // given
+            var event = anEventMessage(new BlankKeyMapClass());
+
+            // when
+            var result = tagResolver.resolve(event);
+
+            // then
+            assertThat(result).containsExactlyInAnyOrder(new Tag("k1", "v1"));
+        }
+
+        @Test
+        void shouldResolveTagWithEmptyValueFromEmptyString() {
+            // given
+            var event = anEventMessage(new EmptyValueClass());
+
+            // when
+            var result = tagResolver.resolve(event);
+
+            // then
+            assertThat(result).containsExactlyInAnyOrder(new Tag("code", ""));
+        }
+
+        @Test
+        void shouldNotResolveTagsFromEnclosingInstance() {
+            // given
+            var event = anEventMessage(new OuterClass().new InnerClass());
+
+            // when
+            var result = tagResolver.resolve(event);
+
+            // then
+            assertThat(result).containsExactlyInAnyOrder(new Tag("innerId", "outer-inner"));
+        }
+
+        @Test
+        void shouldResolveTagsFromInheritedFieldAndItsRedeclaration() {
+            // given
+            var event = anEventMessage(new RedeclaredFieldClass());
+
+            // when
+            var result = tagResolver.resolve(event);
+
+            // then
+            assertThat(result).containsExactlyInAnyOrder(new Tag("id", "base"), new Tag("id", "child"));
+        }
+
+        @Test
+        void shouldResolveOnlyTheReplacedValuesOfInheritedMembers() {
+            // given
+            var event = anEventMessage(new ReplacingValuesClass());
+
+            // when
+            var result = tagResolver.resolve(event);
+
+            // then
+            assertThat(result).containsExactlyInAnyOrder(new Tag("id", "child"), new Tag("name", "child"));
+        }
+
+        @Test
+        void shouldResolveTagFromDefaultMethodButNotFromConstantOfInterface() {
+            // given
+            var event = anEventMessage(new DefaultMethodRecord("p-1"));
+
+            // when
+            var result = tagResolver.resolve(event);
+
+            // then
+            assertThat(result).containsExactlyInAnyOrder(new Tag("person", "p-1"));
+        }
+
+        @Test
+        void shouldResolveTagFromValueWithoutItsOwnToString() {
+            // given
+            var total = new Money();
+            var event = anEventMessage(new PriceRecord(total));
+
+            // when
+            var result = tagResolver.resolve(event);
+
+            // then
+            assertThat(result).containsExactly(new Tag("total", total.toString()));
+        }
+    }
+
     private EventMessage anEventMessage(Object payload) {
         return new GenericEventMessage(new MessageType("event"), payload);
+    }
+
+    @Nested
+    class EdgeCaseTests {
+
+        enum Color {
+            @EventTag RED,
+            GREEN
+        }
+
+        record CarPainted(@EventTag Color color) {
+
+        }
+
+        record ColorPicked(Color color) {
+
+        }
+
+        record StringArrayRecord(@EventTag String[] codes) {
+
+        }
+
+        record IntArrayRecord(@EventTag(key = "number") int[] numbers) {
+
+        }
+
+        static class OptionalGetterClass {
+
+            private final String coupon;
+
+            OptionalGetterClass(String coupon) {
+                this.coupon = coupon;
+            }
+
+            @EventTag
+            public Optional<String> getCoupon() {
+                return Optional.ofNullable(coupon);
+            }
+        }
+
+        record OptionalRecord(@EventTag Optional<String> coupon) {
+
+        }
+
+        record NullText(String value) {
+
+            @Override
+            public String toString() {
+                return value;
+            }
+        }
+
+        record NullTextRecord(@EventTag NullText coupon) {
+
+        }
+
+        record NullTextListRecord(@EventTag List<NullText> coupons) {
+
+        }
+
+        record NullTextMapRecord(@EventTag Map<NullText, String> byKey,
+                                 @EventTag(key = "custom") Map<String, NullText> byValue) {
+
+        }
+
+        static class AcronymGetterClass {
+
+            @EventTag
+            public String getURL() {
+                return "http://x";
+            }
+
+            @EventTag
+            public String getXPosition() {
+                return "5";
+            }
+
+            @EventTag
+            public String getUrl() {
+                return "http://y";
+            }
+
+            @EventTag
+            public String getX() {
+                return "7";
+            }
+        }
+
+        @Test
+        void shouldKeepCapitalsOfAcronymInGetterName() {
+            // given
+            var event = anEventMessage(new AcronymGetterClass());
+
+            // when
+            var result = tagResolver.resolve(event);
+
+            // then
+            assertThat(result).containsExactlyInAnyOrder(new Tag("URL", "http://x"),
+                                                         new Tag("XPosition", "5"),
+                                                         new Tag("url", "http://y"),
+                                                         new Tag("x", "7"));
+        }
+
+        @Test
+        void shouldNotResolveTagFromEnumConstant() {
+            // given
+            var event = anEventMessage(Color.GREEN);
+
+            // when
+            var result = tagResolver.resolve(event);
+
+            // then
+            assertThat(result).isEmpty();
+        }
+
+        @Test
+        void shouldResolveTagFromFieldHoldingEnumValue() {
+            // given
+            var event = anEventMessage(new CarPainted(Color.GREEN));
+
+            // when
+            var result = tagResolver.resolve(event);
+
+            // then
+            assertThat(result).containsExactly(new Tag("color", "GREEN"));
+        }
+
+        @Test
+        void shouldNotResolveTagsFromUnannotatedFieldHoldingEnumValue() {
+            // given
+            var event = anEventMessage(new ColorPicked(Color.RED));
+
+            // when
+            var result = tagResolver.resolve(event);
+
+            // then
+            assertThat(result).isEmpty();
+        }
+
+        @Test
+        void shouldResolveTagForEachElementOfArray() {
+            // given
+            var event = anEventMessage(new StringArrayRecord(new String[]{"x", "y", null}));
+
+            // when
+            var result = tagResolver.resolve(event);
+
+            // then
+            assertThat(result).containsExactlyInAnyOrder(new Tag("codes", "x"), new Tag("codes", "y"));
+        }
+
+        @Test
+        void shouldResolveTagForEachElementOfPrimitiveArray() {
+            // given
+            var event = anEventMessage(new IntArrayRecord(new int[]{1, 2}));
+
+            // when
+            var result = tagResolver.resolve(event);
+
+            // then
+            assertThat(result).containsExactlyInAnyOrder(new Tag("number", "1"), new Tag("number", "2"));
+        }
+
+        @Test
+        void shouldResolveTagFromContentOfOptionalGetter() {
+            // given
+            var event = anEventMessage(new OptionalGetterClass("SAVE10"));
+
+            // when
+            var result = tagResolver.resolve(event);
+
+            // then
+            assertThat(result).containsExactly(new Tag("coupon", "SAVE10"));
+        }
+
+        @Test
+        void shouldResolveNoTagFromEmptyOptionalGetter() {
+            // given
+            var event = anEventMessage(new OptionalGetterClass(null));
+
+            // when
+            var result = tagResolver.resolve(event);
+
+            // then
+            assertThat(result).isEmpty();
+        }
+
+        @Test
+        void shouldResolveTagFromContentOfOptionalComponent() {
+            // given
+            var event = anEventMessage(new OptionalRecord(Optional.of("SAVE10")));
+
+            // when
+            var result = tagResolver.resolve(event);
+
+            // then
+            assertThat(result).containsExactly(new Tag("coupon", "SAVE10"));
+        }
+
+        @Test
+        void shouldResolveNoTagFromEmptyOptionalComponent() {
+            // given
+            var event = anEventMessage(new OptionalRecord(Optional.empty()));
+
+            // when
+            var result = tagResolver.resolve(event);
+
+            // then
+            assertThat(result).isEmpty();
+        }
+
+        @Test
+        void shouldResolveNoTagWhenToStringReturnsNull() {
+            // given
+            var event = anEventMessage(new NullTextRecord(new NullText(null)));
+
+            // when
+            var result = tagResolver.resolve(event);
+
+            // then
+            assertThat(result).isEmpty();
+        }
+
+        @Test
+        void shouldSkipElementsOfIterableWhenToStringReturnsNull() {
+            // given
+            var coupons = List.of(new NullText(null), new NullText("SAVE10"));
+            var event = anEventMessage(new NullTextListRecord(coupons));
+
+            // when
+            var result = tagResolver.resolve(event);
+
+            // then
+            assertThat(result).containsExactly(new Tag("coupons", "SAVE10"));
+        }
+
+        @Test
+        void shouldSkipEntriesOfMapWhenToStringOfKeyOrValueReturnsNull() {
+            // given
+            var byKey = new HashMap<NullText, String>();
+            byKey.put(new NullText(null), "ignored");
+            byKey.put(new NullText("k1"), "v1");
+            var byValue = new HashMap<String, NullText>();
+            byValue.put("k2", new NullText(null));
+            byValue.put("k3", new NullText("v3"));
+            var event = anEventMessage(new NullTextMapRecord(byKey, byValue));
+
+            // when
+            var result = tagResolver.resolve(event);
+
+            // then
+            assertThat(result).containsExactlyInAnyOrder(new Tag("k1", "v1"), new Tag("custom", "v3"));
+        }
     }
 }
