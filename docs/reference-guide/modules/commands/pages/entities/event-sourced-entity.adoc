@@ -55,7 +55,7 @@ It does not affect which entity instance is loaded.
 [#_entity_members]
 == Entity members
 
-An event-sourced entity consists of four types of members:
+An event-sourced entity typically consists of four types of members:
 
 * **Creational command handlers**: static methods that handle the command that creates the entity.
 They validate the command and append the creation event.
