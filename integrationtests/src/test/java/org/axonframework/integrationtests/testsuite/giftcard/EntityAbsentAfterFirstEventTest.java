@@ -63,6 +63,8 @@ class EntityAbsentAfterFirstEventTest {
 
     private static final Duration TIMEOUT = Duration.ofSeconds(2);
 
+    private AxonConfiguration configuration;
+
     public record CardIssued(@EventTag String cardId, int amount) {
 
     }
@@ -83,18 +85,27 @@ class EntityAbsentAfterFirstEventTest {
 
     }
 
-    private static AxonConfiguration start(Object commandHandlers, Class<?> entityType) {
-        return EventSourcingConfigurer.create()
-                                      .registerCommandHandlingModule(
-                                              CommandHandlingModule.named("handlers-" + entityType.getSimpleName())
-                                                                   .commandHandlers()
-                                                                   .autodetectedCommandHandlingComponent(
-                                                                           c -> commandHandlers
-                                                                   )
-                                                                   .build()
-                                      )
-                                      .registerEntity(EventSourcedEntityModule.autodetected(String.class, entityType))
-                                      .start();
+    @AfterEach
+    void shutDown() {
+        if (configuration != null) {
+            configuration.shutdown();
+        }
+    }
+
+    private AxonConfiguration start(Object commandHandlers, Class<?> entityType) {
+        configuration =
+                EventSourcingConfigurer.create()
+                                       .registerCommandHandlingModule(
+                                               CommandHandlingModule.named("handlers-" + entityType.getSimpleName())
+                                                                    .commandHandlers()
+                                                                    .autodetectedCommandHandlingComponent(
+                                                                            c -> commandHandlers
+                                                                    )
+                                                                    .build()
+                                       )
+                                       .registerEntity(EventSourcedEntityModule.autodetected(String.class, entityType))
+                                       .start();
+        return configuration;
     }
 
     @Nested
@@ -354,18 +365,19 @@ class EntityAbsentAfterFirstEventTest {
                                                     Tag.of("cardId", id)
                                             ))
                                             .build();
-            return EventSourcingConfigurer.create()
-                                          .registerEntity(entityModule)
-                                          .registerCommandHandlingModule(
-                                                  CommandHandlingModule.named("declarative-" + entityType.getSimpleName())
-                                                                       .commandHandlers()
-                                                                       .autodetectedCommandHandlingComponent(
-                                                                               c -> commandHandlers
-                                                                       )
-                                                                       .build()
-                                          )
-                                          .start()
-                                          .getComponent(CommandGateway.class);
+            configuration =
+                    EventSourcingConfigurer.create()
+                                           .registerEntity(entityModule)
+                                           .registerCommandHandlingModule(
+                                                   CommandHandlingModule.named("declarative-" + entityType.getSimpleName())
+                                                                        .commandHandlers()
+                                                                        .autodetectedCommandHandlingComponent(
+                                                                                c -> commandHandlers
+                                                                        )
+                                                                        .build()
+                                           )
+                                           .start();
+            return configuration.getComponent(CommandGateway.class);
         }
 
         @Test
