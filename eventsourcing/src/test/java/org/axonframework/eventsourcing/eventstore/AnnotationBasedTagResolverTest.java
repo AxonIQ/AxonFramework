@@ -40,6 +40,7 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
@@ -1405,6 +1406,78 @@ class AnnotationBasedTagResolverTest {
             public String getMethod() {
                 return "3";
             }
+        }
+
+        static class CountingTagResolver extends AnnotationBasedTagResolver {
+
+            private final Map<String, Integer> valueReads = new ConcurrentHashMap<>();
+            private final Map<String, Integer> defaultKeyCalls = new ConcurrentHashMap<>();
+
+            @Nullable
+            @Override
+            protected Object readValue(Member member, Object payload) {
+                valueReads.merge(member.getName(), 1, Integer::sum);
+                return super.readValue(member, payload);
+            }
+
+            @Override
+            protected String defaultKeyOf(Member member) {
+                defaultKeyCalls.merge(member.getDeclaringClass().getSimpleName() + "." + member.getName(), 1,
+                                      Integer::sum);
+                return super.defaultKeyOf(member);
+            }
+        }
+
+        interface CourseTagged {
+
+            @EventTag
+            String getCourse();
+        }
+
+        static class OverridingTaggedClass implements CourseTagged {
+
+            @EventTag(key = "courseId")
+            @Override
+            public String getCourse() {
+                return "c-1";
+            }
+        }
+
+        record TaggedRecord(@EventTag String course) {
+
+        }
+
+        @Test
+        void shouldReadMemberTaggedOnInterfaceAndImplementationOncePerEvent() {
+            // given
+            var resolver = new CountingTagResolver();
+            var event = anEventMessage(new OverridingTaggedClass());
+
+            // when
+            resolver.resolve(event);
+            var result = resolver.resolve(event);
+
+            // then
+            assertEquals(Set.of(new Tag("course", "c-1"), new Tag("courseId", "c-1")), result);
+            assertEquals(Map.of("getCourse", 2), resolver.valueReads);
+            assertEquals(Map.of("CourseTagged.getCourse", 1, "OverridingTaggedClass.getCourse", 1),
+                         resolver.defaultKeyCalls);
+        }
+
+        @Test
+        void shouldReadTaggedRecordComponentOncePerEvent() {
+            // given
+            var resolver = new CountingTagResolver();
+            var event = anEventMessage(new TaggedRecord("c-1"));
+
+            // when
+            resolver.resolve(event);
+            var result = resolver.resolve(event);
+
+            // then
+            assertEquals(Set.of(new Tag("course", "c-1")), result);
+            assertEquals(Map.of("course", 2), resolver.valueReads);
+            assertEquals(Map.of("TaggedRecord.course", 2), resolver.defaultKeyCalls);
         }
 
         @Test
