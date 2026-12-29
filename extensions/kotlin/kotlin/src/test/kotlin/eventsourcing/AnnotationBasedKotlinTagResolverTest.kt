@@ -215,6 +215,20 @@ internal class AnnotationBasedKotlinTagResolverTest {
             argumentSet("a JVM name that is not mangled", NamedGetter(courseId()), NamedStringGetter("n")),
         )
 
+        @Test
+        fun `a value class getter tagged on an interface and on its override is read once per event`() {
+            // given
+            val payload = CountedCourseEnrolled(courseId())
+
+            // when
+            testSubject.resolve(asEventMessage(payload))
+            val tags = testSubject.resolve(asEventMessage(payload))
+
+            // then
+            assertThat(tags).containsExactly(Tag.of("courseId", courseId().toString()))
+            assertThat(payload.reads).isEqualTo(2)
+        }
+
         @ParameterizedTest
         @MethodSource
         fun `value class properties and functions are tagged with the text of the value class`(
@@ -449,6 +463,15 @@ internal class AnnotationBasedKotlinTagResolverTest {
     }
 
     class CourseEnrolled(override val courseId: CourseId) : CourseEvent
+
+    /** Counts the reads of its tagged override of a tagged interface property. */
+    class CountedCourseEnrolled(private val id: CourseId) : CourseEvent {
+        var reads = 0
+
+        @get:EventTag
+        override val courseId: CourseId
+            get() = id.also { reads++ }
+    }
 
     /** A base class whose tagged abstract property its subclasses override. */
     abstract class CourseEventBase {
