@@ -37,6 +37,7 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.Arguments.argumentSet
 import org.junit.jupiter.params.provider.MethodSource
+import java.util.Optional
 import java.util.UUID
 import java.util.stream.Stream
 import kotlin.time.Duration
@@ -254,6 +255,7 @@ internal class AnnotationBasedKotlinTagResolverTest {
             data class WrappedCollections(
                 @field:EventTag val labels: Box<Map<String, String>> = Box(mapOf("region" to "eu")),
                 @field:EventTag(key = "item") val items: Box<List<String>> = Box(listOf("a", "b")),
+                @field:EventTag val coupon: Box<Optional<String>> = Box(Optional.of("c")),
             )
 
             val course = courseId().toString()
@@ -325,10 +327,11 @@ internal class AnnotationBasedKotlinTagResolverTest {
                     Tag.of("course", "course_b"),
                 ),
                 case(
-                    "value classes wrapping a Map and a List, tagged as one value instead of expanded",
+                    "value classes wrapping a Map, a List and an Optional, tagged as one value instead of expanded",
                     WrappedCollections(),
                     Tag.of("labels", "box_{region=eu}"),
                     Tag.of("item", "box_[a, b]"),
+                    Tag.of("coupon", "box_Optional[c]"),
                 ),
                 case("a property of a value class payload", EnrollmentKey(courseId()), Tag.of("course", course)),
                 case(

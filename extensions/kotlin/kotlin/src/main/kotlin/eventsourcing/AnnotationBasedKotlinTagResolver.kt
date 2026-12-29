@@ -43,8 +43,8 @@ import kotlin.reflect.jvm.kotlinProperty
  * such as `getCourseId-<hash>`. The [AnnotationBasedTagResolver] therefore uses the underlying value for the tag, and
  * `courseId-<hash>` as the key of a getter tagged without one. Criteria built from the value class do not match that.
  *
- * A value class that only wraps an `Iterable` or a `Map` gives one tag, and one that wraps `null` usually gives none.
- * Every other member is tagged as the [AnnotationBasedTagResolver] tags it.
+ * A value class that only wraps an `Iterable`, `Map`, array or `Optional` gives one tag, and one that wraps `null`
+ * usually gives none. Every other member is tagged as the [AnnotationBasedTagResolver] tags it.
  *
  * Tags are stored with the events, so this resolver is never registered automatically. Register it explicitly,
  * preferably before the first event is stored:
@@ -132,7 +132,7 @@ class AnnotationBasedKotlinTagResolver : AnnotationBasedTagResolver() {
 
             /**
              * Returns the Kotlin property or function whose backing field, getter or method the given [member] is, or
-             * `null` when there is none, such as for a member of a Java class or an enum entry.
+             * `null` when there is none, such as for a member of a Java class.
              */
             private fun kotlinCallableOf(member: Member): KCallable<*>? {
                 if (!member.declaringClass.isKotlinClass()) {

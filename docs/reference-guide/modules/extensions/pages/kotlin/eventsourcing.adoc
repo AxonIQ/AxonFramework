@@ -69,7 +69,7 @@ Kotlin usually also adds a hash to the JVM name of a getter that returns a value
 For `@get:EventTag val courseId: CourseId`, the default key is therefore `courseId-<hash>`.
 With `AnnotationBasedKotlinTagResolver`, it is `courseId`.
 
-A value class that only wraps a list or a map gives one tag, instead of one tag for each item.
+A value class that only wraps a list, an array or a map gives one tag, instead of one tag for each item.
 Everything else is tagged as `AnnotationBasedTagResolver` tags it.
 
 Register the resolver through the configuration API:

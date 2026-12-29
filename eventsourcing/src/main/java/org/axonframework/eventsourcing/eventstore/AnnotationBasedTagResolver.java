@@ -300,10 +300,10 @@ public class AnnotationBasedTagResolver implements TagResolver {
      * Reads the value to create tags from. The default implementation returns the value that the given {@code member}
      * holds or returns.
      * <p>
-     * Subclasses may override this method to convert the value before its tags are created. It is called once per event
-     * for each tagged member, also when several declarations of that member, such as an interface method and its
-     * implementation, are tagged. A returned {@link Iterable} or {@link Map} is expanded as {@link EventTag}
-     * describes. An exception is wrapped in a {@link TagResolutionException}.
+     * Subclasses may override this method to convert the value before its tags are created. It is called once per
+     * resolution for each tagged member, also when several declarations of that member, such as an interface method and
+     * its implementation, are tagged. A returned {@link Iterable}, {@link Map}, array or {@link Optional} is expanded
+     * as {@link EventTag} describes. An exception is wrapped in a {@link TagResolutionException}.
      * <p>
      * Implementations must be thread-safe.
      *
