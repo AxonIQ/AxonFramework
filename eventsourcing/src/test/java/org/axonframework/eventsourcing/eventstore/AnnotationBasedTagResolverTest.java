@@ -354,6 +354,53 @@ class AnnotationBasedTagResolverTest {
             }
         }
 
+        static class StaticMembersClass {
+
+            @EventTag
+            static final String TYPE = "order";
+
+            @EventTag
+            static String getSource() {
+                return "webshop";
+            }
+        }
+
+        static class FieldAndGetterClass {
+
+            @EventTag
+            private final String name = "bob";
+
+            @EventTag
+            public String getName() {
+                return name.toUpperCase();
+            }
+        }
+
+        static class BlankKeyClass {
+
+            @EventTag(key = "   ")
+            private final String code = "c-1";
+        }
+
+        static class EmptyValueClass {
+
+            @EventTag
+            private final String code = "";
+        }
+
+        static class OuterClass {
+
+            // Not final, so that the inner class keeps a reference to the outer instance to read it
+            @EventTag
+            private String outerId = "outer";
+
+            class InnerClass {
+
+                @EventTag
+                private final String innerId = outerId + "-inner";
+            }
+        }
+
         @Test
         void shouldResolveTagsFromFieldsAndMethods() {
             // given
@@ -383,6 +430,66 @@ class AnnotationBasedTagResolverTest {
             // then
             assertFalse(result.contains(new Tag("nonTagged", "ignored")));
         }
+
+        @Test
+        void shouldResolveTagsFromStaticMembers() {
+            // given
+            var event = anEventMessage(new StaticMembersClass());
+
+            // when
+            var result = tagResolver.resolve(event);
+
+            // then
+            assertEquals(Set.of(new Tag("TYPE", "order"), new Tag("source", "webshop")), result);
+        }
+
+        @Test
+        void shouldResolveTagsFromFieldAndItsGetterWhenBothAreAnnotated() {
+            // given
+            var event = anEventMessage(new FieldAndGetterClass());
+
+            // when
+            var result = tagResolver.resolve(event);
+
+            // then
+            assertEquals(Set.of(new Tag("name", "bob"), new Tag("name", "BOB")), result);
+        }
+
+        @Test
+        void shouldUseMemberNameWhenKeyIsBlank() {
+            // given
+            var event = anEventMessage(new BlankKeyClass());
+
+            // when
+            var result = tagResolver.resolve(event);
+
+            // then
+            assertEquals(Set.of(new Tag("code", "c-1")), result);
+        }
+
+        @Test
+        void shouldResolveTagWithEmptyValueFromEmptyString() {
+            // given
+            var event = anEventMessage(new EmptyValueClass());
+
+            // when
+            var result = tagResolver.resolve(event);
+
+            // then
+            assertEquals(Set.of(new Tag("code", "")), result);
+        }
+
+        @Test
+        void shouldNotResolveTagsFromEnclosingInstance() {
+            // given
+            var event = anEventMessage(new OuterClass().new InnerClass());
+
+            // when
+            var result = tagResolver.resolve(event);
+
+            // then
+            assertEquals(Set.of(new Tag("innerId", "outer-inner")), result);
+        }
     }
 
     @Nested
@@ -397,6 +504,14 @@ class AnnotationBasedTagResolverTest {
         }
 
         record ComplexTag(String value1, boolean value2) {
+
+        }
+
+        static class Money {
+
+        }
+
+        record PriceRecord(@EventTag Money total) {
 
         }
 
@@ -417,6 +532,19 @@ class AnnotationBasedTagResolverTest {
             assertTrue(result.contains(new Tag("id", "123")));
             assertTrue(result.contains(new Tag("complexTag", complexTag.toString())));
             assertTrue(result.contains(new Tag("count", "42")));
+        }
+
+        @Test
+        void shouldResolveTagFromValueWithoutItsOwnToString() {
+            // given
+            var total = new Money();
+            var event = anEventMessage(new PriceRecord(total));
+
+            // when
+            var result = tagResolver.resolve(event);
+
+            // then
+            assertEquals(Set.of(new Tag("total", total.toString())), result);
         }
     }
 
@@ -669,6 +797,24 @@ class AnnotationBasedTagResolverTest {
             assertTrue(result.contains(new Tag("customKey", "value1")));
             assertTrue(result.contains(new Tag("customKey", "value3")));
         }
+
+        static class BlankKeyMapClass {
+
+            @EventTag(key = "   ")
+            private final Map<String, String> codes = Map.of("k1", "v1");
+        }
+
+        @Test
+        void shouldUseMapKeysWhenKeyIsBlank() {
+            // given
+            var event = anEventMessage(new BlankKeyMapClass());
+
+            // when
+            var result = tagResolver.resolve(event);
+
+            // then
+            assertEquals(Set.of(new Tag("k1", "v1")), result);
+        }
     }
 
     @Nested
@@ -838,6 +984,59 @@ class AnnotationBasedTagResolverTest {
             }
         }
 
+        static class RedeclaredFieldBaseClass {
+
+            @EventTag
+            protected String id = "base";
+        }
+
+        static class RedeclaredFieldClass extends RedeclaredFieldBaseClass {
+
+            @EventTag
+            protected String id = "child";
+        }
+
+        static class ReplaceableValuesClass {
+
+            @EventTag
+            protected String id = "base";
+
+            @EventTag
+            public String getName() {
+                return "base";
+            }
+        }
+
+        static class ReplacingValuesClass extends ReplaceableValuesClass {
+
+            ReplacingValuesClass() {
+                id = "child";
+            }
+
+            @Override
+            public String getName() {
+                return "child";
+            }
+        }
+
+        interface DefaultMethodTagged {
+
+            // A constant of an interface provides no tag
+            @EventTag
+            String TYPE = "person";
+
+            String personId();
+
+            @EventTag(key = "person")
+            default String personTag() {
+                return personId();
+            }
+        }
+
+        record DefaultMethodRecord(String personId) implements DefaultMethodTagged {
+
+        }
+
         @Test
         void shouldInvokeGenericMethodOnceThroughItsBridgeAndDeclarations() {
             // given
@@ -888,6 +1087,42 @@ class AnnotationBasedTagResolverTest {
             assertTrue(result.contains(new Tag("privateChildField", "privateChildValue")));
             assertTrue(result.contains(new Tag("publicChildField", "publicChildValue")));
             assertTrue(result.contains(new Tag("childValue", "childMethodValue")));
+        }
+
+        @Test
+        void shouldResolveTagsFromInheritedFieldAndItsRedeclaration() {
+            // given
+            var event = anEventMessage(new RedeclaredFieldClass());
+
+            // when
+            var result = tagResolver.resolve(event);
+
+            // then
+            assertEquals(Set.of(new Tag("id", "base"), new Tag("id", "child")), result);
+        }
+
+        @Test
+        void shouldResolveOnlyTheReplacedValuesOfInheritedMembers() {
+            // given
+            var event = anEventMessage(new ReplacingValuesClass());
+
+            // when
+            var result = tagResolver.resolve(event);
+
+            // then
+            assertEquals(Set.of(new Tag("id", "child"), new Tag("name", "child")), result);
+        }
+
+        @Test
+        void shouldResolveTagFromDefaultMethodButNotFromConstantOfInterface() {
+            // given
+            var event = anEventMessage(new DefaultMethodRecord("p-1"));
+
+            // when
+            var result = tagResolver.resolve(event);
+
+            // then
+            assertEquals(Set.of(new Tag("person", "p-1")), result);
         }
     }
 
