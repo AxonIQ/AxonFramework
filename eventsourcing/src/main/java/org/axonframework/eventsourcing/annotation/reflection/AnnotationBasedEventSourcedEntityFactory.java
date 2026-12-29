@@ -89,7 +89,7 @@ public class AnnotationBasedEventSourcedEntityFactory<E, ID> implements EventSou
     private final ParameterResolverFactory resolverFactory;
     private final MessageTypeResolver messageTypeResolver;
     private final EventConverter converter;
-    private boolean declaresStaticEventHandler;
+    private final boolean declaresStaticEventHandler;
 
     /**
      * Instantiate an annotation-based {@link EventSourcedEntityFactory} for the given concrete {@code entityType}. When
@@ -147,6 +147,7 @@ public class AnnotationBasedEventSourcedEntityFactory<E, ID> implements EventSou
         this.messageTypeResolver = Objects.requireNonNull(messageTypeResolver,
                                                           "The messageTypeResolver must not be null.");
         this.converter = Objects.requireNonNull(converter, "The converter must not be null.");
+        this.declaresStaticEventHandler = scanForStaticEventHandlers();
 
         initialize();
     }
@@ -154,7 +155,6 @@ public class AnnotationBasedEventSourcedEntityFactory<E, ID> implements EventSou
     private void initialize() {
         scanMethods();
         scanConstructors();
-        declaresStaticEventHandler = scanForStaticEventHandlers();
         validate();
     }
 
