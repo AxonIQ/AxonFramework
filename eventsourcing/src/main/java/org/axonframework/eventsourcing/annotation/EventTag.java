@@ -43,8 +43,7 @@ import java.lang.annotation.Target;
  * }
  * </pre>
  * Criteria match the exact text of a tag, so {@code toString()} should return the same text for equal values. The one
- * inherited from {@link Object#toString()} usually does not. A field or method result that is {@code null} results in
- * no tag, and an empty text in a tag with an empty value.
+ * inherited from {@link Object#toString()} usually does not.
  * <p>
  * Fields and methods of superclasses and methods of interfaces provide tags too, and so do static fields and methods.
  * Constants of interfaces and the members of the outer instance of an inner class do not.
