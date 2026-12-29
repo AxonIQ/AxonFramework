@@ -1648,6 +1648,19 @@ class AnnotationBasedTagResolverTest {
             }
         }
 
+        record FailingText() {
+
+            @Override
+            public String toString() {
+                throw new IllegalStateException("toString must not be invoked");
+            }
+        }
+
+        record FailingTextMapRecord(@EventTag Map<FailingText, String> byKey,
+                                    @EventTag Map<String, FailingText> byValue) {
+
+        }
+
         record NullTextRecord(@EventTag NullText coupon) {
 
         }
@@ -1848,6 +1861,22 @@ class AnnotationBasedTagResolverTest {
 
             // then
             assertThat(result).containsExactlyInAnyOrder(new Tag("k1", "v1"), new Tag("custom", "v3"));
+        }
+
+        @Test
+        void shouldNotConvertEntryOfMapWhenOtherComponentIsNull() {
+            // given
+            var byKey = new HashMap<FailingText, String>();
+            byKey.put(new FailingText(), null);
+            var byValue = new HashMap<String, FailingText>();
+            byValue.put(null, new FailingText());
+            var event = anEventMessage(new FailingTextMapRecord(byKey, byValue));
+
+            // when
+            var result = tagResolver.resolve(event);
+
+            // then
+            assertThat(result).isEmpty();
         }
     }
 }

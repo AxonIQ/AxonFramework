@@ -238,6 +238,9 @@ public class AnnotationBasedTagResolver implements TagResolver {
             // If no key provided in annotation, use map keys regardless of property name
             var tags = new HashSet<Tag>();
             map.forEach((mapKey, mapValue) -> {
+                if (mapKey == null || mapValue == null) {
+                    return;
+                }
                 var keyText = toStringOrNull(mapKey);
                 var valueText = toStringOrNull(mapValue);
                 if (keyText != null && valueText != null) {
