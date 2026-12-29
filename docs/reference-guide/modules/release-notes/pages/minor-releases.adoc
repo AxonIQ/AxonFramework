@@ -29,9 +29,11 @@ Pass `true` to the new `MessageAuthorizationDispatchInterceptor(boolean includeU
 For a `UserDetails` principal such as `User`, the value then is the plain name, for example `alice`, instead of a JSON representation of the principal.
 Events stored before the upgrade keep the old value, so a handler reading `@MetadataValue("username")` can receive both formats.
 
-The Spring Boot starter now registers a `MessageAuthorizationDispatchInterceptor` for all message types when Spring Security's `@Secured` annotation is on the classpath.
-It adds the `authorities` to the metadata of every message, and leaves out the `username` unless `axon.security.include-username` is set to `true`.
-Declaring your own `MessageAuthorizationDispatchInterceptor` bean replaces it.
+The Spring Boot starter now registers a `MessageAuthorizationDispatchInterceptor` for commands and queries when Spring Security's `@Secured` annotation is on the classpath.
+It adds the `authorities` to the metadata of those messages, and leaves out the `username` unless `axon.security.include-username` is set to `true`.
+Events do not get the `authorities` out of the box.
+Declaring your own `MessageAuthorizationDispatchInterceptor` bean replaces the starter's interceptors, and its type decides which messages carry the `authorities`.
+Set `axon.security.enabled` to `false` to register neither the interceptors nor the `@Secured` enforcement.
 
 === Release 5.4.3
 
