@@ -17,18 +17,26 @@
 package org.axonframework.messaging.core.annotation;
 
 import org.axonframework.messaging.core.ClassBasedMessageTypeResolver;
+import org.axonframework.messaging.core.GenericMessage;
+import org.axonframework.messaging.core.Message;
 import org.axonframework.messaging.core.MessageStream;
 import org.axonframework.messaging.core.MessageType;
 import org.axonframework.messaging.core.MessageTypeNotResolvedException;
 import org.axonframework.messaging.core.MessageTypeResolver;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.*;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
+import reactor.core.publisher.Flux;
+import reactor.core.publisher.Mono;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -186,12 +194,59 @@ class MessageStreamResolverUtilsTest {
         }
     }
 
+    @Nested
+    class MessageReturned {
+
+        private static final Message MESSAGE = new GenericMessage(new MessageType("my-response"),
+                                                                  "response",
+                                                                  Map.of("key", "value"));
+
+        static Stream<Object> resultsHoldingAMessage() {
+            return Stream.of(MESSAGE,
+                             completedFuture(MESSAGE),
+                             Optional.of(MESSAGE),
+                             completedFuture(Optional.of(MESSAGE)),
+                             Mono.just(MESSAGE),
+                             Flux.just(MESSAGE));
+        }
+
+        @ParameterizedTest
+        @MethodSource("resultsHoldingAMessage")
+        void messageIsKeptAsIsWhenSeveralResultsAreExpected(Object result) {
+            assertThat(messagesOf(resolveToStream(result, typeResolver))).containsExactly(MESSAGE);
+        }
+
+        @ParameterizedTest
+        @MethodSource("resultsHoldingAMessage")
+        void messageIsKeptAsIsWhenASingleResultIsExpected(Object result) {
+            assertThat(messagesOf(resolveToSingleStream(result, typeResolver))).containsExactly(MESSAGE);
+        }
+
+        @Test
+        void messagesInsideACollectionOrStreamAreKeptAsIs() {
+            // given
+            Message other = new GenericMessage(new MessageType("other-response"), "other");
+
+            // when / then
+            assertThat(messagesOf(resolveToStream(List.of(MESSAGE, other), typeResolver)))
+                    .containsExactly(MESSAGE, other);
+            assertThat(messagesOf(resolveToStream(Stream.of(MESSAGE, other), typeResolver)))
+                    .containsExactly(MESSAGE, other);
+        }
+    }
+
     private static <T> CompletableFuture<T> completedFuture(@Nullable T value) {
         return CompletableFuture.completedFuture(value);
     }
 
     private static List<Object> payloadsOf(MessageStream<?> stream) {
         return stream.<List<Object>>collect(ArrayList::new, (payloads, message) -> payloads.add(message.payload()))
+                     .orTimeout(5, TimeUnit.SECONDS)
+                     .join();
+    }
+
+    private static List<Message> messagesOf(MessageStream<?> stream) {
+        return stream.<List<Message>>collect(ArrayList::new, List::add)
                      .orTimeout(5, TimeUnit.SECONDS)
                      .join();
     }

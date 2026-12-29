@@ -23,14 +23,20 @@ import org.axonframework.messaging.eventhandling.EventTestUtils;
 import org.axonframework.messaging.eventstreaming.EventCriteria;
 import org.axonframework.messaging.eventstreaming.Tag;
 import org.junit.jupiter.api.Test;
+import org.axonframework.messaging.core.MessageStream;
 
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 
 import static org.axonframework.common.FutureUtils.joinAndUnwrap;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.mock;
+import static org.mockito.ArgumentMatchers.anyList;
 
 class ConflictDiagnosingEventStorageEngineTest {
 
@@ -83,6 +89,27 @@ class ConflictDiagnosingEventStorageEngineTest {
                             .map(EventMessage::identifier)
                             .contains(conflictingEvent.identifier());
                 });
+    }
+    @Test
+    void identifiesAConflictingEventWhenTheRejectionIsWrappedInACompletionException() {
+        
+        // given a delegate reporting its rejection wrapped, as a composed future does
+        EventStorageEngine wrappingDelegate = mock(EventStorageEngine.class);
+        EventMessage conflictingEvent = EventTestUtils.createEvent(0);
+        CompletionException failure = new CompletionException(new AppendEventsTransactionRejectedException("rejected"));
+        doReturn(CompletableFuture.failedFuture(failure))
+                .when(wrappingDelegate).appendEvents(any(), any(), anyList());
+
+        doReturn(MessageStream.just(conflictingEvent)).when(wrappingDelegate).source(any(), any());
+        AppendCondition condition = AppendCondition.withCriteria(EventCriteria.havingTags(CONFLICTING_TAG));
+
+        // The diagnostic lookup finds this event        
+        assertThatThrownBy(() -> joinAndUnwrap(
+        new ConflictDiagnosingEventStorageEngine(wrappingDelegate).appendEvents(condition, null, List.of())
+        )).isInstanceOfSatisfying(
+                AppendEventsTransactionRejectedException.class,
+                rejection -> assertThat(rejection.conflictingEvent()).contains(conflictingEvent)
+        );
     }
 
     private EventMessage appendUnconditionally(EventMessage event, Tag tag) {
