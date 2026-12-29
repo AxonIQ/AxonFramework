@@ -29,7 +29,7 @@ import java.lang.annotation.Target;
  * an explicit key (see below).
  * <p>
  * For both fields and methods, the value is obtained by calling {@code toString()} on the field value or method return
- * value. If the value (returned from {@code toString()} is null), no tag will be created. This means in the following
+ * value. If the value (returned from {@code toString()}) is null or empty, no tag will be created. This means in the following
  * example if a class contains the orderId field as below the created Tag will have key "orderId" and the value
  * "Order:123".
  * <pre>
@@ -42,6 +42,15 @@ import java.lang.annotation.Target;
  *     }
  * }
  * </pre>
+ * Criteria match the exact text of a tag, so {@code toString()} should return the same text for equal values. The one
+ * inherited from {@link Object#toString()} usually does not.
+ * <p>
+ * Fields and methods of superclasses and methods of interfaces provide tags too, and so do static fields and methods.
+ * Constants of interfaces and the members of the outer instance of an inner class do not.
+ * <p>
+ * When a field and its getter, or a field and its redeclaration in a subclass, are both annotated, each provides its
+ * own value. Under the same key, different values then result in two tags. A record component whose accessor is itself
+ * annotated provides only the value of that accessor.
  * <p>
  * Special handling is provided for Iterable and Map:
  * <ul>
@@ -102,7 +111,7 @@ import java.lang.annotation.Target;
 public @interface EventTag {
 
     /**
-     * The key of the Tag which will be assigned to the Event. Optional. If left empty:
+     * The key of the Tag which will be assigned to the Event. Optional. If left empty or blank:
      * <ul>
      *     <li>For Map values: map keys will be used as tag keys.</li>
      *     <li>For all other values: the member name will be used (with "get" stripped for getter methods).</li>
