@@ -58,10 +58,12 @@ import java.lang.annotation.Target;
  *     <li>{@link Iterable} and arrays, including arrays of primitives: a tag for each non-null element, all with the
  *         same key. {@code @EventTag List<Integer> numbers = List.of(1, 2)} creates {@code Tag("numbers", "1")} and
  *         {@code Tag("numbers", "2")}.</li>
- *     <li>{@link java.util.Map}: a tag for each entry with a non-null key and value. Without a key on the annotation,
- *         the map key is the tag key, so {@code @EventTag Map<String, String> map = Map.of("k1", "v1")} creates
- *         {@code Tag("k1", "v1")}. With a key on the annotation, that key is used for every value, so
- *         {@code @EventTag(key = "custom")} on the same map creates {@code Tag("custom", "v1")}.</li>
+ *     <li>{@link java.util.Map}: a tag for each entry with a non-null value. Without a key on the annotation, the map
+ *         key is the tag key, so entries with a null key are ignored, and
+ *         {@code @EventTag Map<String, String> map = Map.of("k1", "v1")} creates {@code Tag("k1", "v1")}. With a key
+ *         on the annotation, that key is used for every value and the map keys are ignored, so
+ *         {@code @EventTag(key = "custom")} on the same map creates {@code Tag("custom", "v1")}, also for an entry
+ *         with a null key.</li>
  * </ul>
  * <p>
  * <b>Things to watch</b>
