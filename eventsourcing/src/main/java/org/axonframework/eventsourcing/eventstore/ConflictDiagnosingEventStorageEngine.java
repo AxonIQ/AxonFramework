@@ -112,15 +112,15 @@ public class ConflictDiagnosingEventStorageEngine implements EventStorageEngine 
         }
         AppendEventsTransactionRejectedException rejection = found.get();
 
-        SourcingCondition sourcingCondition;
+        Position position;
         try {
-            sourcingCondition =
-                    SourcingCondition.conditionFor(condition.consistencyMarker().position(), condition.criteria());
+            position = condition.consistencyMarker().position();
         } catch (IllegalStateException | UnsupportedOperationException e) {
             // A marker spanning multiple positions (IllegalStateException) or the infinity marker
             // (UnsupportedOperationException) has no single position to source from, so no lookup is possible.
             return CompletableFuture.failedFuture(rejection);
         }
+        SourcingCondition sourcingCondition = SourcingCondition.conditionFor(position, condition.criteria());
 
         return delegate.source(sourcingCondition, context)
                        .filter(entry -> !(entry.message() instanceof TerminalEventMessage))

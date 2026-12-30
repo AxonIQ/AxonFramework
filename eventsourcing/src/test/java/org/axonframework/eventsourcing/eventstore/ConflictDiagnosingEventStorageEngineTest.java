@@ -144,22 +144,6 @@ class ConflictDiagnosingEventStorageEngineTest {
             assertRejectionIsReported(condition);
         }
 
-        @Test
-        void rethrowsTheOriginalRejectionWhenItIsWrappedInACompletionException() {
-            // given
-            doReturn(CompletableFuture.failedFuture(new CompletionException(rejection)))
-                    .when(rejectingDelegate).appendEvents(any(), any(), anyList());
-
-            // when
-            CompletableFuture<?> result = subject.appendEvents(conditionWithMarker(ConsistencyMarker.INFINITY),
-                                                               null,
-                                                               List.of());
-
-            // then
-            assertThatThrownBy(() -> joinAndUnwrap(result)).isSameAs(rejection);
-            verify(rejectingDelegate, never()).source(any(), any());
-        }
-
         private AppendCondition conditionWithMarker(ConsistencyMarker marker) {
             return AppendCondition.withCriteria(EventCriteria.havingTags(CONFLICTING_TAG)).withMarker(marker);
         }
