@@ -297,6 +297,72 @@ class DefaultComponentRegistryTest {
         });
     }
 
+    @Test
+    void programmaticEnhancerWithServiceLoadedClassNamePreventsServiceLoaderOverwrite() {
+        // given
+        AtomicBoolean replacementInvoked = new AtomicBoolean(false);
+        testSubject.registerEnhancer(TestConfigurationEnhancer.class.getName(),
+                                     registry -> replacementInvoked.set(true));
+
+        // when
+        TestConfigurationEnhancer.withActiveTestEnhancer(() -> {
+            testSubject.build(new StubLifecycleRegistry());
+
+            // then
+            assertFalse(TestConfigurationEnhancer.hasEnhanced());
+            assertTrue(replacementInvoked.get());
+        });
+    }
+
+    @Test
+    void programmaticEnhancerWithCustomNameCoexistsWithServiceLoadedEnhancer() {
+        // given
+        AtomicBoolean customInvoked = new AtomicBoolean(false);
+        testSubject.registerEnhancer("custom-test-enhancer", registry -> customInvoked.set(true));
+
+        // when
+        TestConfigurationEnhancer.withActiveTestEnhancer(() -> {
+            testSubject.build(new StubLifecycleRegistry());
+
+            // then
+            assertTrue(TestConfigurationEnhancer.hasEnhanced());
+            assertTrue(customInvoked.get());
+        });
+    }
+
+    @Test
+    void copyWithDecoratorsAndEnhancersPreservesMultipleEnhancersOfSameTypeUnderDifferentNames() {
+        // given
+        testSubject.disableEnhancerScanning();
+        AtomicBoolean firstInvoked = new AtomicBoolean(false);
+        AtomicBoolean secondInvoked = new AtomicBoolean(false);
+
+        class NamedEnhancer implements ConfigurationEnhancer {
+
+            private final AtomicBoolean invoked;
+
+            NamedEnhancer(AtomicBoolean invoked) {
+                this.invoked = invoked;
+            }
+
+            @Override
+            public void enhance(@NonNull ComponentRegistry registry) {
+                invoked.set(true);
+            }
+        }
+
+        testSubject.registerEnhancer("first", new NamedEnhancer(firstInvoked))
+                   .registerEnhancer("second", new NamedEnhancer(secondInvoked));
+
+        // when
+        DefaultComponentRegistry copy = testSubject.copyWithDecoratorsAndEnhancers();
+        copy.build(new StubLifecycleRegistry());
+
+        // then
+        assertTrue(firstInvoked.get());
+        assertTrue(secondInvoked.get());
+    }
+
     @Nested
     class ComponentRegistrationAndRetrieval {
 
