@@ -44,7 +44,7 @@ import org.openrewrite.marker.Markers;
  * back to the simple name {@code Serializer}.
  *
  * @author Steven van Beelen
- * @since 5.5.0
+ * @since 5.4.4
  */
 public class FlagSerializerBeans extends Recipe {
 

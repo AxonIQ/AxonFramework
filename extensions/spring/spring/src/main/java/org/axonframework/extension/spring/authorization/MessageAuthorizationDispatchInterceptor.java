@@ -77,7 +77,7 @@ public class MessageAuthorizationDispatchInterceptor<T extends Message> implemen
      * Construct a {@code MessageAuthorizationDispatchInterceptor} that adds the {@code authorities} of the current
      * {@link Authentication} to the message {@link Metadata}, without the {@code username}.
      *
-     * @since 5.5.0
+     * @since 5.4.4
      */
     public MessageAuthorizationDispatchInterceptor() {
         this(false);
@@ -93,7 +93,7 @@ public class MessageAuthorizationDispatchInterceptor<T extends Message> implemen
      * the {@code toString()} of the principal, which may contain more data than intended.
      *
      * @param includeUsername {@code true} to add the {@code username} to the metadata, {@code false} to leave it out
-     * @since 5.5.0
+     * @since 5.4.4
      */
     public MessageAuthorizationDispatchInterceptor(boolean includeUsername) {
         this.includeUsername = includeUsername;

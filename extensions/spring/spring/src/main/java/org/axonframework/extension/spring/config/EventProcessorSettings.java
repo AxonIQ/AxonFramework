@@ -179,7 +179,7 @@ public sealed interface EventProcessorSettings {
          * {@link org.axonframework.messaging.core.sequencing.SequentialPolicy}.
          *
          * @return only used if non-null
-         * @since 5.5.0
+         * @since 5.4.4
          */
         @Nullable
         default String sequencingPolicy() {
