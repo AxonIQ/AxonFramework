@@ -31,4 +31,7 @@ endif::[]
 
 |xref:extensions:reactor/index.adoc[Reactor]
 |Reactive gateways for commands, queries and events based on Project Reactor, returning `Mono` and `Flux` instead of `CompletableFuture`.
+
+|xref:extensions:spring/index.adoc[Spring]
+|Integration with the Spring Framework and Spring Boot, including propagating and enforcing Spring Security authorities on messages.
 |===
