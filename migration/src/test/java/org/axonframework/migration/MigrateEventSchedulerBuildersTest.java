@@ -710,6 +710,65 @@ class MigrateEventSchedulerBuildersTest implements RewriteTest {
                     )
             );
         }
+
+        @Test
+        void givesTwoSerializerParametersOfTheSameConverterTypeDistinctNames() {
+            rewriteRun(
+                    java(
+                            """
+                            package com.example;
+
+                            import org.axonframework.axonserver.connector.AxonServerConnectionManager;
+                            import org.axonframework.axonserver.connector.event.axon.AxonServerEventScheduler;
+                            import org.axonframework.serialization.Serializer;
+                            import org.springframework.beans.factory.annotation.Qualifier;
+                            import org.springframework.context.annotation.Bean;
+
+                            class SchedulerConfig {
+                                @Bean
+                                AxonServerEventScheduler eventScheduler(AxonServerConnectionManager connectionManager,
+                                                                        @Qualifier("eventSerializer") Serializer first,
+                                                                        @Qualifier("eventSerializer") Serializer second) {
+                                    AxonServerEventScheduler unused = AxonServerEventScheduler.builder()
+                                                                                              .connectionManager(connectionManager)
+                                                                                              .eventSerializer(first)
+                                                                                              .build();
+                                    return AxonServerEventScheduler.builder()
+                                                                   .connectionManager(connectionManager)
+                                                                   .eventSerializer(second)
+                                                                   .build();
+                                }
+                            }
+                            """,
+                            """
+                            package com.example;
+
+                            import org.axonframework.axonserver.connector.AxonServerConnectionManager;
+                            import org.axonframework.axonserver.connector.event.axon.AxonServerEventScheduler;
+                            import org.axonframework.messaging.eventhandling.conversion.EventConverter;
+                            import org.springframework.context.annotation.Bean;
+
+                            class SchedulerConfig {
+                                @Bean
+                                AxonServerEventScheduler eventScheduler(AxonServerConnectionManager connectionManager,
+                                                                        EventConverter eventConverter,
+                                                                        EventConverter eventConverter2) {
+                                    %s
+                                    AxonServerEventScheduler unused = AxonServerEventScheduler.builder()
+                                                                                              .connectionManager(connectionManager)
+                                                                                              .converter(eventConverter)
+                                                                                              .build();
+                                    %s
+                                    return AxonServerEventScheduler.builder()
+                                                                   .connectionManager(connectionManager)
+                                                                   .converter(eventConverter2)
+                                                                   .build();
+                                }
+                            }
+                            """.formatted(STORED_EVENTS_TODO, STORED_EVENTS_TODO)
+                    )
+            );
+        }
     }
 
     @Nested

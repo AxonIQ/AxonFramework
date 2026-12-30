@@ -320,9 +320,13 @@ public class MigrateEventSchedulerBuilders extends Recipe {
                 Cursor methodCursor = getCursor().dropParentUntil(J.MethodDeclaration.class::isInstance);
                 Map<String, String[]> converters =
                         methodCursor.computeMessageIfAbsent(CONVERTER_PARAMETERS_KEY, key -> new HashMap<>());
+                // Two serializer parameters may map to the same converter type: the second must not take the name
+                // the first was given.
+                Set<String> assigned = new HashSet<>();
+                converters.values().forEach(assignment -> assigned.add(assignment[1]));
                 String[] replacement = converters.computeIfAbsent(
                         argument.getSimpleName(),
-                        name -> new String[]{converter[0], unusedName(declaration, converter[1])}
+                        name -> new String[]{converter[0], unusedName(declaration, converter[1], assigned)}
                 );
                 maybeAddImport(replacement[0], null, false);
                 maybeRemoveImport(SERIALIZER_FQN);
