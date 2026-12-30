@@ -77,6 +77,7 @@ Entities, which Axon instantiates itself and Spring therefore cannot proxy, are 
 Note that `@EventSourcingHandler`, `@ResetHandler`, and `@MessageHandlerInterceptor` methods are never secured, whether the annotation is on the class or on the method.
 Event sourcing handlers evolve an entity from events that already happened, and those events carry the authorities of whoever published them.
 Reset messages carry no authorities, and a secured interceptor would reject callers that the handlers it surrounds accept.
+`@EventHandler` methods are not secured by default either, unless `true` is passed to the `SecuredMessageHandlerDefinition` constructor.
 
 [source,java]
 ----
