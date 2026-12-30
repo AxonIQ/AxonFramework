@@ -44,6 +44,27 @@ Axon 5 includes fundamental architectural changes:
    - Add "**Changes applied:**" section listing all changes made
    - This tracking is MANDATORY - never skip this step
 
+## Links Between Docs Components
+
+Each folder in `docs/` with an `antora.yml` is its own Antora component. When a guide links to the reference guide, use
+the version of the page the link is on:
+
+```adoc
+xref:{page-component-version}@axon-framework-reference:migration:paths/sagas.adoc[saga migration path]
+```
+
+Without a version, Antora links to the latest release, so a reader of the `development` or an older guide ends up in the
+wrong version of the reference guide. Don't hardcode a version either, because it goes stale with the next release.
+
+- The `axon-framework-reference` component is built from two repositories, this one and AxonIQ/axoniq-framework. Some
+  pages, such as `migration:paths/sagas.adoc`, `deadlines.adoc` and `event-schedulers.adoc`, exist only there. If a
+  target is missing here, look for it in `docs/reference-guide/` of that repository before you call the link broken.
+- The versioned link only resolves if both components publish the same version name. `main` builds `development` in both
+  repositories, and `axon-<major>.<minor>.x` here and `axoniq-<major>.<minor>.x` there both build `<major>.<minor>`.
+  Keep the `version` patterns in all `antora.yml` files in line with that, and make sure a playbook that combines the
+  repositories uses matching branches.
+- When you backport a page, check that the link target exists on the matching release branch too.
+
 ## Important Guidelines
 
 ### Terminology
