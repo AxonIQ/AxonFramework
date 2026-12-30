@@ -93,7 +93,9 @@ public class ConflictDiagnosingEventStorageEngine implements EventStorageEngine 
      * {@link AppendEventsTransactionRejectedException}, and re-fails with an enriched copy of it.
      * <p>
      * Best-effort: if the diagnostic lookup itself fails, the original {@code rejection} is re-thrown unenriched
-     * rather than letting the lookup's failure mask it. Any other kind of {@code failure} is re-thrown unchanged.
+     * rather than letting the lookup's failure mask it. The same applies when the condition's consistency marker cannot
+     * be reduced to a single position, such as the infinity marker or a marker spanning multiple aggregates, as there
+     * is then no position to start the lookup from. Any other kind of {@code failure} is re-thrown unchanged.
      *
      * @param condition the {@link AppendCondition} of the rejected append, used to source the conflicting events
      * @param context   the {@link ProcessingContext} active during the rejected append, may be {@code null}
@@ -110,8 +112,15 @@ public class ConflictDiagnosingEventStorageEngine implements EventStorageEngine 
         }
         AppendEventsTransactionRejectedException rejection = found.get();
 
-        SourcingCondition sourcingCondition =
-                SourcingCondition.conditionFor(condition.consistencyMarker().position(), condition.criteria());
+        Position position;
+        try {
+            position = condition.consistencyMarker().position();
+        } catch (IllegalStateException | UnsupportedOperationException e) {
+            // A marker spanning multiple positions (IllegalStateException) or the infinity marker
+            // (UnsupportedOperationException) has no single position to source from, so no lookup is possible.
+            return CompletableFuture.failedFuture(rejection);
+        }
+        SourcingCondition sourcingCondition = SourcingCondition.conditionFor(position, condition.criteria());
 
         return delegate.source(sourcingCondition, context)
                        .filter(entry -> !(entry.message() instanceof TerminalEventMessage))
