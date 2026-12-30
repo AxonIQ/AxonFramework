@@ -457,8 +457,9 @@ public class MigrateDeadlineManagerBuilders extends Recipe {
 
     /**
      * Notes on the enclosing Spring {@code @Bean} method that the given call, about to be removed, passed one of the
-     * method's parameters. {@link #removeUnusedParameters} drops the parameter once nothing else uses it, as its type,
-     * such as the Axon Framework 4 {@code TransactionManager}, may no longer exist.
+     * method's parameters, unless the method's own class calls it. {@link #removeUnusedParameters} drops the
+     * parameter once nothing else uses it, as its type, such as the Axon Framework 4 {@code TransactionManager}, may
+     * no longer exist.
      *
      * @param cursor the cursor of the call being removed
      * @param call   the call being removed
@@ -472,7 +473,8 @@ public class MigrateDeadlineManagerBuilders extends Recipe {
                 || value == Cursor.ROOT_VALUE);
         if (methodCursor.getValue() instanceof J.MethodDeclaration declaration
                 && isSpringBean(declaration)
-                && isParameter(declaration, argument.getSimpleName())) {
+                && isParameter(declaration, argument.getSimpleName())
+                && !isCalledInItsClass(methodCursor, declaration)) {
             Map<String, Integer> removed = methodCursor.computeMessageIfAbsent(REMOVED_ARGUMENTS_KEY,
                                                                                key -> new HashMap<>());
             removed.merge(argument.getSimpleName(), 1, Integer::sum);
@@ -501,6 +503,38 @@ public class MigrateDeadlineManagerBuilders extends Recipe {
             }
         }
         return result;
+    }
+
+    /**
+     * Whether the class declaring the given method calls it or references it, as an inter-bean call in a Spring
+     * {@code @Configuration} class does. Such a call passes the parameter a removal would drop, so it would no longer
+     * compile. Callers in other classes are not searched; they are rare for a {@code @Bean} method.
+     */
+    private static boolean isCalledInItsClass(Cursor methodCursor, J.MethodDeclaration declaration) {
+        J.ClassDeclaration owner = methodCursor.firstEnclosing(J.ClassDeclaration.class);
+        if (owner == null) {
+            return false;
+        }
+        String name = declaration.getSimpleName();
+        boolean[] called = {false};
+        new JavaIsoVisitor<Integer>() {
+            @Override
+            public J.MethodInvocation visitMethodInvocation(J.MethodInvocation invocation, Integer p) {
+                if (name.equals(invocation.getSimpleName())) {
+                    called[0] = true;
+                }
+                return super.visitMethodInvocation(invocation, p);
+            }
+
+            @Override
+            public J.MemberReference visitMemberReference(J.MemberReference reference, Integer p) {
+                if (name.equals(reference.getReference().getSimpleName())) {
+                    called[0] = true;
+                }
+                return super.visitMemberReference(reference, p);
+            }
+        }.visit(owner, 0);
+        return called[0];
     }
 
     private static boolean isParameter(J.MethodDeclaration declaration, String name) {

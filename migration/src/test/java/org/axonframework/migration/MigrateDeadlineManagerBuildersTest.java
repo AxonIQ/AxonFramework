@@ -662,6 +662,73 @@ class MigrateDeadlineManagerBuildersTest implements RewriteTest {
         }
 
         @Test
+        void keepsSpringBeanParameterWhenItsClassCallsTheMethod() {
+            rewriteRun(
+                    java(
+                            """
+                            package com.example;
+
+                            import org.axonframework.common.transaction.TransactionManager;
+                            import org.axonframework.config.Configuration;
+                            import org.axonframework.deadline.DeadlineManager;
+                            import org.axonframework.deadline.SimpleDeadlineManager;
+                            import org.axonframework.messaging.ScopeAwareProvider;
+                            import org.springframework.context.annotation.Bean;
+
+                            class DeadlineConfig {
+                                @Bean
+                                DeadlineManager deadlineManager(Configuration configuration,
+                                                                ScopeAwareProvider provider,
+                                                                TransactionManager transactionManager) {
+                                    return SimpleDeadlineManager.builder()
+                                                                .scopeAwareProvider(provider)
+                                                                .transactionManager(transactionManager)
+                                                                .build();
+                                }
+
+                                @Bean
+                                Object deadlineManagerUser(Configuration configuration,
+                                                           ScopeAwareProvider provider,
+                                                           TransactionManager transactionManager) {
+                                    return deadlineManager(configuration, provider, transactionManager);
+                                }
+                            }
+                            """,
+                            """
+                            package com.example;
+
+                            import org.axonframework.common.transaction.TransactionManager;
+                            import org.axonframework.config.Configuration;
+                            import org.axonframework.deadline.DeadlineManager;
+                            import org.axonframework.deadline.SimpleDeadlineManager;
+                            import org.axonframework.messaging.ScopeAwareProvider;
+                            import org.axonframework.messaging.core.unitofwork.UnitOfWorkFactory;
+                            import org.springframework.context.annotation.Bean;
+
+                            class DeadlineConfig {
+                                @Bean
+                                DeadlineManager deadlineManager(Configuration configuration,
+                                                                ScopeAwareProvider provider,
+                                                                TransactionManager transactionManager) {
+                                    return SimpleDeadlineManager.builder()
+                                                                .unitOfWorkFactory(configuration.getComponent(UnitOfWorkFactory.class))
+                                                                .scopeAwareProvider(provider)
+                                                                .build();
+                                }
+
+                                @Bean
+                                Object deadlineManagerUser(Configuration configuration,
+                                                           ScopeAwareProvider provider,
+                                                           TransactionManager transactionManager) {
+                                    return deadlineManager(configuration, provider, transactionManager);
+                                }
+                            }
+                            """
+                    )
+            );
+        }
+
+        @Test
         void sharesOneUniquelyNamedParameterBetweenBuildersOfOneSpringBeanMethod() {
             rewriteRun(
                     java(
