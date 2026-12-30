@@ -16,9 +16,6 @@
 
 package org.axonframework.extension.spring.authorization;
 
-import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.axonframework.common.AxonConfigurationException;
 import org.axonframework.common.annotation.AnnotationUtils;
 import org.axonframework.eventsourcing.annotation.EventSourcingHandler;
@@ -28,8 +25,12 @@ import org.axonframework.messaging.core.annotation.HandlerEnhancerDefinition;
 import org.axonframework.messaging.core.annotation.MessageHandlingMember;
 import org.axonframework.messaging.core.annotation.WrappedMessageHandlingMember;
 import org.axonframework.messaging.core.interception.annotation.MessageHandlerInterceptor;
-import org.axonframework.messaging.eventhandling.replay.annotation.ResetHandler;
 import org.axonframework.messaging.core.unitofwork.ProcessingContext;
+import org.axonframework.messaging.eventhandling.annotation.EventHandler;
+import org.axonframework.messaging.eventhandling.replay.annotation.ResetHandler;
+import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.core.annotation.MergedAnnotation;
 import org.springframework.core.annotation.MergedAnnotationPredicates;
 import org.springframework.core.annotation.MergedAnnotations;
@@ -38,9 +39,9 @@ import org.springframework.security.access.annotation.Secured;
 import java.lang.annotation.Annotation;
 import java.lang.reflect.AnnotatedElement;
 import java.lang.reflect.Executable;
-import java.util.List;
 import java.util.Arrays;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 
@@ -53,10 +54,10 @@ import static org.axonframework.extension.spring.authorization.MessageAuthorizat
  * The annotation is resolved in a fixed order. First the payload type the handler declares is inspected, so annotating
  * a message class secures every handler that declares that class. Handlers that declare another representation of the
  * message, such as a {@code JsonNode} or {@code Map}, or no payload at all, are not secured through the payload type.
- * When the payload type does not carry the annotation, the handler method itself is inspected, including the methods
- * it overrides or implements in super types. Finally, the class declaring the handler is inspected, including its
- * super classes and interfaces. The first annotation found wins, so a payload-level {@code @Secured} replaces, rather
- * than adds to, a method-level or class-level one.
+ * When the payload type does not carry the annotation, the handler method itself is inspected, including the methods it
+ * overrides or implements in super types. Finally, the class declaring the handler is inspected, including its super
+ * classes and interfaces. The first annotation found wins, so a payload-level {@code @Secured} replaces, rather than
+ * adds to, a method-level or class-level one.
  * <p>
  * Like Spring Security, competing annotations are rejected: when several interfaces or super types at the same level
  * declare {@code @Secured} with different authorities, wrapping the handler fails with an
@@ -66,11 +67,12 @@ import static org.axonframework.extension.spring.authorization.MessageAuthorizat
  * annotation is placed. Event sourcing handlers evolve an entity from events that already happened, carrying the
  * authorities of whoever published them, so guarding them would reject stored events and block the entity from being
  * sourced. Reset messages carry no authorities, so guarding a reset handler would make every reset fail. A guarded
- * interceptor would reject callers that the handlers it surrounds accept.
+ * interceptor would reject callers that the handlers it surrounds accept. {@link EventHandler} methods are not guarded
+ * by default either, unless {@link #SecuredMessageHandlerDefinition(boolean)} is constructed with {@code true}.
  * <p>
  * The required authorities are matched against the {@code authorities} metadata of the handled message, which is
- * trusted as-is. A message without any of the required authorities, or without {@code authorities} metadata at all,
- * is not handled and results in a {@link MessageStream#failed(Throwable) failed} {@link MessageStream} containing an
+ * trusted as-is. A message without any of the required authorities, or without {@code authorities} metadata at all, is
+ * not handled and results in a {@link MessageStream#failed(Throwable) failed} {@link MessageStream} containing an
  * {@link UnauthorizedMessageException}. The exception does not disclose the required authorities. The reason for the
  * rejection is logged at {@code DEBUG} level.
  * <p>
@@ -90,10 +92,30 @@ public class SecuredMessageHandlerDefinition implements HandlerEnhancerDefinitio
             MessageHandlerInterceptor.class
     );
 
+    private final boolean securedEventHandlers;
+
+    /**
+     * Constructs a {@code SecuredMessageHandlerDefinition} that does not secure {@link EventHandler} methods.
+     */
+    public SecuredMessageHandlerDefinition() {
+        this(false);
+    }
+
+    /**
+     * Constructs a {@code SecuredMessageHandlerDefinition}, deciding whether {@link EventHandler} methods are secured.
+     *
+     * @param securedEventHandlers {@code true} to secure {@link EventHandler} methods like any other handler,
+     *                             {@code false} to never secure them
+     */
+    public SecuredMessageHandlerDefinition(boolean securedEventHandlers) {
+        this.securedEventHandlers = securedEventHandlers;
+    }
+
     @Override
     public <T> MessageHandlingMember<T> wrapHandler(MessageHandlingMember<T> original) {
         return original.unwrap(Executable.class)
                        .filter(executable -> !isUnsupportedHandler(executable))
+                       .filter(executable -> securedEventHandlers || !isEventHandler(executable))
                        .flatMap(executable -> findSecured(
                                executable, original.declaringClass(), original.payloadType()
                        ))
@@ -101,6 +123,10 @@ public class SecuredMessageHandlerDefinition implements HandlerEnhancerDefinitio
                                original, secured.value()
                        ))
                        .orElse(original);
+    }
+
+    private static boolean isEventHandler(Executable executable) {
+        return AnnotationUtils.isAnnotationPresent(executable, EventHandler.class);
     }
 
     private static boolean isUnsupportedHandler(Executable executable) {

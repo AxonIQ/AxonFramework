@@ -41,6 +41,7 @@ import org.springframework.security.access.annotation.Secured;
 import org.springframework.security.authentication.TestingAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.context.ContextConfiguration;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -76,6 +77,24 @@ class SecurityAutoConfigurationTest {
     }
 
     @Test
+    void eventHandlersAreOnlySecuredWhenEnabledThroughProperty() {
+        new ApplicationContextRunner()
+                .withUserConfiguration(Context.class)
+                .run(context -> assertThat(securedEventHandlers(context.getBean(SecuredMessageHandlerDefinition.class)))
+                        .isFalse());
+
+        new ApplicationContextRunner()
+                .withUserConfiguration(Context.class)
+                .withPropertyValues("axon.security.event-handler=true")
+                .run(context -> assertThat(securedEventHandlers(context.getBean(SecuredMessageHandlerDefinition.class)))
+                        .isTrue());
+    }
+
+    private static boolean securedEventHandlers(SecuredMessageHandlerDefinition definition) {
+        return (boolean) ReflectionTestUtils.getField(definition, "securedEventHandlers");
+    }
+
+    @Test
     void handlerEnhancerDefinitionIsNotRegisteredWithoutSecuredAnnotation() {
         new ApplicationContextRunner()
                 .withClassLoader(new FilteredClassLoader("org.springframework.security.access.annotation.Secured"))
@@ -93,6 +112,26 @@ class SecurityAutoConfigurationTest {
                     assertThat(context.getBeanNamesForType(interceptorFor(QueryMessage.class)))
                             .containsExactly("queryAuthorizationDispatchInterceptor");
                     assertThat(context.getBeanNamesForType(interceptorFor(EventMessage.class))).isEmpty();
+                });
+    }
+
+    @Test
+    void eventDispatchInterceptorIsRegisteredWhenEventHandlersAreSecured() {
+        new ApplicationContextRunner()
+                .withUserConfiguration(Context.class)
+                .withPropertyValues("axon.security.event-handler=true")
+                .run(context -> assertThat(context.getBeanNamesForType(interceptorFor(EventMessage.class)))
+                        .containsExactly("eventAuthorizationDispatchInterceptor"));
+    }
+
+    @Test
+    void eventDispatchInterceptorBacksOffForUserDefinedInterceptorWhenEventHandlersAreSecured() {
+        new ApplicationContextRunner()
+                .withUserConfiguration(Context.class, CustomInterceptorContext.class)
+                .withPropertyValues("axon.security.event-handler=true")
+                .run(context -> {
+                    assertThat(context).hasSingleBean(MessageAuthorizationDispatchInterceptor.class);
+                    assertThat(context).hasBean("customInterceptor");
                 });
     }
 

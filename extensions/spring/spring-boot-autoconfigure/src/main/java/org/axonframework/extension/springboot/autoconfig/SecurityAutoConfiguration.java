@@ -38,13 +38,15 @@ import org.springframework.context.annotation.Configuration;
  * {@link MessageAuthorizationDispatchInterceptor} carrying the authorities of the current {@code Authentication} in the
  * metadata of {@link CommandMessage commands} and {@link QueryMessage queries}. {@link EventMessage Events} do not get
  * the {@code authorities} <b>by default</b>, as they are (1) stored indefinitely and (2) the authorities are only valid
- * at the time of dispatching. Declare a {@code MessageAuthorizationDispatchInterceptor<Message>} bean to add them to
- * events as well if required.
+ * at the time of dispatching. Setting {@code axon.security.event-handler} to {@code true} adds them, as secured event
+ * handlers need them. Declare a {@code MessageAuthorizationDispatchInterceptor<Message>} bean to add them to events
+ * without securing event handlers.
  * <p>
  * Only triggered if the {@code org.springframework.security.access.annotation.Secured} class is on the classpath, and
  * unless {@code axon.security.enabled} is set to {@code false}. Disabling it registers neither component, so
  * {@code @Secured} is not enforced and no {@code authorities} are added to the metadata. The {@code username} is only
- * added to the metadata when {@code axon.security.include-username} is {@code true}.
+ * added to the metadata when {@code axon.security.include-username} is {@code true}. {@code @EventHandler} methods are
+ * never secured, unless {@code axon.security.event-handler} is {@code true}.
  *
  * @author Roald Bankras
  * @author Steven van Beelen
@@ -59,19 +61,22 @@ public class SecurityAutoConfiguration {
 
     /**
      * Bean creation method constructing a {@link SecuredMessageHandlerDefinition} allowing for secured message
-     * handlers.
+     * handlers. {@code @EventHandler} methods are only secured when {@code axon.security.event-handler} is
+     * {@code true}.
      *
+     * @param properties the security properties, deciding whether event handlers are secured
      * @return the {@link HandlerEnhancerDefinition} allowing for secured message handlers
      */
     @Bean
-    public HandlerEnhancerDefinition securedMessageHandlerDefinition() {
-        return new SecuredMessageHandlerDefinition();
+    public HandlerEnhancerDefinition securedMessageHandlerDefinition(SecurityProperties properties) {
+        return new SecuredMessageHandlerDefinition(properties.isEventHandler());
     }
 
     /**
      * Registers a {@link MessageAuthorizationDispatchInterceptor} for {@link CommandMessage CommandMessages} and one
      * for {@link QueryMessage QueryMessages}, adding the {@code authorities} of the current {@code Authentication} to
-     * dispatched messages.
+     * dispatched messages. A third one is registered for {@link EventMessage EventMessages} when
+     * {@code axon.security.event-handler} is {@code true}.
      */
     @Configuration(proxyBeanMethods = false)
     @ConditionalOnMissingBean(MessageAuthorizationDispatchInterceptor.class)
@@ -101,6 +106,22 @@ public class SecurityAutoConfiguration {
          */
         @Bean
         public MessageAuthorizationDispatchInterceptor<QueryMessage> queryAuthorizationDispatchInterceptor(
+                SecurityProperties properties
+        ) {
+            return new MessageAuthorizationDispatchInterceptor<>(properties.isIncludeUsername());
+        }
+
+        /**
+         * Bean creation method constructing a {@link MessageAuthorizationDispatchInterceptor} for
+         * {@link EventMessage EventMessages}. Only registered when {@code axon.security.event-handler} is {@code true},
+         * so the secured event handlers find the {@code authorities} on the events they handle.
+         *
+         * @param properties the security properties, deciding whether the {@code username} is added too
+         * @return the {@link MessageAuthorizationDispatchInterceptor} propagating the current authentication to events
+         */
+        @Bean
+        @ConditionalOnProperty(prefix = "axon.security", name = "event-handler", havingValue = "true")
+        public MessageAuthorizationDispatchInterceptor<EventMessage> eventAuthorizationDispatchInterceptor(
                 SecurityProperties properties
         ) {
             return new MessageAuthorizationDispatchInterceptor<>(properties.isIncludeUsername());

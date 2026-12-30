@@ -27,7 +27,9 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 public class SecurityProperties {
 
     /**
-     * Whether the Spring Security support is enabled. Defaults to {@code true}.
+     * Whether the Spring Security support is enabled.
+     * <p>
+     * Defaults to {@code true}.
      * <p>
      * When {@code false}, neither the {@code SecuredMessageHandlerDefinition} nor the
      * {@code MessageAuthorizationDispatchInterceptor} is registered, so {@code @Secured} is not enforced and no
@@ -46,7 +48,17 @@ public class SecurityProperties {
     private boolean includeUsername = false;
 
     /**
-     * Whether the Spring Security support is enabled. Defaults to {@code true}.
+     * Whether {@code @EventHandler} methods are secured by {@code @Secured}.
+     * <p>
+     * Defaults to {@code false}. Enabling this also registers a {@code MessageAuthorizationDispatchInterceptor} for
+     * events to ensure they carry {@code authorities} to be validated.
+     */
+    private boolean eventHandler = false;
+
+    /**
+     * Whether the Spring Security support is enabled.
+     * <p>
+     * Defaults to {@code true}.
      *
      * @return {@code true} if the Spring Security support is enabled, {@code false} otherwise
      */
@@ -64,7 +76,9 @@ public class SecurityProperties {
     }
 
     /**
-     * Whether the {@code username} is added to the metadata of dispatched messages. Defaults to {@code false}.
+     * Whether the {@code username} is added to the metadata of dispatched messages.
+     * <p>
+     * Defaults to {@code false}.
      *
      * @return {@code true} if the {@code username} is added, {@code false} otherwise
      */
@@ -79,5 +93,25 @@ public class SecurityProperties {
      */
     public void setIncludeUsername(boolean includeUsername) {
         this.includeUsername = includeUsername;
+    }
+
+    /**
+     * Whether {@code @EventHandler} methods are secured by {@code @Secured}.
+     * <p>
+     * Defaults to {@code false}.
+     *
+     * @return {@code true} if {@code @EventHandler} methods are secured, {@code false} otherwise
+     */
+    public boolean isEventHandler() {
+        return eventHandler;
+    }
+
+    /**
+     * Sets whether {@code @EventHandler} methods are secured by {@code @Secured}.
+     *
+     * @param eventHandler {@code true} to secure {@code @EventHandler} methods, {@code false} otherwise
+     */
+    public void setEventHandler(boolean eventHandler) {
+        this.eventHandler = eventHandler;
     }
 }

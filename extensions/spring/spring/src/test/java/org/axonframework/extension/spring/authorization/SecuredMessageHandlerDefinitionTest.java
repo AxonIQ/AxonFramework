@@ -188,19 +188,95 @@ class SecuredMessageHandlerDefinitionTest {
         }
 
         @Test
-        void stillGuardsCommandAndEventHandlersOfSecuredClass() throws NoSuchMethodException {
+        void doesNotGuardEventSourcingHandlerWhenEventHandlersAreSecured() throws NoSuchMethodException {
+            // given
+            var original = handler(ClassSecuredWithEventSourcingHandler.class, "on");
+
+            // when
+            var result = new SecuredMessageHandlerDefinition(true).wrapHandler(original);
+
+            // then
+            assertThat(result).isSameAs(original);
+        }
+
+        @Test
+        void stillGuardsCommandHandlerOfSecuredClass() throws NoSuchMethodException {
             // given
             var commandHandler = testSubject.wrapHandler(handler(ClassSecuredWithEventSourcingHandler.class, "handle"));
-            var eventHandler = testSubject.wrapHandler(handler(ClassSecuredWithEventSourcingHandler.class, "onEvent"));
-            var target = new ClassSecuredWithEventSourcingHandler();
 
             // when / then
-            assertThatThrownBy(() -> resolve(
-                    commandHandler.handle(message("ROLE_USER"), new StubProcessingContext(), target)))
-                    .isInstanceOf(UnauthorizedMessageException.class);
-            assertThatThrownBy(() -> resolve(
-                    eventHandler.handle(message("ROLE_USER"), new StubProcessingContext(), target)))
-                    .isInstanceOf(UnauthorizedMessageException.class);
+            assertThatThrownBy(() -> resolve(commandHandler.handle(
+                    message("ROLE_USER"), new StubProcessingContext(), new ClassSecuredWithEventSourcingHandler()
+            ))).isInstanceOf(UnauthorizedMessageException.class);
+        }
+    }
+
+    @Nested
+    class EventHandlers {
+
+        @Test
+        void doesNotGuardEventHandlerOfSecuredClassByDefault() throws NoSuchMethodException {
+            // given
+            var original = handler(ClassSecuredWithEventSourcingHandler.class, "onEvent");
+
+            // when
+            var result = testSubject.wrapHandler(original);
+
+            // then events carry no authorities out of the box
+            assertThat(result).isSameAs(original);
+        }
+
+        @Test
+        void doesNotGuardEventHandlerWithMethodLevelAnnotationByDefault() throws NoSuchMethodException {
+            // given
+            var original = handler(MethodSecuredEventHandler.class, "onEvent");
+
+            // when
+            var result = testSubject.wrapHandler(original);
+
+            // then
+            assertThat(result).isSameAs(original);
+        }
+
+        @Test
+        void guardsEventHandlerOfSecuredClassWhenEnabled() throws NoSuchMethodException {
+            // given
+            var eventHandler = new SecuredMessageHandlerDefinition(true).wrapHandler(
+                    handler(ClassSecuredWithEventSourcingHandler.class, "onEvent")
+            );
+
+            // when / then
+            assertThatThrownBy(() -> resolve(eventHandler.handle(
+                    message("ROLE_USER"), new StubProcessingContext(), new ClassSecuredWithEventSourcingHandler()
+            ))).isInstanceOf(UnauthorizedMessageException.class);
+        }
+
+        @Test
+        void guardsEventHandlerWithMethodLevelAnnotationWhenEnabled() throws NoSuchMethodException {
+            // given
+            var eventHandler = new SecuredMessageHandlerDefinition(true).wrapHandler(
+                    handler(MethodSecuredEventHandler.class, "onEvent")
+            );
+
+            // when / then
+            assertThatThrownBy(() -> resolve(eventHandler.handle(
+                    message("ROLE_USER"), new StubProcessingContext(), new MethodSecuredEventHandler()
+            ))).isInstanceOf(UnauthorizedMessageException.class);
+        }
+
+        @Test
+        void handlesEventWithRequiredAuthorityWhenEnabled() throws NoSuchMethodException {
+            // given
+            var eventHandler = new SecuredMessageHandlerDefinition(true).wrapHandler(
+                    handler(MethodSecuredEventHandler.class, "onEvent")
+            );
+            var target = new MethodSecuredEventHandler();
+
+            // when
+            resolve(eventHandler.handle(message("ROLE_ADMIN"), new StubProcessingContext(), target));
+
+            // then
+            assertThat(target.invocations).isEqualTo(1);
         }
     }
 
@@ -502,6 +578,17 @@ class SecuredMessageHandlerDefinitionTest {
         @Secured("ROLE_ADMIN")
         @MessageHandlerInterceptor
         public void intercept(String message) {
+        }
+    }
+
+    static class MethodSecuredEventHandler {
+
+        int invocations;
+
+        @Secured("ROLE_ADMIN")
+        @EventHandler
+        public void onEvent(String event) {
+            invocations++;
         }
     }
 
