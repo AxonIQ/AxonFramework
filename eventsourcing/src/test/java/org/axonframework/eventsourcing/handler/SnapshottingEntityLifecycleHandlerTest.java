@@ -246,6 +246,11 @@ class SnapshottingEntityLifecycleHandlerTest {
             SnapshotStore formerNameStore = new SnapshotStore() {
 
                 @Override
+                public @Nullable Converter converter() {
+                    return null;
+                }
+
+                @Override
                 public CompletableFuture<Void> store(QualifiedName qualifiedName, Object identifier,
                                                      Snapshot snapshot, @Nullable ProcessingContext context) {
                     return CompletableFuture.completedFuture(null);
@@ -575,6 +580,11 @@ class SnapshottingEntityLifecycleHandlerTest {
 
     private static SnapshotStore snapshotStoreStoring(Supplier<CompletableFuture<Void>> storeResult) {
         return new SnapshotStore() {
+            @Override
+            public @Nullable Converter converter() {
+                return null;
+            }
+
             @Override
             public CompletableFuture<Void> store(QualifiedName qualifiedName, Object identifier, Snapshot snapshot,
                                                  @Nullable ProcessingContext context) {
