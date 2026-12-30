@@ -16,6 +16,7 @@
 
 package org.axonframework.migration;
 
+import org.jspecify.annotations.Nullable;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.Recipe;
 import org.openrewrite.TreeVisitor;
@@ -33,8 +34,8 @@ import org.openrewrite.java.tree.TypeUtils;
  * The legacy {@code EventJobDataBinder} writes an Axon Framework 5 {@code EventMessage} with
  * {@code toJobData(EventMessage)} and reads a {@code ScheduledEvent} with {@code fromJobData(JobDataMap)}, where Axon
  * Framework 4 took and returned an {@code Object}. How a custom binder maps its job data onto the new types depends on
- * the binder, so the recipe marks a class implementing {@code EventJobDataBinder}, reminding to keep the job data keys
- * it writes, so the jobs Axon Framework 4 stored still load. It also marks a statement creating the built-in
+ * the binder, so the recipe marks a class implementing {@code EventJobDataBinder}, or a statement creating an anonymous
+ * one, reminding to keep the job data keys it writes, so the jobs Axon Framework 4 stored still load. It also marks a statement creating the built-in
  * {@code QuartzEventScheduler.DirectEventJobDataBinder}, which takes a {@code Converter} in place of the
  * {@code Serializer} it took, and no longer defaults to XStream. The recipe is idempotent.
  *
@@ -69,7 +70,8 @@ public class MarkQuartzEventJobDataBinders extends Recipe {
 
     @Override
     public String getDescription() {
-        return "Leaves a `// TODO(axon4to5):` marker on a class implementing the Quartz `EventJobDataBinder`, whose "
+        return "Leaves a `// TODO(axon4to5):` marker on a class implementing the Quartz `EventJobDataBinder`, or a "
+                + "statement creating an anonymous one, whose "
                 + "contract changed to `toJobData(EventMessage)` and `ScheduledEvent fromJobData(JobDataMap)`, and on "
                 + "statements creating a `QuartzEventScheduler.DirectEventJobDataBinder`, which takes a `Converter` "
                 + "in place of a `Serializer`. Idempotent.";
@@ -95,22 +97,22 @@ public class MarkQuartzEventJobDataBinders extends Recipe {
             @Override
             public J.Block visitBlock(J.Block block, ExecutionContext ctx) {
                 J.Block visited = super.visitBlock(block, ctx);
-                return visited.withStatements(ListUtils.map(
-                        visited.getStatements(),
-                        statement -> createsDirectBinder(statement)
-                                ? StatementTodoMarker.mark(statement, DIRECT_BINDER_TODO)
-                                : statement
-                ));
+                return visited.withStatements(ListUtils.map(visited.getStatements(), statement -> {
+                    StatementTodoMarker.Todo todo = binderCreatedBy(statement);
+                    return todo == null ? statement : StatementTodoMarker.mark(statement, todo);
+                }));
             }
         };
     }
 
     /**
-     * Whether the given statement creates a {@code DirectEventJobDataBinder}, not looking into nested blocks, whose
-     * statements are marked on their own. A class declaration is a statement too, but holds its own blocks.
+     * Returns the marker for the binder the given statement creates: a {@code DirectEventJobDataBinder}, or an
+     * anonymous {@code EventJobDataBinder}, which no class declaration marks. Returns {@code null} when it creates
+     * neither. Nested blocks are not searched, as their statements are marked on their own; a class declaration is a
+     * statement too, but holds its own blocks.
      */
-    private static boolean createsDirectBinder(Statement statement) {
-        boolean[] found = {false};
+    private static StatementTodoMarker.@Nullable Todo binderCreatedBy(Statement statement) {
+        StatementTodoMarker.Todo[] found = {null};
         new JavaIsoVisitor<Integer>() {
             @Override
             public J.Block visitBlock(J.Block nested, Integer p) {
@@ -119,9 +121,13 @@ public class MarkQuartzEventJobDataBinders extends Recipe {
 
             @Override
             public J.NewClass visitNewClass(J.NewClass newClass, Integer p) {
-                if (newClass.getClazz() != null
-                        && TypeUtils.isOfClassType(newClass.getClazz().getType(), DIRECT_EVENT_JOB_DATA_BINDER_FQN)) {
-                    found[0] = true;
+                if (newClass.getClazz() != null && found[0] == null) {
+                    if (TypeUtils.isOfClassType(newClass.getClazz().getType(), DIRECT_EVENT_JOB_DATA_BINDER_FQN)) {
+                        found[0] = DIRECT_BINDER_TODO;
+                    } else if (newClass.getBody() != null
+                            && TypeUtils.isOfClassType(newClass.getClazz().getType(), EVENT_JOB_DATA_BINDER_FQN)) {
+                        found[0] = BINDER_TODO;
+                    }
                 }
                 return super.visitNewClass(newClass, p);
             }

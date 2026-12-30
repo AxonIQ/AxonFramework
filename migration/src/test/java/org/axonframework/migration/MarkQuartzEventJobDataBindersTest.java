@@ -96,6 +96,59 @@ class MarkQuartzEventJobDataBindersTest implements RewriteTest {
                     )
             );
         }
+
+        @Test
+        void marksStatementCreatingAnonymousEventJobDataBinder() {
+            rewriteRun(
+                    java(
+                            """
+                            package com.example;
+
+                            import org.axonframework.eventhandling.scheduling.quartz.EventJobDataBinder;
+                            import org.quartz.JobDataMap;
+
+                            class SchedulerConfig {
+                                EventJobDataBinder binder() {
+                                    return new EventJobDataBinder() {
+                                        @Override
+                                        public JobDataMap toJobData(Object eventMessage) {
+                                            return new JobDataMap();
+                                        }
+
+                                        @Override
+                                        public Object fromJobData(JobDataMap jobData) {
+                                            return jobData.get("reminder");
+                                        }
+                                    };
+                                }
+                            }
+                            """,
+                            """
+                            package com.example;
+
+                            import org.axonframework.eventhandling.scheduling.quartz.EventJobDataBinder;
+                            import org.quartz.JobDataMap;
+
+                            class SchedulerConfig {
+                                EventJobDataBinder binder() {
+                                    %s
+                                    return new EventJobDataBinder() {
+                                        @Override
+                                        public JobDataMap toJobData(Object eventMessage) {
+                                            return new JobDataMap();
+                                        }
+
+                                        @Override
+                                        public Object fromJobData(JobDataMap jobData) {
+                                            return jobData.get("reminder");
+                                        }
+                                    };
+                                }
+                            }
+                            """.formatted(BINDER_TODO)
+                    )
+            );
+        }
     }
 
     @Nested
