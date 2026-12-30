@@ -110,8 +110,14 @@ public class ConflictDiagnosingEventStorageEngine implements EventStorageEngine 
         }
         AppendEventsTransactionRejectedException rejection = found.get();
 
-        SourcingCondition sourcingCondition =
-                SourcingCondition.conditionFor(condition.consistencyMarker().position(), condition.criteria());
+        SourcingCondition sourcingCondition;
+        try {
+            sourcingCondition =
+                    SourcingCondition.conditionFor(condition.consistencyMarker().position(), condition.criteria());
+        } catch (RuntimeException e) {
+            // The marker has no single position to source from, so the conflicting event cannot be identified.
+            return CompletableFuture.failedFuture(rejection);
+        }
 
         return delegate.source(sourcingCondition, context)
                        .filter(entry -> !(entry.message() instanceof TerminalEventMessage))

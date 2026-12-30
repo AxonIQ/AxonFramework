@@ -112,6 +112,29 @@ class ConflictDiagnosingEventStorageEngineTest {
         );
     }
 
+    @Test
+    void rethrowsTheOriginalRejectionWhenTheConsistencyMarkerHasNoSinglePosition() {
+        // given a delegate rejecting the append
+        EventStorageEngine rejectingDelegate = mock(EventStorageEngine.class);
+        AppendEventsTransactionRejectedException rejection = new AppendEventsTransactionRejectedException("rejected");
+        doReturn(CompletableFuture.failedFuture(rejection))
+                .when(rejectingDelegate).appendEvents(any(), any(), anyList());
+        ConflictDiagnosingEventStorageEngine subject = new ConflictDiagnosingEventStorageEngine(rejectingDelegate);
+        EventCriteria criteria = EventCriteria.havingTags(CONFLICTING_TAG);
+
+        // when the marker is infinity or spans multiple aggregates
+        AppendCondition infinity = AppendCondition.withCriteria(criteria).withMarker(ConsistencyMarker.INFINITY);
+        AppendCondition multiple = AppendCondition.withCriteria(criteria).withMarker(
+                new AggregateBasedConsistencyMarker("a", 1).upperBound(new AggregateBasedConsistencyMarker("b", 1))
+        );
+
+        // then the original rejection is reported
+        assertThatThrownBy(() -> joinAndUnwrap(subject.appendEvents(infinity, null, List.of())))
+                .isSameAs(rejection);
+        assertThatThrownBy(() -> joinAndUnwrap(subject.appendEvents(multiple, null, List.of())))
+                .isSameAs(rejection);
+    }
+
     private EventMessage appendUnconditionally(EventMessage event, Tag tag) {
         AppendTransaction<?> transaction = joinAndUnwrap(
                 delegate.appendEvents(AppendCondition.none(), null,
