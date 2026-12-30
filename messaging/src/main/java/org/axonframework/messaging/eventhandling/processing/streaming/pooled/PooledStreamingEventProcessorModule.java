@@ -23,6 +23,7 @@ import org.axonframework.common.configuration.ComponentBuilder;
 import org.axonframework.common.configuration.ComponentDefinition;
 import org.axonframework.common.configuration.Configuration;
 import org.axonframework.common.configuration.DecoratorOrder;
+import org.axonframework.common.configuration.LifecycleRegistry;
 import org.axonframework.common.configuration.ModuleBuilder;
 import org.axonframework.common.lifecycle.Phase;
 import org.axonframework.messaging.core.sequencing.SequencingPolicy;
@@ -50,6 +51,8 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.function.BiFunction;
 import java.util.function.Function;
+
+import static org.axonframework.common.BuilderUtils.assertNonNull;
 
 /**
  * A configuration module for configuring and registering a single {@link PooledStreamingEventProcessor} component.
@@ -81,6 +84,7 @@ public class PooledStreamingEventProcessorModule extends BaseModule<PooledStream
     private final String processorName;
     private Map<String, ComponentBuilder<EventHandlingComponent>> eventHandlingComponentBuilders;
     private @Nullable ComponentBuilder<PooledStreamingEventProcessorConfiguration> customizedProcessorConfigurationBuilder;
+    private boolean componentsRegistered = false;
 
     /**
      * Constructs a module with the given processor name.
@@ -95,14 +99,47 @@ public class PooledStreamingEventProcessorModule extends BaseModule<PooledStream
         this.processorName = processorName;
     }
 
+    /**
+     * {@inheritDoc}
+     * <p>
+     * Registers the components of this module. Only the first invocation does so. Invoking this method is optional, as
+     * {@link #build(Configuration, LifecycleRegistry)} takes care of it for a module that has not been built yet.
+     * Invoking {@link #eventHandlingComponents(Function)} afterwards still replaces the event handling components,
+     * until the module is built into a {@link Configuration}.
+     */
     @Override
     public PooledStreamingEventProcessorModule build() {
+        registerComponents();
+        return this;
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>
+     * Registers the components of this module first if {@link #build()} has not done so, so that a module that is
+     * registered straight after {@link #customized(BiFunction)} or {@link #notCustomized()} contains its event
+     * processor.
+     */
+    @Override
+    public Configuration build(Configuration parent, LifecycleRegistry lifecycleRegistry) {
+        registerComponents();
+        return super.build(parent, lifecycleRegistry);
+    }
+
+    private void registerComponents() {
+        if (componentsRegistered) {
+            return;
+        }
+        assertNonNull(
+                eventHandlingComponentBuilders,
+                "The event handling components must be provided to module [%s].".formatted(name())
+        );
+        componentsRegistered = true;
         registerCustomizedConfiguration();
         registerTokenStore();
         registerUnitOfWorkFactory();
         registerEventHandlingComponents();
         registerEventProcessor();
-        return this;
     }
 
     private void registerCustomizedConfiguration() {
@@ -167,11 +204,13 @@ public class PooledStreamingEventProcessorModule extends BaseModule<PooledStream
     }
 
     private void registerEventHandlingComponents() {
-        for (var componentBuilderEntry : eventHandlingComponentBuilders.entrySet()) {
-            var configuredComponentName = componentBuilderEntry.getKey();
-            var componentBuilder = componentBuilderEntry.getValue();
-            var componentName = processorEventHandlingComponentName(configuredComponentName);
-            componentRegistry(cr -> {
+        // Reads the builders once this module is built into a Configuration, not now, because
+        // eventHandlingComponents(...) may still replace them after build().
+        componentRegistry(cr -> {
+            for (var componentBuilderEntry : eventHandlingComponentBuilders.entrySet()) {
+                var configuredComponentName = componentBuilderEntry.getKey();
+                var componentBuilder = componentBuilderEntry.getValue();
+                var componentName = processorEventHandlingComponentName(configuredComponentName);
                 cr.registerComponent(
                         EventHandlingComponent.class, componentName,
                         cfg -> {
@@ -198,8 +237,8 @@ public class PooledStreamingEventProcessorModule extends BaseModule<PooledStream
                                                  delegate
                                          );
                                      });
-            });
-        }
+            }
+        });
     }
 
     private List<EventHandlingComponent> getEventHandlingComponents(Configuration configuration) {
