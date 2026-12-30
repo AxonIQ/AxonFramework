@@ -397,7 +397,7 @@ public interface ComponentRegistry extends DescribableComponent {
      * @throws NullPointerException          if {@code enhancer} is {@code null}
      * @throws UnsupportedOperationException if this {@code ComponentRegistry} does not support registering enhancers
      *                                       by name
-     * @since 5.6.0
+     * @since 5.5.0
      */
     default ComponentRegistry registerEnhancer(String name, ConfigurationEnhancer enhancer) {
         throw new UnsupportedOperationException(
