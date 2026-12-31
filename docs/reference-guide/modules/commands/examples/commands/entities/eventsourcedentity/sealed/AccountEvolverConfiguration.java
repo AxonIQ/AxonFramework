@@ -24,7 +24,7 @@ import org.axonframework.messaging.eventhandling.conversion.EventConverter;
 import org.axonframework.messaging.eventstreaming.EventCriteria;
 import org.axonframework.messaging.eventstreaming.Tag;
 import org.axonframework.modelling.EntityEvolver;
-import org.axonframework.modelling.SealedTypeEntityEvolver;
+import org.axonframework.modelling.SealedTypeEntityEvolvingComponent;
 
 class AccountEvolverConfiguration {
 
@@ -42,7 +42,7 @@ class AccountEvolverConfiguration {
     }
 
     static EntityEvolver<Account> accountEvolver(Configuration config) {
-        return new SealedTypeEntityEvolver<>(
+        return new SealedTypeEntityEvolvingComponent<>(
                 AccountEvent.class,
                 Account::evolve,
                 config.getComponent(MessageTypeResolver.class),

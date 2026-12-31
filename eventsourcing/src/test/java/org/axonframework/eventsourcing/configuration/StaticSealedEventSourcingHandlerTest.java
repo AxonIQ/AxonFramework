@@ -37,7 +37,7 @@ import org.axonframework.messaging.eventhandling.gateway.EventAppender;
 import org.axonframework.messaging.eventhandling.gateway.EventGateway;
 import org.axonframework.messaging.eventstreaming.EventCriteria;
 import org.axonframework.messaging.eventstreaming.Tag;
-import org.axonframework.modelling.SealedTypeEntityEvolver;
+import org.axonframework.modelling.SealedTypeEntityEvolvingComponent;
 import org.axonframework.modelling.StateManager;
 import org.axonframework.modelling.annotation.AnnotationBasedEntityEvolvingComponent;
 import org.axonframework.modelling.repository.ManagedEntity;
@@ -143,7 +143,7 @@ class StaticSealedEventSourcingHandlerTest {
             var module = EventSourcedEntityModule
                     .declarative(String.class, Dwelling.class)
                     .messagingModel((configuration, model) -> model
-                            .entityEvolver(new SealedTypeEntityEvolver<Dwelling, DwellingEvent>(
+                            .entityEvolver(new SealedTypeEntityEvolvingComponent<Dwelling, DwellingEvent>(
                                     DwellingEvent.class,
                                     (state, event) -> Dwelling.evolve(event, state),
                                     configuration.getComponent(MessageTypeResolver.class),

@@ -37,11 +37,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.axonframework.messaging.eventhandling.EventTestUtils.asEventMessage;
 
 /**
- * Test class validating the {@link SealedTypeEntityEvolver}.
+ * Test class validating the {@link SealedTypeEntityEvolvingComponent}.
  *
  * @author Mateusz Nowak
  */
-class SealedTypeEntityEvolverTest {
+class SealedTypeEntityEvolvingComponentTest {
 
 
     private static final ClassBasedMessageTypeResolver RESOLVER = new ClassBasedMessageTypeResolver();
@@ -80,9 +80,8 @@ class SealedTypeEntityEvolverTest {
     @Nested
     class Evolving {
 
-        private final SealedTypeEntityEvolver<Account, AccountEvent> testSubject = new SealedTypeEntityEvolver<>(
-                AccountEvent.class, Account::evolve, RESOLVER, CONVERTER
-        );
+        private final SealedTypeEntityEvolvingComponent<Account, AccountEvent> testSubject =
+                new SealedTypeEntityEvolvingComponent<>(AccountEvent.class, Account::evolve, RESOLVER, CONVERTER);
 
         @Test
         void evolvesForEachSubtypeByNameFromAJsonPayload() {
@@ -103,7 +102,7 @@ class SealedTypeEntityEvolverTest {
         @Test
         void passesNullWhileTheEntityDoesNotExistYet() {
             // given
-            SealedTypeEntityEvolver<Account, AccountEvent> creating = new SealedTypeEntityEvolver<>(
+            SealedTypeEntityEvolvingComponent<Account, AccountEvent> creating = new SealedTypeEntityEvolvingComponent<>(
                     AccountEvent.class,
                     (account, event) -> switch (event) {
                         case AccountOpened opened when account == null -> new Account(opened.owner(), 0);
@@ -165,7 +164,7 @@ class SealedTypeEntityEvolverTest {
         @Test
         void evolvesForATypePermittedThroughTwoSealedBranches() {
             // given
-            SealedTypeEntityEvolver<Account, LedgerEvent> testSubject = new SealedTypeEntityEvolver<>(
+            var testSubject = new SealedTypeEntityEvolvingComponent<>(
                     LedgerEvent.class,
                     (Account account, LedgerEvent event) -> switch (event) {
                         case Refunded refunded -> new Account(account.owner(), account.balance() + refunded.amount());
@@ -206,7 +205,7 @@ class SealedTypeEntityEvolverTest {
         @Test
         void evolvesForEachConcreteSubclassOfAnAbstractClass() {
             // given
-            SealedTypeEntityEvolver<Account, Movement> testSubject = new SealedTypeEntityEvolver<>(
+            SealedTypeEntityEvolvingComponent<Account, Movement> testSubject = new SealedTypeEntityEvolvingComponent<>(
                     Movement.class,
                     (Account account, Movement event) -> switch (event) {
                         case Inflow in -> new Account(account.owner(), account.balance() + in.amount);
@@ -266,7 +265,7 @@ class SealedTypeEntityEvolverTest {
         @Test
         void aTypeThatIsNotSealed() {
             // when / then
-            assertThatThrownBy(() -> new SealedTypeEntityEvolver<Account, MoneyDeposited>(
+            assertThatThrownBy(() -> new SealedTypeEntityEvolvingComponent<Account, MoneyDeposited>(
                     MoneyDeposited.class, (account, event) -> account, RESOLVER, CONVERTER
             )).isInstanceOf(IllegalArgumentException.class)
               .hasMessageContaining(MoneyDeposited.class.getName());
@@ -285,7 +284,7 @@ class SealedTypeEntityEvolverTest {
         @Test
         void anEnumWithConstantBodies() {
             // when / then
-            assertThatThrownBy(() -> new SealedTypeEntityEvolver<Account, Color>(
+            assertThatThrownBy(() -> new SealedTypeEntityEvolvingComponent<Account, Color>(
                     Color.class, (account, event) -> account, RESOLVER, CONVERTER
             )).isInstanceOf(IllegalArgumentException.class)
               .hasMessageContaining("not a sealed type");
@@ -294,7 +293,7 @@ class SealedTypeEntityEvolverTest {
         @Test
         void aHierarchyWithAnOpenBranch() {
             // when / then
-            assertThatThrownBy(() -> new SealedTypeEntityEvolver<Account, Open>(
+            assertThatThrownBy(() -> new SealedTypeEntityEvolvingComponent<Account, Open>(
                     Open.class, (account, event) -> account, RESOLVER, CONVERTER
             )).isInstanceOf(IllegalArgumentException.class)
               .hasMessageContaining(Wide.class.getName())
@@ -304,7 +303,7 @@ class SealedTypeEntityEvolverTest {
         @Test
         void twoSubtypesResolvingToTheSameName() {
             // when / then
-            assertThatThrownBy(() -> new SealedTypeEntityEvolver<Account, Clashing>(
+            assertThatThrownBy(() -> new SealedTypeEntityEvolvingComponent<Account, Clashing>(
                     Clashing.class, (account, event) -> account, RESOLVER, CONVERTER
             )).isInstanceOf(AxonConfigurationException.class)
               .hasMessageContaining(nameOf(First.Created.class).fullName())
@@ -314,7 +313,7 @@ class SealedTypeEntityEvolverTest {
         @Test
         void aSubtypeTheResolverCannotName() {
             // when / then
-            assertThatThrownBy(() -> new SealedTypeEntityEvolver<Account, AccountEvent>(
+            assertThatThrownBy(() -> new SealedTypeEntityEvolvingComponent<Account, AccountEvent>(
                     AccountEvent.class, Account::evolve, type -> Optional.empty(), CONVERTER
             )).isInstanceOf(MessageTypeNotResolvedException.class);
         }
@@ -322,7 +321,7 @@ class SealedTypeEntityEvolverTest {
         @Test
         void nullSealedType() {
             // when / then
-            assertThatThrownBy(() -> new SealedTypeEntityEvolver<Account, AccountEvent>(
+            assertThatThrownBy(() -> new SealedTypeEntityEvolvingComponent<Account, AccountEvent>(
                     null, Account::evolve, RESOLVER, CONVERTER
             )).isInstanceOf(NullPointerException.class);
         }
@@ -330,7 +329,7 @@ class SealedTypeEntityEvolverTest {
         @Test
         void nullEvolver() {
             // when / then
-            assertThatThrownBy(() -> new SealedTypeEntityEvolver<Account, AccountEvent>(
+            assertThatThrownBy(() -> new SealedTypeEntityEvolvingComponent<Account, AccountEvent>(
                     AccountEvent.class, null, RESOLVER, CONVERTER
             )).isInstanceOf(NullPointerException.class);
         }
@@ -338,7 +337,7 @@ class SealedTypeEntityEvolverTest {
         @Test
         void nullMessageTypeResolver() {
             // when / then
-            assertThatThrownBy(() -> new SealedTypeEntityEvolver<Account, AccountEvent>(
+            assertThatThrownBy(() -> new SealedTypeEntityEvolvingComponent<Account, AccountEvent>(
                     AccountEvent.class, Account::evolve, null, CONVERTER
             )).isInstanceOf(NullPointerException.class);
         }
@@ -346,7 +345,7 @@ class SealedTypeEntityEvolverTest {
         @Test
         void nullEventConverter() {
             // when / then
-            assertThatThrownBy(() -> new SealedTypeEntityEvolver<Account, AccountEvent>(
+            assertThatThrownBy(() -> new SealedTypeEntityEvolvingComponent<Account, AccountEvent>(
                     AccountEvent.class, Account::evolve, RESOLVER, null
             )).isInstanceOf(NullPointerException.class);
         }

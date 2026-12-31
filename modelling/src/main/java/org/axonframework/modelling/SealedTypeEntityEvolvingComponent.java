@@ -50,7 +50,7 @@ import static java.util.Objects.requireNonNull;
  * EventSourcedEntityModule
  *         .declarative(String.class, Account.class)
  *         .messagingModel((configuration, model) -> model
- *                 .entityEvolver(new SealedTypeEntityEvolver<>(
+ *                 .entityEvolver(new SealedTypeEntityEvolvingComponent<>(
  *                         AccountEvent.class,
  *                         Account::evolve,
  *                         configuration.getComponent(MessageTypeResolver.class),
@@ -65,14 +65,14 @@ import static java.util.Objects.requireNonNull;
  * @see SimpleEntityEvolvingComponent
  * @since 5.5.0
  */
-public class SealedTypeEntityEvolver<E, S> implements EntityEvolvingComponent<E>, DescribableComponent {
+public class SealedTypeEntityEvolvingComponent<E, S> implements EntityEvolvingComponent<E>, DescribableComponent {
 
     private final Class<S> sealedType;
     private final SimpleEntityEvolvingComponent<E> delegate;
 
     /**
-     * Constructs a {@code SealedTypeEntityEvolver} for every concrete subtype of the given {@code sealedType}, each
-     * under the name the given {@code messageTypeResolver} resolves for it.
+     * Constructs a {@code SealedTypeEntityEvolvingComponent} for every concrete subtype of the given
+     * {@code sealedType}, each under the name the given {@code messageTypeResolver} resolves for it.
      *
      * @param sealedType          the sealed type whose concrete subtypes the {@code evolver} handles
      * @param evolver             the function evolving the entity for an event of one of the subtypes, typically
@@ -89,10 +89,10 @@ public class SealedTypeEntityEvolver<E, S> implements EntityEvolvingComponent<E>
      * @throws AxonConfigurationException      when two subtypes resolve to the same name, other than that of the
      *                                         {@code sealedType}
      */
-    public SealedTypeEntityEvolver(Class<S> sealedType,
-                                   BiFunction<@Nullable E, ? super S, @Nullable E> evolver,
-                                   MessageTypeResolver messageTypeResolver,
-                                   EventConverter eventConverter) {
+    public SealedTypeEntityEvolvingComponent(Class<S> sealedType,
+                                             BiFunction<@Nullable E, ? super S, @Nullable E> evolver,
+                                             MessageTypeResolver messageTypeResolver,
+                                             EventConverter eventConverter) {
         this.sealedType = requireNonNull(sealedType, "The sealed type cannot be null.");
         requireNonNull(evolver, "The evolver cannot be null.");
         requireNonNull(eventConverter, "The event converter cannot be null.");
