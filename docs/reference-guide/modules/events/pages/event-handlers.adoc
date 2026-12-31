@@ -222,7 +222,15 @@ One handler takes the sealed type and switches over the subtypes:
 include::example$events/eventhandlers/sealed/SealedEventHandlers.java[tag=sealed-handler,indent=0]
 ----
 
-The attributes of the handler decide which names it handles:
+Without annotations, `SealedTypeEventHandler` does the same for a function.
+Subscribe it for the names of the subtypes:
+
+[source,java]
+----
+include::example$events/eventhandlers/sealed/SealedDeclarativeEventHandler.java[tag=sealed-declarative-handler,indent=0]
+----
+
+The attributes of an annotated handler decide which names it handles:
 
 [cols="2,3",options="header"]
 |===

@@ -17,18 +17,17 @@
 package org.axonframework.modelling;
 
 import org.axonframework.common.AxonConfigurationException;
-import org.axonframework.common.ReflectionUtils;
 import org.axonframework.common.infra.ComponentDescriptor;
 import org.axonframework.common.infra.DescribableComponent;
 import org.axonframework.messaging.core.MessageTypeNotResolvedException;
 import org.axonframework.messaging.core.MessageTypeResolver;
 import org.axonframework.messaging.core.QualifiedName;
+import org.axonframework.messaging.core.SealedTypeNames;
 import org.axonframework.messaging.core.unitofwork.ProcessingContext;
 import org.axonframework.messaging.eventhandling.EventMessage;
 import org.axonframework.messaging.eventhandling.conversion.EventConverter;
 
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.BiFunction;
@@ -89,28 +88,13 @@ public class SealedTypeEntityEvolver<E, S> implements EntityEvolvingComponent<E>
                                    EventConverter eventConverter) {
         this.sealedType = requireNonNull(sealedType, "The sealed type cannot be null.");
         requireNonNull(evolver, "The evolver cannot be null.");
-        requireNonNull(messageTypeResolver, "The message type resolver cannot be null.");
         requireNonNull(eventConverter, "The event converter cannot be null.");
-        List<Class<? extends S>> subtypes = ReflectionUtils.collectConcreteSealedTypes(sealedType);
-        if (subtypes.isEmpty()) {
-            throw new IllegalArgumentException("The type [" + sealedType.getName() + "] is not a sealed type.");
-        }
         Map<QualifiedName, EntityEvolver<E>> evolvers = new HashMap<>();
-        Map<QualifiedName, Class<?>> subtypeByName = new HashMap<>();
-        for (Class<? extends S> subtype : subtypes) {
-            QualifiedName name = messageTypeResolver.resolveOrThrow(subtype).qualifiedName();
-            Class<?> clashing = subtypeByName.put(name, subtype);
-            if (clashing != null) {
-                throw new AxonConfigurationException(
-                        "The subtypes [" + clashing.getName() + "] and [" + subtype.getName() + "] of the sealed type ["
-                                + sealedType.getName() + "] both resolve to the name [" + name.fullName() + "]."
-                                + " Give each type a distinct name, for example with @Event(name = ...)."
-                );
-            }
-            evolvers.put(name, (entity, event, context) -> evolver.apply(
-                    entity, event.payloadAs(subtype, eventConverter)
-            ));
-        }
+        SealedTypeNames.subtypesByName(sealedType, messageTypeResolver).forEach(
+                (name, subtype) -> evolvers.put(name, (entity, event, context) -> evolver.apply(
+                        entity, event.payloadAs(subtype, eventConverter)
+                ))
+        );
         this.delegate = new SimpleEntityEvolvingComponent<>(evolvers);
     }
 

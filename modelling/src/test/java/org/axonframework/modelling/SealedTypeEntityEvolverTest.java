@@ -285,7 +285,7 @@ class SealedTypeEntityEvolverTest {
                     Clashing.class, (account, event) -> account, RESOLVER, CONVERTER
             )).isInstanceOf(AxonConfigurationException.class)
               .hasMessageContaining(nameOf(First.Created.class).fullName())
-              .hasMessageContaining("@Event(name = ...)");
+              .hasMessageContaining("Give each type a distinct name");
         }
 
         @Test
