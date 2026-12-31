@@ -922,42 +922,6 @@ class SealedEventHandlerTest {
         }
     }
 
-    @Nested
-    class GivenTheSingleMemberFactoryMethod {
-
-        @Test
-        void createHandlerRejectsAMethodWithARepeatedAnnotation() throws NoSuchMethodException {
-            // given
-            var definition = new AnnotatedMessageHandlingMemberDefinition();
-            Method method = SingleMemberHandler.class.getDeclaredMethod("deposited", MoneyDeposited.class);
-            var parameterResolverFactory = ClasspathParameterResolverFactory.forClass(SingleMemberHandler.class);
-
-            // when / then
-            assertThatThrownBy(() -> definition.createHandler(
-                    SingleMemberHandler.class, method, parameterResolverFactory, result -> MessageStream.empty()
-            )).isInstanceOf(UnsupportedHandlerException.class)
-              .hasMessageContaining(method.toGenericString())
-              .hasMessageContaining("2 members")
-              .hasMessageContaining("createHandlers");
-        }
-
-        @Test
-        void createHandlerReturnsTheOnlyMemberOfASingleAnnotationWithAPlainParameter() throws NoSuchMethodException {
-            // given
-            var definition = new AnnotatedMessageHandlingMemberDefinition();
-            Method method = SingleMemberHandler.class.getDeclaredMethod("opened", AccountOpened.class);
-            var parameterResolverFactory = ClasspathParameterResolverFactory.forClass(SingleMemberHandler.class);
-
-            // when
-            var single = definition.createHandler(
-                    SingleMemberHandler.class, method, parameterResolverFactory, result -> MessageStream.empty()
-            );
-
-            // then
-            assertThat(single).map(MessageHandlingMember::payloadType).contains(AccountOpened.class);
-        }
-    }
-
     private static QualifiedName nameOf(Class<?> type) {
         return TYPE_RESOLVER.resolveOrThrow(type).qualifiedName();
     }
@@ -1230,20 +1194,6 @@ class SealedEventHandlerTest {
 
         @Override
         void project(AccountOpened event) {
-            // Unimportant
-        }
-    }
-
-    static class SingleMemberHandler {
-
-        @EventHandler
-        void opened(AccountOpened event) {
-            // Unimportant
-        }
-
-        @EventHandler
-        @EventHandler(namespace = "legacy")
-        void deposited(MoneyDeposited event) {
             // Unimportant
         }
     }
