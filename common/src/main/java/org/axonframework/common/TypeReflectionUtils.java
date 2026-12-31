@@ -25,6 +25,7 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.stream.IntStream;
 
 /**
@@ -138,13 +139,17 @@ public final class TypeReflectionUtils {
      *     void on(E value)                       // true, a subclass may be a Base<TextValue>
      * }
      * }</pre>
+     * It is only public because other modules of the framework need it.
      *
      * @param executable    the method or constructor declaring the parameter
      * @param parameterType the generic type of the parameter, as {@link Parameter#getParameterizedType()} returns it
      * @return {@code true} when the parameter may accept fewer subtypes than the erasure of its type has
+     * @throws NullPointerException when any of the arguments is {@code null}
      * @since 5.5.0
      */
     public static boolean mayNarrowErasure(Executable executable, Type parameterType) {
+        Objects.requireNonNull(executable, "The executable cannot be null.");
+        Objects.requireNonNull(parameterType, "The parameter type cannot be null.");
         if (parameterType instanceof TypeVariable<?> variable) {
             return !executable.equals(variable.getGenericDeclaration())
                     || variable.getBounds().length > 1

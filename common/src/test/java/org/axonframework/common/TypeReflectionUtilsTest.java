@@ -26,6 +26,7 @@ import java.util.Arrays;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * Test class validating {@link TypeReflectionUtils}.
@@ -53,6 +54,18 @@ class TypeReflectionUtilsTest {
         })
         void isTrueWhenASubtypeMayNotFit(String methodName) {
             assertThat(mayNarrow(methodName)).isTrue();
+        }
+
+        @Test
+        void rejectsMissingArguments() {
+            Method method = Parameters.class.getDeclaredMethods()[0];
+
+            assertThatThrownBy(() -> TypeReflectionUtils.mayNarrowErasure(null, String.class))
+                    .isInstanceOf(NullPointerException.class)
+                    .hasMessageContaining("executable");
+            assertThatThrownBy(() -> TypeReflectionUtils.mayNarrowErasure(method, null))
+                    .isInstanceOf(NullPointerException.class)
+                    .hasMessageContaining("parameter type");
         }
 
         private static boolean mayNarrow(String methodName) {
