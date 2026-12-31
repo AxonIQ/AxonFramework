@@ -76,7 +76,10 @@ public class SealedTypeEntityEvolver<E, S> implements EntityEvolvingComponent<E>
      *
      * @param sealedType          the sealed type whose concrete subtypes the {@code evolver} handles
      * @param evolver             the function evolving the entity for an event of one of the subtypes, typically
-     *                            switching over them. The entity is {@code null} while it does not exist yet
+     *                            switching over them. The entity is {@code null} while it does not exist yet,
+     *                            so an instance method, such as {@code Account::evolve}, needs an entity factory that
+     *                            creates the entity first. As in {@link PayloadBasedEntityEvolver}, the function gets
+     *                            no {@link ProcessingContext}: the new state depends on the entity and the event only
      * @param messageTypeResolver the resolver naming each subtype
      * @param eventConverter      the converter turning an event payload into the subtype registered for its name
      * @throws NullPointerException            when any of the arguments is {@code null}
@@ -87,7 +90,7 @@ public class SealedTypeEntityEvolver<E, S> implements EntityEvolvingComponent<E>
      *                                         {@code sealedType}
      */
     public SealedTypeEntityEvolver(Class<S> sealedType,
-                                   BiFunction<E, ? super S, E> evolver,
+                                   BiFunction<@Nullable E, ? super S, @Nullable E> evolver,
                                    MessageTypeResolver messageTypeResolver,
                                    EventConverter eventConverter) {
         this.sealedType = requireNonNull(sealedType, "The sealed type cannot be null.");
