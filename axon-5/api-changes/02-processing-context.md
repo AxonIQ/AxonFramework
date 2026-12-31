@@ -170,6 +170,31 @@ fails afterwards with a transient `ScopeAwareProviderNotReadyException`, so that
 deadline. Change the timeout with the `axon.deadline.scope-aware-provider-readiness-timeout` property, or a 
 `ScopeAwareProviderSettings` component without Spring.
 
+### EventScheduler
+
+The `EventScheduler` and its `SimpleEventScheduler`, `QuartzEventScheduler`, `JobRunrEventScheduler`,
+`DbSchedulerEventScheduler` and `AxonServerEventScheduler` implementations moved to `axoniq-legacy`, in their Axon
+Framework 4 packages, so the events an Axon Framework 4 application scheduled keep firing. Their builders changed where
+Axon Framework 5 forces it:
+
+| Axon Framework 4 builder method | Axoniq Framework 5 builder method |
+|---|---|
+| `eventBus(EventBus)` | `eventSink(EventSink)`; an Axon Framework 5 `EventBus` or `EventStore` is an `EventSink` |
+| `transactionManager(TransactionManager)` | `unitOfWorkFactory(UnitOfWorkFactory)`, required; not on the Axon Server scheduler |
+| `serializer(Serializer)`, `eventSerializer(Serializer)` on the Axon Server scheduler | `converter(Converter)`, required, without the XStream default of the Quartz and Axon Server schedulers |
+| | `messageTypeResolver(MessageTypeResolver)`, optional, defaulting to the `AnnotationMessageTypeResolver` |
+
+`Configuration#eventScheduler()` is gone; look the scheduler up with `configuration.getComponent(EventScheduler.class)`.
+As in Axon Framework 4, no event scheduler is registered by default; the Spring Boot auto-configuration registers the
+Axon Server, JobRunr or db-scheduler event scheduler, in that order of precedence. A Saga or any other message handler
+receives the `EventScheduler` component as a handler parameter; Saga fields are not injected.
+
+An event is scheduled when `schedule(..)` is called, not when the current `ProcessingContext` commits, and a rollback
+does not cancel it. `schedule(..)` and `reschedule(..)` are deprecated: they are kept so Axon Framework 4 applications
+keep running while migrating, not for new code. Schedule a message with a scheduler of your choice that dispatches it
+through the `EventGateway` or `CommandGateway` instead, as the Message Scheduling guide describes. Cancelling stays fully
+supported. The stored formats are unchanged; see [Stored Format Changes](10-stored-format-changes.md#event-schedulers).
+
 ### SagaStore
 
 The saga stores in `axoniq-legacy` are an exception worth calling out, because the opposite would be a reasonable

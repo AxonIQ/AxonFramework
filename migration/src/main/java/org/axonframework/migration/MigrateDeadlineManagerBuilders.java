@@ -114,6 +114,7 @@ public class MigrateDeadlineManagerBuilders extends Recipe {
     private static final String SPRING_BEAN_FQN = "org.springframework.context.annotation.Bean";
 
     private static final String CONVERTER_PARAMETERS_KEY = "converterParameters";
+    private static final String REMOVED_ARGUMENTS_KEY = "removedArguments";
     private static final String SERIALIZER_FQN = "org.axonframework.serialization.Serializer";
     private static final String QUALIFIER_FQN = "org.springframework.beans.factory.annotation.Qualifier";
     private static final String GENERAL_CONVERTER_FQN = "org.axonframework.conversion.GeneralConverter";
@@ -156,7 +157,8 @@ public class MigrateDeadlineManagerBuilders extends Recipe {
     @Override
     public String getDescription() {
         return "Removes the `spanFactory(..)` and `transactionManager(..)` calls from the builders of the Axon "
-                + "Framework 4 deadline managers. Replaces `serializer(JacksonSerializer.defaultSerializer())` with "
+                + "Framework 4 deadline managers, dropping a Spring `@Bean` method parameter that only fed one of "
+                + "them. Replaces `serializer(JacksonSerializer.defaultSerializer())` with "
                 + "`converter(new JacksonConverter())`, and `serializer(..)` on a Spring `@Bean` method parameter "
                 + "with `converter(..)` on the matching `EventConverter`, `MessageConverter` or `GeneralConverter` "
                 + "parameter, marking that statement to check the converter against the stored deadlines. Adds the "
@@ -193,7 +195,7 @@ public class MigrateDeadlineManagerBuilders extends Recipe {
                     maybeAddImport(UNIT_OF_WORK_FACTORY_FQN, null, false);
                     declaration = MethodParameters.append(declaration, false, UNIT_OF_WORK_FACTORY_FQN, parameter);
                 }
-                return declaration;
+                return removeUnusedParameters(getCursor(), declaration);
             }
 
             @Override
@@ -235,6 +237,7 @@ public class MigrateDeadlineManagerBuilders extends Recipe {
             private @Nullable J removeCall(J.MethodInvocation invocation) {
                 // The span factory types are not ported, so an import left unused would no longer compile.
                 REMOVED_ARGUMENT_TYPE_FQNS.forEach(this::maybeRemoveImport);
+                noteRemovedArgument(getCursor(), invocation);
                 if (getCursor().getParentTreeCursor().getValue() instanceof J.Block) {
                     // A call on a builder held in a variable is a statement of its own.
                     return null;
@@ -288,9 +291,13 @@ public class MigrateDeadlineManagerBuilders extends Recipe {
                 Cursor methodCursor = getCursor().dropParentUntil(J.MethodDeclaration.class::isInstance);
                 Map<String, String[]> converters =
                         methodCursor.computeMessageIfAbsent(CONVERTER_PARAMETERS_KEY, key -> new HashMap<>());
+                // Two serializer parameters may map to the same converter type: the second must not take the name
+                // the first was given.
+                Set<String> assigned = new HashSet<>();
+                converters.values().forEach(assignment -> assigned.add(assignment[1]));
                 String[] replacement = converters.computeIfAbsent(
                         argument.getSimpleName(),
-                        name -> new String[]{converter[0], unusedName(declaration, converter[1])}
+                        name -> new String[]{converter[0], unusedName(declaration, converter[1], assigned)}
                 );
                 maybeAddImport(replacement[0], null, false);
                 maybeRemoveImport(SERIALIZER_FQN);
@@ -405,7 +412,7 @@ public class MigrateDeadlineManagerBuilders extends Recipe {
         };
     }
 
-    private static J.@Nullable Identifier configurationVariable(List<? extends J> declarations) {
+    static J.@Nullable Identifier configurationVariable(List<? extends J> declarations) {
         J.Identifier found = null;
         for (J declaration : declarations) {
             if (declaration instanceof J.VariableDeclarations variables) {
@@ -423,7 +430,7 @@ public class MigrateDeadlineManagerBuilders extends Recipe {
      * Returns the last {@code Configuration} local declared in the given block before the given statement, unless it
      * is assigned again, which would keep a lambda holding the builder from capturing it.
      */
-    private static J.@Nullable Identifier configurationDeclaredBefore(J.Block block, J child) {
+    static J.@Nullable Identifier configurationDeclaredBefore(J.Block block, J child) {
         List<Statement> preceding = new ArrayList<>();
         for (Statement statement : block.getStatements()) {
             if (statement.getId().equals(child.getId())) {
@@ -452,14 +459,104 @@ public class MigrateDeadlineManagerBuilders extends Recipe {
         return assigned[0];
     }
 
-    private static boolean isSpringBean(J.MethodDeclaration declaration) {
+    /**
+     * Notes on the enclosing Spring {@code @Bean} method that the given call, about to be removed, passed one of the
+     * method's parameters, unless the method's own class calls it. {@link #removeUnusedParameters} drops the
+     * parameter once nothing else uses it, as its type, such as the Axon Framework 4 {@code TransactionManager}, may
+     * no longer exist.
+     *
+     * @param cursor the cursor of the call being removed
+     * @param call   the call being removed
+     */
+    static void noteRemovedArgument(Cursor cursor, J.MethodInvocation call) {
+        if (call.getArguments().size() != 1 || !(call.getArguments().getFirst() instanceof J.Identifier argument)) {
+            return;
+        }
+        Cursor methodCursor = cursor.dropParentUntil(value -> value instanceof J.MethodDeclaration
+                || value instanceof J.ClassDeclaration
+                || value == Cursor.ROOT_VALUE);
+        if (methodCursor.getValue() instanceof J.MethodDeclaration declaration
+                && isSpringBean(declaration)
+                && isParameter(declaration, argument.getSimpleName())
+                && !isCalledInItsClass(methodCursor, declaration)) {
+            Map<String, Integer> removed = methodCursor.computeMessageIfAbsent(REMOVED_ARGUMENTS_KEY,
+                                                                               key -> new HashMap<>());
+            removed.merge(argument.getSimpleName(), 1, Integer::sum);
+        }
+    }
+
+    /**
+     * Removes the parameters that {@link #noteRemovedArgument} noted for the given method, as far as the removed calls
+     * were their only use.
+     *
+     * @param cursor   the cursor of the method declaration, holding the original declaration
+     * @param migrated the method declaration after its body was migrated
+     * @return the migrated declaration without the parameters no longer used
+     */
+    static J.MethodDeclaration removeUnusedParameters(Cursor cursor, J.MethodDeclaration migrated) {
+        Map<String, Integer> removed = cursor.pollMessage(REMOVED_ARGUMENTS_KEY);
+        if (removed == null) {
+            return migrated;
+        }
+        J.MethodDeclaration original = cursor.getValue();
+        J.MethodDeclaration result = migrated;
+        for (Map.Entry<String, Integer> argument : removed.entrySet()) {
+            // The declaration itself is one use; the removed calls must account for all the others.
+            if (identifierCount(original, argument.getKey()) == 1 + argument.getValue()) {
+                result = MethodParameters.remove(result, argument.getKey());
+            }
+        }
+        return result;
+    }
+
+    /**
+     * Whether the class declaring the given method calls it or references it, as an inter-bean call in a Spring
+     * {@code @Configuration} class does. Such a call passes the parameter a removal would drop, so it would no longer
+     * compile. Callers in other classes are not searched; they are rare for a {@code @Bean} method.
+     */
+    private static boolean isCalledInItsClass(Cursor methodCursor, J.MethodDeclaration declaration) {
+        J.ClassDeclaration owner = methodCursor.firstEnclosing(J.ClassDeclaration.class);
+        if (owner == null) {
+            return false;
+        }
+        String name = declaration.getSimpleName();
+        boolean[] called = {false};
+        new JavaIsoVisitor<Integer>() {
+            @Override
+            public J.MethodInvocation visitMethodInvocation(J.MethodInvocation invocation, Integer p) {
+                if (name.equals(invocation.getSimpleName())) {
+                    called[0] = true;
+                }
+                return super.visitMethodInvocation(invocation, p);
+            }
+
+            @Override
+            public J.MemberReference visitMemberReference(J.MemberReference reference, Integer p) {
+                if (name.equals(reference.getReference().getSimpleName())) {
+                    called[0] = true;
+                }
+                return super.visitMemberReference(reference, p);
+            }
+        }.visit(owner, 0);
+        return called[0];
+    }
+
+    private static boolean isParameter(J.MethodDeclaration declaration, String name) {
+        return declaration.getParameters().stream().anyMatch(
+                parameter -> parameter instanceof J.VariableDeclarations variables
+                        && variables.getVariables().size() == 1
+                        && name.equals(variables.getVariables().getFirst().getSimpleName())
+        );
+    }
+
+    static boolean isSpringBean(J.MethodDeclaration declaration) {
         return declaration.getLeadingAnnotations().stream().anyMatch(annotation -> {
             String type = resolvedName(annotation.getType());
             return type != null ? SPRING_BEAN_FQN.equals(type) : "Bean".equals(annotation.getSimpleName());
         });
     }
 
-    private static boolean isUnitOfWorkFactoryType(TypeTree typeExpression) {
+    static boolean isUnitOfWorkFactoryType(TypeTree typeExpression) {
         String type = resolvedName(typeExpression.getType());
         if (type != null) {
             return UNIT_OF_WORK_FACTORY_FQN.equals(type);
@@ -470,8 +567,16 @@ public class MigrateDeadlineManagerBuilders extends Recipe {
                 && "UnitOfWorkFactory".equals(fieldAccess.getSimpleName());
     }
 
-    private static String unusedName(J.MethodDeclaration declaration, String base) {
-        Set<String> names = new HashSet<>();
+    static String unusedName(J.MethodDeclaration declaration, String base) {
+        return unusedName(declaration, base, Set.of());
+    }
+
+    /**
+     * Returns the given base name, or the base name with the lowest numeric suffix from 2, that no identifier of the
+     * given method and none of the given reserved names uses.
+     */
+    static String unusedName(J.MethodDeclaration declaration, String base, Set<String> reserved) {
+        Set<String> names = new HashSet<>(reserved);
         new JavaIsoVisitor<Integer>() {
             @Override
             public J.Identifier visitIdentifier(J.Identifier identifier, Integer p) {
@@ -491,7 +596,7 @@ public class MigrateDeadlineManagerBuilders extends Recipe {
      * that is declared and used once counts two. A shadowing variable or a field of that name counts as well; the name
      * of an invoked method, such as {@code serializer(..)} itself, does not.
      */
-    private static int identifierCount(J.MethodDeclaration declaration, String name) {
+    static int identifierCount(J.MethodDeclaration declaration, String name) {
         int[] count = {0};
         new JavaIsoVisitor<Integer>() {
             @Override
@@ -507,7 +612,7 @@ public class MigrateDeadlineManagerBuilders extends Recipe {
         return count[0];
     }
 
-    private static J.@Nullable VariableDeclarations serializerParameter(J.MethodDeclaration declaration,
+    static J.@Nullable VariableDeclarations serializerParameter(J.MethodDeclaration declaration,
                                                                        String name) {
         for (Statement parameter : declaration.getParameters()) {
             if (parameter instanceof J.VariableDeclarations variables
@@ -538,7 +643,7 @@ public class MigrateDeadlineManagerBuilders extends Recipe {
      * than a {@code @Qualifier} naming one of the serializer beans of Axon Framework 4 Spring Boot. Without a
      * qualifier, the parameter received the primary, general serializer.
      */
-    private static String @Nullable [] converterSucceeding(J.VariableDeclarations parameter) {
+    static String @Nullable [] converterSucceeding(J.VariableDeclarations parameter) {
         List<J.Annotation> annotations = parameter.getLeadingAnnotations();
         if (annotations.isEmpty()) {
             return new String[]{GENERAL_CONVERTER_FQN, "generalConverter"};
@@ -575,7 +680,7 @@ public class MigrateDeadlineManagerBuilders extends Recipe {
         return argument instanceof J.Literal literal && literal.getValue() instanceof String value ? value : null;
     }
 
-    private static J.Identifier parameterReference(String name) {
+    static J.Identifier parameterReference(String name) {
         return new J.Identifier(Tree.randomId(), Space.EMPTY, Markers.EMPTY, List.of(), name,
                                 JavaType.ShallowClass.build(UNIT_OF_WORK_FACTORY_FQN), null);
     }
@@ -604,7 +709,7 @@ public class MigrateDeadlineManagerBuilders extends Recipe {
                 && managerOfTypeReference(invocation.getSelect()) != null;
     }
 
-    private static J.MethodInvocation unitOfWorkFactoryCall(J.MethodInvocation builder, Space before,
+    static J.MethodInvocation unitOfWorkFactoryCall(J.MethodInvocation builder, Space before,
                                                             Expression factory) {
         J.Identifier name = new J.Identifier(Tree.randomId(), Space.EMPTY, Markers.EMPTY, List.of(),
                                              UNIT_OF_WORK_FACTORY_METHOD, null, null);
@@ -688,7 +793,7 @@ public class MigrateDeadlineManagerBuilders extends Recipe {
      * {@code JacksonSerializer} with its default {@code ObjectMapper}, whose stored deadlines a default
      * {@code JacksonConverter} reads.
      */
-    private static boolean isDefaultJacksonSerializer(Expression serializer) {
+    static boolean isDefaultJacksonSerializer(Expression serializer) {
         if (!(serializer instanceof J.MethodInvocation invocation) || hasArguments(invocation)) {
             return false;
         }
@@ -781,7 +886,7 @@ public class MigrateDeadlineManagerBuilders extends Recipe {
         return marked[0];
     }
 
-    private static Set<String> chainedMethodNames(J.MethodInvocation invocation) {
+    static Set<String> chainedMethodNames(J.MethodInvocation invocation) {
         Set<String> names = new HashSet<>();
         Expression current = invocation;
         while (current instanceof J.MethodInvocation chained) {
@@ -796,7 +901,7 @@ public class MigrateDeadlineManagerBuilders extends Recipe {
      * callers fall back to the simple name only in that case, so a user type that happens to share a simple name with
      * an Axon type is not mistaken for it.
      */
-    private static @Nullable String resolvedName(@Nullable JavaType javaType) {
+    static @Nullable String resolvedName(@Nullable JavaType javaType) {
         JavaType.FullyQualified type = TypeUtils.asFullyQualified(javaType);
         return type == null || type instanceof JavaType.Unknown ? null : type.getFullyQualifiedName();
     }
@@ -804,7 +909,7 @@ public class MigrateDeadlineManagerBuilders extends Recipe {
     /**
      * Prepends the TODO line comment to the element's prefix, keeping the element on its original indent below it.
      */
-    private static <T extends J> T mark(T element, String marker, String todo) {
+    static <T extends J> T mark(T element, String marker, String todo) {
         Space prefix = element.getPrefix();
         for (Comment comment : prefix.getComments()) {
             if (comment instanceof TextComment text && text.getText().contains(marker)) {

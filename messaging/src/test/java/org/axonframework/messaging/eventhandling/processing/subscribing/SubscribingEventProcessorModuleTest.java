@@ -48,6 +48,8 @@ import org.axonframework.messaging.eventhandling.conversion.EventConverter;
 import org.axonframework.messaging.eventhandling.processing.errorhandling.ErrorHandler;
 import org.axonframework.messaging.eventhandling.processing.errorhandling.PropagatingErrorHandler;
 import org.junit.jupiter.api.*;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.time.Duration;
 import java.util.List;
@@ -97,6 +99,44 @@ class SubscribingEventProcessorModuleTest {
     class LifecycleManagementTest {
 
         @Test
+        void registeringABuiltModuleDoesNotInvokeBuildOfASubclassAgain() {
+            // given
+            AtomicInteger buildInvocations = new AtomicInteger();
+            var module = new SubscribingEventProcessorModule("test-processor") {
+                @Override
+                public SubscribingEventProcessorModule build() {
+                    buildInvocations.incrementAndGet();
+                    return super.build();
+                }
+            };
+            module.eventHandlingComponents(singleTestEventHandlingComponent())
+                  .customized((cfg, c) -> c.eventSource(new SimpleEventBus()));
+            module.build();
+            var configurer = MessagingConfigurer.create();
+            configurer.componentRegistry(cr -> cr.registerModule(module));
+
+            // when
+            configurer.build();
+
+            // then
+            assertThat(buildInvocations).hasValue(1);
+        }
+
+        @Test
+        void moduleWithoutEventHandlingComponentsFailsNamingTheModule() {
+            // given
+            var module = new SubscribingEventProcessorModule("test-processor");
+            var configurer = MessagingConfigurer.create();
+            configurer.componentRegistry(cr -> cr.registerModule(module));
+
+            // when / then
+            assertThatThrownBy(configurer::build)
+                    .isInstanceOf(AxonConfigurationException.class)
+                    .hasMessageContaining("The event handling components must be provided")
+                    .hasMessageContaining("EventProcessor[test-processor]");
+        }
+
+        @Test
         void registeredOnConfigurerShouldStartAndStopProcessorWithLifecycleHooks() {
             String processorName = "test-processor";
             SubscribingEventProcessorModule module = minimalProcessorModule(processorName);
@@ -143,6 +183,141 @@ class SubscribingEventProcessorModuleTest {
 
     @Nested
     class EventHandlingTest {
+
+        @Test
+        void moduleRegisteredWithoutInvokingBuildHandlesEvents() {
+            // given
+            SimpleEventBus eventSource = new SimpleEventBus();
+            RecordingEventHandlingComponent component = simpleRecordingTestComponent();
+            var configurer = MessagingConfigurer.create();
+            configurer.componentRegistry(cr -> cr.registerModule(
+                    EventProcessorModule.subscribing("test-processor")
+                                        .eventHandlingComponents(components -> components.declarative(
+                                                "component", cfg -> component
+                                        ))
+                                        .customized((cfg, c) -> c.eventSource(eventSource))
+            ));
+            var configuration = configurer.build();
+            configuration.start();
+
+            try {
+                // when
+                EventMessage event = EventTestUtils.asEventMessage("test-event");
+                FutureUtils.joinAndUnwrap(eventSource.publish(null, event));
+
+                // then
+                await().atMost(Duration.ofSeconds(1))
+                       .untilAsserted(() -> assertThat(component.handled(event)).isTrue());
+            } finally {
+                configuration.shutdown();
+            }
+        }
+
+        @Test
+        void moduleBuiltMoreThanOnceInvokesInterceptorsOncePerEvent() {
+            // given
+            SimpleEventBus eventSource = new SimpleEventBus();
+            RecordingEventHandlingComponent component = simpleRecordingTestComponent();
+            AtomicInteger interceptorInvocations = new AtomicInteger();
+            var module = EventProcessorModule
+                    .subscribing("test-processor")
+                    .eventHandlingComponents(components -> components.declarative("component", cfg -> component))
+                    .customized((cfg, c) -> c.eventSource(eventSource)
+                                             .withInterceptor((message, context, chain) -> {
+                                                 interceptorInvocations.incrementAndGet();
+                                                 return chain.proceed(message, context);
+                                             }))
+                    .build();
+            var configurer = MessagingConfigurer.create();
+            // the configurer builds the module again
+            configurer.eventProcessing(ep -> ep.subscribing(processors -> processors.processor(module)));
+            var configuration = configurer.build();
+            configuration.start();
+
+            try {
+                // when
+                EventMessage event = EventTestUtils.asEventMessage("test-event");
+                FutureUtils.joinAndUnwrap(eventSource.publish(null, event));
+
+                // then
+                await().atMost(Duration.ofSeconds(1))
+                       .untilAsserted(() -> assertThat(component.handled(event)).isTrue());
+                assertThat(interceptorInvocations).hasValue(1);
+            } finally {
+                configuration.shutdown();
+            }
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"component", "other-component"})
+        void eventHandlingComponentsReplacedAfterBuildHandleEvents(String replacementName) {
+            // given
+            SimpleEventBus eventSource = new SimpleEventBus();
+            RecordingEventHandlingComponent replaced = simpleRecordingTestComponent();
+            RecordingEventHandlingComponent replacement = simpleRecordingTestComponent();
+            var module = EventProcessorModule
+                    .subscribing("test-processor")
+                    .eventHandlingComponents(components -> components.declarative("component", cfg -> replaced))
+                    .customized((cfg, c) -> c.eventSource(eventSource))
+                    .build();
+            module.eventHandlingComponents(components -> components.declarative(replacementName, cfg -> replacement));
+            var configurer = MessagingConfigurer.create();
+            configurer.componentRegistry(cr -> cr.registerModule(module));
+            var configuration = configurer.build();
+            configuration.start();
+
+            try {
+                // when
+                EventMessage event = EventTestUtils.asEventMessage("test-event");
+                FutureUtils.joinAndUnwrap(eventSource.publish(null, event));
+
+                // then
+                await().atMost(Duration.ofSeconds(1))
+                       .untilAsserted(() -> assertThat(replacement.handled(event)).isTrue());
+                assertThat(replaced.recorded()).isEmpty();
+            } finally {
+                configuration.shutdown();
+            }
+        }
+
+        @ParameterizedTest
+        @ValueSource(strings = {"component", "other-component"})
+        void eventHandlingComponentsReplacedBetweenTwoBuildsHandleEvents(String replacementName) {
+            // given
+            SimpleEventBus eventSource = new SimpleEventBus();
+            RecordingEventHandlingComponent replaced = simpleRecordingTestComponent();
+            RecordingEventHandlingComponent replacement = simpleRecordingTestComponent();
+            AtomicInteger interceptorInvocations = new AtomicInteger();
+            var module = EventProcessorModule
+                    .subscribing("test-processor")
+                    .eventHandlingComponents(components -> components.declarative("component", cfg -> replaced))
+                    .customized((cfg, c) -> c.eventSource(eventSource)
+                                             .withInterceptor((message, context, chain) -> {
+                                                 interceptorInvocations.incrementAndGet();
+                                                 return chain.proceed(message, context);
+                                             }))
+                    .build();
+            module.eventHandlingComponents(components -> components.declarative(replacementName, cfg -> replacement));
+            var configurer = MessagingConfigurer.create();
+            // the configurer builds the module again
+            configurer.eventProcessing(ep -> ep.subscribing(processors -> processors.processor(module)));
+            var configuration = configurer.build();
+            configuration.start();
+
+            try {
+                // when
+                EventMessage event = EventTestUtils.asEventMessage("test-event");
+                FutureUtils.joinAndUnwrap(eventSource.publish(null, event));
+
+                // then
+                await().atMost(Duration.ofSeconds(1))
+                       .untilAsserted(() -> assertThat(replacement.handled(event)).isTrue());
+                assertThat(replaced.recorded()).isEmpty();
+                assertThat(interceptorInvocations).hasValue(1);
+            } finally {
+                configuration.shutdown();
+            }
+        }
 
         @Test
         void shouldHandleTheEventInEachEventHandlingComponentIfPublishProcessingContextIsNull() {
@@ -829,8 +1004,8 @@ class SubscribingEventProcessorModuleTest {
 
     private static void awaitProcessorIsStarted(AxonConfiguration configuration, String processorName) {
         await().atMost(Duration.ofSeconds(1))
-               .untilAsserted(() -> processor(configuration,
-                                              processorName).ifPresent(p -> assertThat(p.isRunning()).isTrue()));
+               .untilAsserted(() -> assertThat(processor(configuration, processorName))
+                       .hasValueSatisfying(p -> assertThat(p.isRunning()).isTrue()));
     }
 
     private @NonNull

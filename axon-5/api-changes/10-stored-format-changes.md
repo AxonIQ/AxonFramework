@@ -3,7 +3,7 @@
 > Part of the Axon Framework 4→5 migration guide.
 > Covers: database schema changes that require migration scripts.
 > Sections: JPA event entry rename (`domain_event_entry` → `aggregate_event_entry`) and column renames,
-> Dead Letter table column renames (JPA and JDBC), the unchanged deadline job layout
+> Dead Letter table column renames (JPA and JDBC), the unchanged deadline and scheduled event job layouts
 > (JobRunr, Quartz, db-scheduler), and TokenStore new `mask` column.
 
 Stored Format Changes
@@ -105,6 +105,28 @@ Further differences when reading a job:
 
 `axoniq-legacy` manages its own versions of Quartz, JobRunr and db-scheduler. Both Axon Framework versions share the
 scheduler library's own store during a rolling upgrade, so run the same library version on all nodes.
+
+## Event Schedulers
+
+The Quartz, JobRunr and db-scheduler event schedulers in `axoniq-legacy` keep the Axon Framework 4.13 job layout, as
+the deadline managers do: every Quartz `JobDataMap` key, the JobRunr job signature, and the db-scheduler task name and
+task data classes (`DbSchedulerBinaryEventData`, `DbSchedulerHumanReadableEventData`) are unchanged, and the schedule
+tokens keep their `serialVersionUID`s. Events that Axon Framework 4 scheduled therefore fire without migration, and
+during a rolling upgrade Axon Framework 4 and Axon Framework 5 nodes fire and cancel each other's jobs. Axon Server fires
+the events it holds itself; the Axon Server event scheduler only writes new schedules.
+
+The payload and metadata are read and written with the `Converter` given to the scheduler's builder, which has to match
+the `Serializer` the Axon Framework 4 event scheduler used, as described for [deadlines](#deadlines). The Quartz and
+Axon Server event schedulers defaulted to an `XStreamSerializer`, so their jobs need an `XStreamConverter`. Metadata
+values become strings, as for deadlines.
+
+A payload type name that does not resolve to a class, such as a class that was renamed or removed, fails firing with a
+`SchedulingException`, so the scheduling library retries the job instead of publishing an event no handler knows. Keep
+the payload classes of scheduled events until those events have fired.
+
+A custom Quartz `EventJobDataBinder` implements a changed contract: `JobDataMap toJobData(EventMessage)` and
+`ScheduledEvent fromJobData(JobDataMap)` replace `JobDataMap toJobData(Object)` and `Object fromJobData(JobDataMap)`.
+Keep the job data keys it writes, so the jobs Axon Framework 4 stored still load.
 
 ## TokenStore
 

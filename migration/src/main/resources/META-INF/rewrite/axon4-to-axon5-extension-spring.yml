@@ -166,10 +166,12 @@ recipeList:
   # Note: AF4's `SerializerType` enum had `XSTREAM` and `JAVA` values which
   # do not exist in AF5's `ConverterType`. The values are left untouched so
   # the resulting startup failure surfaces the choice to the developer
-  # instead of silently swapping converters.
+  # instead of silently swapping converters; the recipe below adds a
+  # `# TODO(axon4to5): ...` marker above those entries.
   - org.openrewrite.java.spring.ChangeSpringPropertyKey:
       oldPropertyKey: axon.serializer
       newPropertyKey: axon.converter
+  - org.axonframework.migration.AnnotateUnsupportedConverterProperty
 
   # AF4's `axon.eventhandling.processors.<group>.sequencing-policy` property
   # still applies in AF5, but only to pooled streaming event processors.

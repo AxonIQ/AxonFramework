@@ -355,7 +355,8 @@ public interface ComponentRegistry extends DescribableComponent {
     }
 
     /**
-     * Registers an {@link ConfigurationEnhancer} with this {@code ComponentRegistry}.
+     * Registers a {@link ConfigurationEnhancer} with this {@code ComponentRegistry} under the enhancer's fully
+     * qualified class name.
      * <p>
      * An {@code enhancer} is able to invoke <em>any</em> of the methods on this {@code ComponentRegistry}, allowing it
      * to add (sensible) defaults, decorate {@link Component components}, or replace components entirely.
@@ -365,13 +366,44 @@ public interface ComponentRegistry extends DescribableComponent {
      * creates its {@link Configuration}.
      * <p>
      * When multiple enhancers have been provided, their {@link ConfigurationEnhancer#order()} dictates the enhancement
-     * order. For enhancer with the same order, the order of execution is undefined.
+     * order. For enhancers with the same order, the order of execution is undefined.
+     * <p>
+     * Registering an enhancer of the same class again replaces the earlier registration. To register multiple enhancers
+     * of the same type or to target a specific key, use {@link #registerEnhancer(String, ConfigurationEnhancer)}
+     * instead.
      *
      * @param enhancer The configuration enhancer to enhance ComponentRegistry during
      *                 {@link ApplicationConfigurer#build()}.
      * @return The current instance of the {@code Configurer} for a fluent API.
      */
     ComponentRegistry registerEnhancer(ConfigurationEnhancer enhancer);
+
+    /**
+     * Registers a {@link ConfigurationEnhancer} with this {@code ComponentRegistry} under the given {@code name}.
+     * <p>
+     * Use {@link #registerEnhancer(ConfigurationEnhancer)} when no custom name is needed. Providing an explicit
+     * {@code name} allows registering multiple enhancers of the same type under distinct names, or replacing a
+     * previously registered enhancer (including one loaded via {@link java.util.ServiceLoader}) by registering under
+     * its existing key.
+     * <p>
+     * An enhancer's {@link ConfigurationEnhancer#enhance(ComponentRegistry)} method is invoked during the
+     * initialization phase when all components have been defined, ordered by {@link ConfigurationEnhancer#order()}.
+     *
+     * @param name     the non-empty name under which to register the {@code enhancer}
+     * @param enhancer the configuration enhancer to enhance this {@code ComponentRegistry} during
+     *                 {@link ApplicationConfigurer#build()}
+     * @return the current instance of the {@code ComponentRegistry} for a fluent API
+     * @throws IllegalArgumentException      if {@code name} is {@code null} or empty
+     * @throws NullPointerException          if {@code enhancer} is {@code null}
+     * @throws UnsupportedOperationException if this {@code ComponentRegistry} does not support registering enhancers
+     *                                       by name
+     * @since 5.5.0
+     */
+    default ComponentRegistry registerEnhancer(String name, ConfigurationEnhancer enhancer) {
+        throw new UnsupportedOperationException(
+                "Registering a ConfigurationEnhancer by name is not supported by this ComponentRegistry."
+        );
+    }
 
     /**
      * Registers a {@link Module} with this registry.

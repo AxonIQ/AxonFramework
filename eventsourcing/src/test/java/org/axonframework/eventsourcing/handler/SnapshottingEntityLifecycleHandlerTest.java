@@ -246,6 +246,11 @@ class SnapshottingEntityLifecycleHandlerTest {
             SnapshotStore formerNameStore = new SnapshotStore() {
 
                 @Override
+                public @Nullable Converter converter() {
+                    return null;
+                }
+
+                @Override
                 public CompletableFuture<Void> store(QualifiedName qualifiedName, Object identifier,
                                                      Snapshot snapshot, @Nullable ProcessingContext context) {
                     return CompletableFuture.completedFuture(null);
@@ -378,6 +383,31 @@ class SnapshottingEntityLifecycleHandlerTest {
             source(matchHandler);
 
             assertThat(storedSnapshot()).isNotNull();
+        }
+
+        @Test
+        void noSnapshotStoredWhileEntityIsStillAbsentAfterItsEvents() {
+            // given events for an entity whose static event sourcing handlers decline to create it
+            SnapshottingEntityLifecycleHandler<String, Account> absentEntityHandler =
+                new SnapshottingEntityLifecycleHandler<>(
+                    eventStore,
+                    (id, ctx) -> EventCriteria.havingTags(Tag.of("account", id)),
+                    new AnnotationBasedTagResolver(),
+                    new InitializingEntityEvolver<>((id, msg, ctx) -> null, (entity, event, ctx) -> entity),
+                    SnapshotPolicy.whenEventMatches(msg -> true),
+                    ACCOUNT_TYPE,
+                    CONVERTER,
+                    Account.class,
+                    snapshotStore
+                );
+            publish(new AccountCreated(ACCOUNT_ID, "Alice"), new FundsDeposited(ACCOUNT_ID, 100));
+
+            // when
+            Account sourced = source(absentEntityHandler);
+
+            // then the absent entity is returned and nothing is snapshotted
+            assertThat(sourced).isNull();
+            assertThat(snapshotStore.load(ACCOUNT_TYPE.qualifiedName(), ACCOUNT_ID, null).join()).isNull();
         }
 
         @Test
@@ -575,6 +605,11 @@ class SnapshottingEntityLifecycleHandlerTest {
 
     private static SnapshotStore snapshotStoreStoring(Supplier<CompletableFuture<Void>> storeResult) {
         return new SnapshotStore() {
+            @Override
+            public @Nullable Converter converter() {
+                return null;
+            }
+
             @Override
             public CompletableFuture<Void> store(QualifiedName qualifiedName, Object identifier, Snapshot snapshot,
                                                  @Nullable ProcessingContext context) {

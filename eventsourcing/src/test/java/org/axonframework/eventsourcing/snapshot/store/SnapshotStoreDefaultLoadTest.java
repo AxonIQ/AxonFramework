@@ -17,6 +17,7 @@
 package org.axonframework.eventsourcing.snapshot.store;
 
 import org.axonframework.common.infra.ComponentDescriptor;
+import org.axonframework.conversion.Converter;
 import org.axonframework.eventsourcing.eventstore.Position;
 import org.axonframework.eventsourcing.snapshot.api.Snapshot;
 import org.axonframework.eventsourcing.snapshot.api.SnapshotMatch;
@@ -132,6 +133,11 @@ class SnapshotStoreDefaultLoadTest {
 
         void put(QualifiedName name, Snapshot snapshot) {
             snapshots.put(name, snapshot);
+        }
+
+        @Override
+        public @Nullable Converter converter() {
+            return null;
         }
 
         @Override
