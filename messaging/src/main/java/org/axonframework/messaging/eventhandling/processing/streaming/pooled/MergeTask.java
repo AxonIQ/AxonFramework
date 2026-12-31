@@ -64,7 +64,7 @@ class MergeTask extends CoordinatorTask {
     private final TokenStore tokenStore;
     private final UnitOfWorkFactory unitOfWorkFactory;
     private final Map<Integer, Instant> releasesDeadlines;
-    private volatile @Nullable Segment processedSegment;
+    private @Nullable Segment processedSegment;
     @Deprecated(forRemoval = true, since = "5.2.0")
     private final Clock clock;
 

@@ -398,7 +398,8 @@ public class MigrateAxonTestFixtureFluentApi extends Recipe {
                 if (!(sourceFile instanceof JavaSourceFile javaSource)) {
                     return false;
                 }
-                Boolean cached = getCursor().getRoot().getMessage(SAGA_FIXTURE_MESSAGE);
+                Cursor sourceCursor = getCursor().dropParentUntil(SourceFile.class::isInstance);
+                Boolean cached = sourceCursor.getMessage(SAGA_FIXTURE_MESSAGE);
                 if (cached != null) {
                     return cached;
                 }
@@ -409,7 +410,7 @@ public class MigrateAxonTestFixtureFluentApi extends Recipe {
                                      .anyMatch(type -> type != null
                                              && SAGA_FIXTURE_PACKAGE.equals(type.getPackageName()))
                         || referencesSagaFixturePackage(javaSource);
-                getCursor().getRoot().putMessage(SAGA_FIXTURE_MESSAGE, uses);
+                sourceCursor.putMessage(SAGA_FIXTURE_MESSAGE, uses);
                 return uses;
             }
 

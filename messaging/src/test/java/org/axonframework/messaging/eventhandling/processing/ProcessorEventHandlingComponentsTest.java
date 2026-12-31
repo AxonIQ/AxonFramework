@@ -19,6 +19,7 @@ package org.axonframework.messaging.eventhandling.processing;
 import org.axonframework.messaging.core.Context;
 import org.axonframework.messaging.core.LegacyResources;
 import org.axonframework.messaging.core.MessageStream;
+import org.axonframework.messaging.core.MessageType;
 import org.axonframework.messaging.core.QualifiedName;
 import org.axonframework.messaging.core.SimpleEntry;
 import org.axonframework.messaging.core.sequencing.SequencingPolicy;
@@ -28,6 +29,9 @@ import org.axonframework.messaging.eventhandling.EventMessage;
 import org.axonframework.messaging.eventhandling.EventTestUtils;
 import org.axonframework.messaging.eventhandling.RecordingEventHandlingComponent;
 import org.axonframework.messaging.eventhandling.SimpleEventHandlingComponent;
+import org.axonframework.messaging.eventhandling.replay.GenericResetContext;
+import org.axonframework.messaging.eventhandling.replay.ResetContext;
+import org.axonframework.messaging.eventhandling.replay.ResetHandler;
 import org.axonframework.messaging.eventhandling.processing.streaming.segmenting.Segment;
 import org.axonframework.messaging.eventhandling.processing.streaming.token.GlobalSequenceTrackingToken;
 import org.axonframework.messaging.eventhandling.processing.streaming.token.TrackingToken;
@@ -37,9 +41,12 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * Test class validating the {@link ProcessorEventHandlingComponents} event handling behaviour.
@@ -190,6 +197,37 @@ class ProcessorEventHandlingComponentsTest {
             assertThat(capturedContext.get().getResource(batchKey)).isEqualTo("batch-value");
             assertThat(capturedContext.get().getResource(TrackingToken.RESOURCE_KEY))
                     .isEqualTo(perEventToken);
+        }
+    }
+
+    @Nested
+    class WhenResetting {
+
+        @Test
+        void laterComponentIsNotResetWhenAnEarlierComponentsResetHandlerThrows() {
+            // given
+            AtomicBoolean laterComponentReset = new AtomicBoolean();
+            SimpleEventHandlingComponent failing = SimpleEventHandlingComponent.create("failing");
+            failing.subscribe((ResetHandler) (resetContext, context) -> {
+                throw new IllegalStateException("boom");
+            });
+            SimpleEventHandlingComponent later = SimpleEventHandlingComponent.create("later");
+            later.subscribe((ResetHandler) (resetContext, context) -> {
+                laterComponentReset.set(true);
+                return MessageStream.empty();
+            });
+            ProcessorEventHandlingComponents testSubject =
+                    new ProcessorEventHandlingComponents(List.of(failing, later));
+            ResetContext resetContext = new GenericResetContext(new MessageType(String.class), "reset-payload");
+
+            // when
+            var result = UnitOfWorkTestUtils.aUnitOfWork()
+                                            .executeWithResult(ctx -> testSubject.handleReset(resetContext, ctx));
+
+            // then
+            assertThatThrownBy(() -> result.orTimeout(2, TimeUnit.SECONDS).join())
+                    .hasRootCauseMessage("boom");
+            assertThat(laterComponentReset).isFalse();
         }
     }
 

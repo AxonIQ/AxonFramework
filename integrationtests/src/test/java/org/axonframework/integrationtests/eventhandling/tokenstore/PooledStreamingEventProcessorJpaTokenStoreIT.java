@@ -48,6 +48,7 @@ import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Queue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentLinkedQueue;
@@ -71,6 +72,7 @@ class PooledStreamingEventProcessorJpaTokenStoreIT {
 
     private static final String PROCESSOR_NAME = "fresh-processor";
     private static final String GRPC_THREAD_NAME = "axon-server-grpc-callback";
+    private static final Map<Object, Object> NO_PROPERTIES = Map.of();
 
     private EntityManagerFactory entityManagerFactory;
     private ThreadBoundEntityManagerProvider entityManagerProvider;
@@ -153,7 +155,7 @@ class PooledStreamingEventProcessorJpaTokenStoreIT {
     }
 
     private long persistedSegmentCount() {
-        EntityManager entityManager = entityManagerFactory.createEntityManager();
+        EntityManager entityManager = entityManagerFactory.createEntityManager(NO_PROPERTIES);
         try {
             return entityManager.createQuery(
                                          "SELECT COUNT(t) FROM TokenEntry t WHERE t.processorName = :processorName",
@@ -183,7 +185,7 @@ class PooledStreamingEventProcessorJpaTokenStoreIT {
         public EntityManager getEntityManager() {
             EntityManager entityManager = threadEntityManager.get();
             if (entityManager == null || !entityManager.isOpen()) {
-                entityManager = entityManagerFactory.createEntityManager();
+                entityManager = entityManagerFactory.createEntityManager(NO_PROPERTIES);
                 threadEntityManager.set(entityManager);
                 created.add(entityManager);
             }

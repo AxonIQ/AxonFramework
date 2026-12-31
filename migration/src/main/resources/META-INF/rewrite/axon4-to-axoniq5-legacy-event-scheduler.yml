@@ -1,0 +1,109 @@
+#
+# Copyright (c) 2010-2026. Axon Framework
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#    http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#
+
+# Axon Framework 4 event schedulers: `EventScheduler` and its Simple, Quartz,
+# JobRunr, db-scheduler and Axon Server implementations, kept running on the
+# Axoniq commercial `axoniq-legacy` module (`io.axoniq.framework:axoniq-legacy`),
+# with `StubEventScheduler` in its test fixtures
+# (`io.axoniq.framework:axoniq-legacy-test`). The scheduler types keep their
+# Axon Framework 4 packages there (the free leg's package moves exclude them),
+# so the recipe changes call sites only where Axon Framework 5 forces it:
+#
+# - Sagas: a private `EventScheduler` field, which the legacy module does not
+#   inject, moves into a parameter of the handlers that use it.
+# - Event scheduler configuration: the builders take an `EventSink`, a
+#   `UnitOfWorkFactory` and a `Converter` in place of an `EventBus`, a
+#   `TransactionManager` and a `Serializer`, and `Configuration#eventScheduler()`
+#   gives way to a component lookup.
+# - Quartz: custom job data binders implement a changed contract.
+#
+# An aggregate command handler taking an `EventScheduler` keeps working once
+# the scheduler is registered as the `EventScheduler` component, and
+# `SagaTestFixture` keeps its scheduled event assertions, so neither changes.
+# Scheduling calls stay as they are: `schedule(..)` and `reschedule(..)` are
+# deprecated, but which scheduler replaces them is the application's choice.
+#
+# What cannot be inferred at the call site is kept and marked with a
+# `TODO(axon4to5)` comment. Free Axon Framework 5 has no event scheduler, so
+# this recipe only runs from `UpgradeAxon4ToAxoniq5`, through
+# `Axon4ToAxoniq5Legacy`, before the free leg renames the Axon Framework 4
+# types. It adds the dependencies it needs itself, so it can also run on its
+# own.
+
+---
+type: specs.openrewrite.org/v1beta/recipe
+name: io.axoniq.framework.migration.Axon4ToAxoniq5LegacyEventScheduler
+displayName: Migrate Axon Framework 4 event schedulers to Axoniq Framework 5
+description: >-
+  Keeps Axon Framework 4 event schedulers running on the Axoniq Framework
+  legacy module. Adds `io.axoniq.framework:axoniq-legacy` when event scheduler
+  types are used, and `io.axoniq.framework:axoniq-legacy-test` when
+  `StubEventScheduler` is used. Moves a Saga's private `EventScheduler` field
+  into a parameter of the handlers that use it. Renames `eventBus(..)` to
+  `eventSink(..)` and removes `transactionManager(..)` on the event scheduler
+  builders, adds the required `unitOfWorkFactory(..)` from an Axon Framework 4
+  `Configuration` in scope or a `UnitOfWorkFactory` parameter of a Spring
+  `@Bean` method, and replaces a default Jackson `serializer(..)` or
+  `eventSerializer(..)` with `converter(..)`, as well as a serializer `@Bean`
+  method parameter with the matching converter parameter, marked to check it
+  against the events already scheduled. Replaces `Configuration#eventScheduler()`
+  with a component lookup. Leaves a `TODO(axon4to5)` marker where the change
+  depends on the application: a `unitOfWorkFactory(..)` with neither in reach,
+  a converter it cannot infer, including the XStream default of the Quartz and
+  Axon Server event schedulers, and Quartz job data binders, whose contract
+  changed.
+recipeList:
+  # `onlyIfUsing` evaluates the AF4-typed source model before source rewrites run.
+  - org.openrewrite.java.dependencies.AddDependency:
+      groupId: io.axoniq.framework
+      artifactId: axoniq-legacy
+      version: ${axoniq.version}
+      onlyIfUsing: org.axonframework.eventhandling.scheduling..*
+  - org.openrewrite.java.dependencies.AddDependency:
+      groupId: io.axoniq.framework
+      artifactId: axoniq-legacy
+      version: ${axoniq.version}
+      onlyIfUsing: org.axonframework.axonserver.connector.event.axon.AxonServerEventScheduler
+  # The db-scheduler, Quartz and JobRunr libraries stay the application's own
+  # dependencies, optional in axoniq-legacy as they were in Axon Framework 4.
+  - org.openrewrite.java.dependencies.AddDependency:
+      groupId: io.axoniq.framework
+      artifactId: axoniq-legacy-test
+      version: ${axoniq.version}
+      scope: test
+      onlyIfUsing: org.axonframework.test.eventscheduler..*
+
+  # -- Sagas ------------------------------------------------------------------
+
+  # The legacy module does not inject Saga fields, so an @Autowired or @Inject
+  # EventScheduler field would stay null. As for the DeadlineManager, only the
+  # collaborator moves: into a parameter of the handlers (and the private
+  # helpers they call) that use it, resolved from the configuration. Runs
+  # before the Saga recipe, whose closing MarkSagaResourceInjection then only
+  # marks the injected fields left in place.
+  - org.axonframework.migration.MoveSagaFieldToHandlerParameter:
+      fullyQualifiedTypeName: org.axonframework.eventhandling.scheduling.EventScheduler
+
+  # -- Event scheduler configuration ------------------------------------------
+
+  # Runs before the free leg renames org.axonframework.serialization and
+  # org.axonframework.eventhandling, so the AF4 JacksonSerializer and EventBus
+  # it maps are still recognizable.
+  - org.axonframework.migration.MigrateEventSchedulerBuilders
+  # Runs before the free leg moves org.axonframework.config, while the AF4
+  # Configuration still resolves.
+  - org.axonframework.migration.MigrateEventSchedulerConfiguration
+  - org.axonframework.migration.MarkQuartzEventJobDataBinders

@@ -35,6 +35,12 @@ import static org.openrewrite.yaml.Assertions.yaml;
  */
 class Axon4ToAxon5SpringBootExtensionTest implements RewriteTest {
 
+    private static final String EXPECTED_CONVERTER_COMMENT =
+            "# TODO(axon4to5): axon.converter does not support xstream or java;"
+                    + " choose avro, cbor, jackson, jackson2, or default."
+                    + " Stored Sagas and scheduled deadlines and events written with XStream"
+                    + " are read through an XStreamConverter on the legacy components, not this property.";
+
     @Override
     public void defaults(RecipeSpec spec) {
         spec.recipe(Environment.builder()
@@ -87,6 +93,53 @@ class Axon4ToAxon5SpringBootExtensionTest implements RewriteTest {
                                     messages: jackson
                                     events: jackson
                                 """,
+                                spec -> spec.path("application.yml")
+                        )
+                )
+        );
+    }
+
+    @Test
+    void renamesAndMarksUnsupportedSerializerValuesInApplicationProperties() {
+        rewriteRun(
+                srcMainResources(
+                        properties(
+                                """
+                                axon.serializer.general=xstream
+                                axon.serializer.messages=java
+                                axon.serializer.events=jackson
+                                """,
+                                """
+                                %s
+                                axon.converter.general=xstream
+                                %s
+                                axon.converter.messages=java
+                                axon.converter.events=jackson
+                                """.formatted(EXPECTED_CONVERTER_COMMENT, EXPECTED_CONVERTER_COMMENT),
+                                spec -> spec.path("application.properties")
+                        )
+                )
+        );
+    }
+
+    @Test
+    void renamesAndMarksUnsupportedSerializerValuesInApplicationYaml() {
+        rewriteRun(
+                srcMainResources(
+                        yaml(
+                                """
+                                axon:
+                                  serializer:
+                                    general: xstream
+                                    messages: jackson
+                                """,
+                                """
+                                axon:
+                                  converter:
+                                    %s
+                                    general: xstream
+                                    messages: jackson
+                                """.formatted(EXPECTED_CONVERTER_COMMENT),
                                 spec -> spec.path("application.yml")
                         )
                 )

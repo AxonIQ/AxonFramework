@@ -1,4 +1,4 @@
-/*
+ /*
  * Copyright (c) 2010-2026. Axon Framework
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
@@ -82,5 +82,26 @@ class StringUtilsTest {
         String partialUppercaseOutput = "FOo";
         assertEquals(partialUppercaseOutput, StringUtils.capitalize(partialUppercase));
         assertEquals(partialUppercaseOutput, StringUtils.capitalize(partialUppercaseOutput));
+    }
+
+    @Test
+    void toStringOrNullReturnsNullForNullInstance() {
+        assertNull(StringUtils.toStringOrNull(null));
+    }
+
+    @Test
+    void toStringOrNullReturnsToStringOfInstance() {
+        assertEquals("42", StringUtils.toStringOrNull(42));
+    }
+
+    @Test
+    void toStringOrNullReturnsNullWhenToStringReturnsNull() {
+        Object nullToString = new Object() {
+            @Override
+            public String toString() {
+                return null;
+            }
+        };
+        assertNull(StringUtils.toStringOrNull(nullToString));
     }
 }

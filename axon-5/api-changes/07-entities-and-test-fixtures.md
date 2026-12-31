@@ -437,9 +437,10 @@ an unhandled exception now fails `expectSuccessfulHandlerExecution()` and rolls 
 suppresses the exception, while rethrowing propagates it. See [Processing context](02-processing-context.md#sagamanager)
 for the complete SagaManager failure and transaction behavior.
 
-Deadlines, scheduled events, and time advancement have not been ported to `axoniq-legacy-test`. Their API remains
-present so existing tests compile, but every related operation and assertion, including negative assertions, throws
-`UnsupportedOperationException`. This fails explicitly instead of allowing a test to pass without checking anything.
+Deadlines, scheduled events, and time advancement work as in Axon Framework 4: the fixture keeps its
+`StubDeadlineManager` and `StubEventScheduler`, so `whenTimeElapses(..)`, `whenTimeAdvancesTo(..)`, and the scheduled
+deadline and scheduled event assertions need no changes. An aggregate test on `AxonTestFixture` has neither; it registers
+a `StubEventScheduler` as the `EventScheduler` component itself where the aggregate schedules events.
 
 Finally, an Axon Framework 5-backed fixture owns a started application configuration and event processor. Close it to
 run its shutdown handlers. `SagaTestFixture` implements `AutoCloseable`, and `close()` delegates to `stop()`, so

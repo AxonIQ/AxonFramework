@@ -19,6 +19,7 @@ import org.axonframework.common.BuilderUtils;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
@@ -43,6 +44,11 @@ import java.util.concurrent.TimeUnit;
  * Once the {@code timeout} is reached, a message will be logged with the current stack trace of every currently bound
  * thread, and each of them will be interrupted. If the task is completed before the timeout, the task should be marked
  * as completed.
+ * <p>
+ * An interrupt only reaches work that holds a thread. Work that returned a result that is still pending holds none, so
+ * the {@link #onTimeout(Runnable) timeout listeners} are invoked once the {@code timeout} is reached, to end that work
+ * as well. They are invoked also when something else interrupted the task before. A listener registered after the
+ * {@code timeout} was reached is invoked right away, and none is invoked when the task is completed in time.
  *
  * @author Mitchell Herrijgers
  * @since 4.11.0
@@ -59,6 +65,10 @@ class AxonTimeLimitedTask {
     @Nullable
     private final String callerClassName; // stored as name to avoid getName() on every stack frame check
     private final Set<Thread> activeThreads = ConcurrentHashMap.newKeySet();
+    // Both guarded by the lock, so a listener is either registered before the timeout is reached and invoked by it, or
+    // invoked on registration. It is never missed and never invoked twice.
+    private final List<Runnable> timeoutListeners = new ArrayList<>();
+    private boolean timeoutReached = false;
 
     // These fields are written by the janitor thread (scheduled warnings/interrupts) and read by the handling
     // thread (or vice versa), so they must be volatile to guarantee cross-thread visibility. Without it, a write
@@ -199,6 +209,39 @@ class AxonTimeLimitedTask {
      */
     void unbind(Thread thread) {
         activeThreads.remove(thread);
+    }
+
+    /**
+     * Registers a {@code listener} that is invoked when the {@code timeout} is reached, after every bound thread was
+     * interrupted. When the {@code timeout} was reached already, the {@code listener} is invoked right away, on the
+     * calling thread.
+     * <p>
+     * An interrupt only reaches work that holds a {@link Thread}. Work that returned a result that is still pending
+     * holds none, so this is the only way to end it at the timeout. At the timeout the {@code listener} is invoked on
+     * the thread of the {@code scheduledExecutorService}, which fires the timeout of every other task as well, so it
+     * must return quickly.
+     * <p>
+     * A {@code listener} should not throw. An exception it does throw is logged and otherwise ignored, so that the
+     * other listeners are still invoked.
+     *
+     * @param listener the listener to invoke when the timeout is reached
+     */
+    void onTimeout(Runnable listener) {
+        synchronized (lock) {
+            if (!timeoutReached) {
+                timeoutListeners.add(listener);
+                return;
+            }
+        }
+        invokeTimeoutListener(listener);
+    }
+
+    private void invokeTimeoutListener(Runnable listener) {
+        try {
+            listener.run();
+        } catch (Exception e) {
+            logger.warn("{} failed to invoke a timeout listener. Continuing with the next one.", taskName, e);
+        }
     }
 
     /**
@@ -378,22 +421,31 @@ class AxonTimeLimitedTask {
     private void scheduleInterrupt(long remainingTimeout) {
         try {
             currentScheduledFuture = scheduledExecutorService.schedule(() -> {
+                List<Runnable> listeners = List.of();
                 synchronized (lock) {
-                    if (!completed && !interrupted) {
-                        List<Thread> threads = List.copyOf(activeThreads);
-                        if (threads.isEmpty()) {
-                            logger.error("{} has exceeded its timeout of [{}ms]. No thread is processing it, as it "
-                                                 + "is waiting for an asynchronous result. It will fail with a "
-                                                 + "timeout once that result completes.",
-                                         taskName, timeout);
-                        } else {
-                            logger.error("{} has exceeded its timeout of [{}ms]. Interrupting thread(s).\n{}",
-                                         taskName, timeout, describeThreads(threads));
+                    if (!completed && !timeoutReached) {
+                        // An external interrupt detected by ensureNoInterruptionWasSwallowed() sets interrupted as
+                        // well. The listeners still run then, since no interrupt reaches a pending result.
+                        if (!interrupted) {
+                            List<Thread> threads = List.copyOf(activeThreads);
+                            if (threads.isEmpty()) {
+                                logger.error("{} has exceeded its timeout of [{}ms]. No thread is processing it, as "
+                                                     + "it is waiting for an asynchronous result. It fails with a "
+                                                     + "timeout without waiting for that result.",
+                                             taskName, timeout);
+                            } else {
+                                logger.error("{} has exceeded its timeout of [{}ms]. Interrupting thread(s).\n{}",
+                                             taskName, timeout, describeThreads(threads));
+                            }
+                            interrupted = true;
+                            activeThreads.forEach(Thread::interrupt);
                         }
-                        interrupted = true;
-                        activeThreads.forEach(Thread::interrupt);
+                        timeoutReached = true;
+                        listeners = List.copyOf(timeoutListeners);
                     }
                 }
+                // Outside the lock: a listener may end up calling complete(), from any thread.
+                listeners.forEach(this::invokeTimeoutListener);
             }, remainingTimeout, TimeUnit.MILLISECONDS);
         } catch (RejectedExecutionException e) {
             logger.warn("{} could not schedule an interrupt because its executor is no longer accepting tasks. "

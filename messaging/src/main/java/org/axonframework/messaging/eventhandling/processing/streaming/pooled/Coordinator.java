@@ -64,7 +64,6 @@ import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.UnaryOperator;
-import java.util.stream.Stream;
 
 import static org.axonframework.common.BuilderUtils.assertStrictPositive;
 import static org.axonframework.common.FutureUtils.emptyCompletedFuture;
@@ -113,12 +112,7 @@ class Coordinator {
 
     private final Map<Integer, WorkPackage> workPackages = new ConcurrentHashMap<>();
     private final AtomicReference<RunState> runState;
-    private final Map<Integer, Instant> releasesDeadlines = new ConcurrentHashMap<>();
-    /** Re-claim blocks of the segments a split or merge released, kept apart from {@link #releaseUntil} deadlines. */
-    private final Map<Integer, Instant> taskReleaseDeadlines = new ConcurrentHashMap<>();
-    private final Map<Integer, Integer> releasesLastBackOffSeconds = new ConcurrentHashMap<>();
-    private final Map<Integer, CompletableFuture<Void>> releasesInProgress = new ConcurrentHashMap<>();
-    private final Map<CoordinatorTask, List<Integer>> segmentsReleasedForTasks = new ConcurrentHashMap<>();
+    private final ReleaseRegistry releases;
     private final Queue<CoordinatorTask> coordinatorTasks = new ConcurrentLinkedQueue<>();
     private final AtomicReference<@Nullable CoordinationTask> coordinationTask = new AtomicReference<>();
     private final AtomicLong coordinationTaskGeneration = new AtomicLong(-1);
@@ -150,6 +144,7 @@ class Coordinator {
         this.tokenStoreInitRetryInterval = builder.tokenStoreInitRetryInterval;
         this.tokenStoreInitMaxRetries = builder.tokenStoreInitMaxRetries;
         this.clock = builder.clock;
+        this.releases = new ReleaseRegistry(clock);
         this.maxSegmentProvider = builder.maxSegmentProvider;
         this.initialSegmentCount = builder.initialSegmentCount;
         this.initialToken = builder.initialToken;
@@ -256,7 +251,7 @@ class Coordinator {
     public void releaseUntil(int segmentId, Instant releaseDuration) {
         logger.debug("Processor [{}] will release segment {} for processing until {}.",
                      name, segmentId, releaseDuration);
-        releasesDeadlines.put(segmentId, releaseDuration);
+        releases.releaseUntil(segmentId, releaseDuration);
         scheduleCoordinator();
     }
 
@@ -279,7 +274,7 @@ class Coordinator {
                                            name,
                                            segmentId,
                                            workPackages,
-                                           releasesDeadlines,
+                                           releases.deadlines(),
                                            tokenStore,
                                            unitOfWorkFactory,
                                            clock));
@@ -307,7 +302,7 @@ class Coordinator {
                                            name,
                                            segmentId,
                                            workPackages,
-                                           releasesDeadlines,
+                                           releases.deadlines(),
                                            tokenStore,
                                            unitOfWorkFactory,
                                            clock));
@@ -334,7 +329,7 @@ class Coordinator {
                                            name,
                                            segmentId,
                                            workPackages,
-                                           releasesDeadlines,
+                                           releases.deadlines(),
                                            tokenStore,
                                            unitOfWorkFactory));
         scheduleCoordinator();
@@ -813,7 +808,7 @@ class Coordinator {
                         generation);
                 // Also await releases that started earlier, e.g. on an error, and end the tasks that will not run.
                 abortWorkPackages(null)
-                        .thenCompose(ignored -> awaitReleasesInProgress())
+                        .thenCompose(ignored -> releases.awaitInProgress())
                         // Releases log their own failures; only an Error they rethrow arrives here. Shutdown
                         // continues regardless, so the claims kept for abandoned tasks are released and the
                         // shutdown handle completes.
@@ -831,7 +826,7 @@ class Coordinator {
 
             // Abort WorkPackages for which releaseUntil() has been invoked
             workPackages.entrySet().stream()
-                        .filter(entry -> isSegmentBlockedFromClaim(entry.getKey()))
+                        .filter(entry -> releases.isBlockedFromClaim(entry.getKey()))
                         .map(Map.Entry::getValue)
                         .forEach(workPackage -> {
                             logger.debug(
@@ -882,10 +877,7 @@ class Coordinator {
                 task.run()
                     .thenRun(() -> unclaimedSegmentValidationThreshold = 0)
                     .whenComplete((result, exception) -> {
-                        List<Integer> releasedSegments = segmentsReleasedForTasks.remove(task);
-                        if (releasedSegments != null) {
-                            releasedSegments.forEach(taskReleaseDeadlines::remove);
-                        }
+                        releases.clearBlocksOf(task);
                         processingGate.set(false);
                         if (exception != null) {
                             logger.warn(
@@ -910,7 +902,7 @@ class Coordinator {
 
             CompletableFuture<Void> claimAndStreamFuture;
             if (eventStream == null
-                    || eventStream.isCompleted()
+                    || isEventStreamCompleted()
                     || unclaimedSegmentValidationThreshold <= clock.instant().toEpochMilli()) {
                 // Claim new segments, construct work packages per new segment, and open stream based on lowest segment
                 unclaimedSegmentValidationThreshold = clock.instant().toEpochMilli() + tokenClaimInterval;
@@ -982,7 +974,7 @@ class Coordinator {
         private @Nullable CoordinatorTask nextRunnableTask() {
             List<CoordinatorTask> waitingTasks = new ArrayList<>();
             for (CoordinatorTask task : coordinatorTasks) {
-                if (task.touchesAnyOf(releasesInProgress.keySet())
+                if (task.touchesAnyOf(releases.segmentsBeingReleased())
                         || waitingTasks.stream().anyMatch(task::conflictsWith)) {
                     waitingTasks.add(task);
                     continue;
@@ -1011,16 +1003,13 @@ class Coordinator {
             List<Integer> segmentIds = workPackages.stream().map(wp -> wp.segment().getSegmentId()).toList();
             logger.debug("Processor [{}] (Coordination Task [{}]) releases segments {} for task [{}].",
                          name, generation, segmentIds, task.getDescription());
-            segmentsReleasedForTasks.merge(task, segmentIds,
-                                           (kept, added) -> Stream.concat(kept.stream(), added.stream()).toList());
-            Instant blockedUntil = clock.instant().plus(CoordinatorTask.RECLAIM_BLOCK_TIMEOUT);
-            segmentIds.forEach(segmentId -> taskReleaseDeadlines.put(segmentId, blockedUntil));
+            releases.blockForTask(task, segmentIds);
             workPackages.forEach(workPackage -> abortWorkPackage(workPackage, null, false));
         }
 
         /**
          * Completes the tasks that will not run anymore unsuccessfully and releases the claims kept for them,
-         * lifting their block on re-claiming these segments.
+         * clearing their block on re-claiming these segments.
          *
          * @return a {@link CompletableFuture} completing once the kept claims have been released
          */
@@ -1029,13 +1018,10 @@ class Coordinator {
             while ((task = coordinatorTasks.poll()) != null) {
                 task.complete(false, null);
             }
-            segmentsReleasedForTasks.values().forEach(segmentIds -> segmentIds.forEach(taskReleaseDeadlines::remove));
-            CompletableFuture<?>[] claimReleases = segmentsReleasedForTasks.values()
-                                                                           .stream()
-                                                                           .flatMap(List::stream)
-                                                                           .map(this::releaseClaim)
-                                                                           .toArray(CompletableFuture[]::new);
-            segmentsReleasedForTasks.clear();
+            CompletableFuture<?>[] claimReleases = releases.drainSegmentsKeptForTasks()
+                                                           .stream()
+                                                           .map(this::releaseClaim)
+                                                           .toArray(CompletableFuture[]::new);
             return CompletableFuture.allOf(claimReleases);
         }
 
@@ -1184,7 +1170,7 @@ class Coordinator {
         }
 
         private void resetRetryExponentialBackoff(int segmentId) {
-            releasesLastBackOffSeconds.compute(segmentId, (s, b) -> null);
+            releases.resetBackOff(segmentId);
             logger.debug("Processor [{}] (Coordination Task [{}]) reset release deadline backoff for Segment [#{}].",
                          name, generation,
                          segmentId);
@@ -1256,16 +1242,16 @@ class Coordinator {
             List<Segment> candidates = new ArrayList<>();
             for (Segment segment : segments) {
                 int segmentId = segment.getSegmentId();
-                if (workPackages.containsKey(segmentId) || releasesInProgress.containsKey(segmentId)) {
+                if (workPackages.containsKey(segmentId) || releases.isBeingReleased(segmentId)) {
                     continue;
                 }
-                if (isSegmentBlockedFromClaim(segmentId)) {
+                if (releases.isBlockedFromClaim(segmentId)) {
                     logger.debug(
                             "Processor [{}] (Coordination Task [{}]). Segment {} is still marked to not be claimed till [{}].",
                             name,
                             generation,
                             segmentId,
-                            releasesDeadlines.getOrDefault(segmentId, taskReleaseDeadlines.get(segmentId)));
+                            releases.blockedUntil(segmentId));
                     processingStatusUpdater.accept(segmentId, ignored -> null);
                 } else {
                     candidates.add(segment);
@@ -1307,24 +1293,23 @@ class Coordinator {
             });
         }
 
-        private boolean isSegmentBlockedFromClaim(int segmentId) {
-            Instant releaseDeadline = releasesDeadlines.compute(
-                    segmentId,
-                    (i, current) -> current == null || clock.instant().isAfter(current) ? null : current
-            );
-            Instant taskReleaseDeadline = taskReleaseDeadlines.get(segmentId);
-            return releaseDeadline != null
-                    || (taskReleaseDeadline != null && !clock.instant().isAfter(taskReleaseDeadline));
+        /*
+         * A stream only reports that its source completed it once a read observed its end, so the availability is
+         * read first. An available entry is only peeked at, and is still there for the work packages.
+         */
+        private boolean isEventStreamCompleted() {
+            MessageStream<? extends EventMessage> stream = eventStream;
+
+            return stream != null && !stream.hasNextAvailable() && stream.isCompleted();
         }
 
         private CompletableFuture<Void> ensureOpenStream(@Nullable TrackingToken trackingToken) {
             // Close the old stream when it can no longer be read from. Either it is completed, or the token differs from
             // the last scheduled token, thus we started new WorkPackages and need to start at the new position.
             Throwable sourceFailure = null;
-            if (eventStream != null
-                    && (eventStream.isCompleted() || !Objects.equals(trackingToken, lastScheduledToken))) {
-                boolean completed = eventStream.isCompleted();
-                // Read once, so the reason logged is the reason acted on.
+            // Read once, so the reason logged is the reason acted on.
+            boolean completed = isEventStreamCompleted();
+            if (eventStream != null && (completed || !Objects.equals(trackingToken, lastScheduledToken))) {
                 sourceFailure = completed ? eventStream.error().orElse(null) : null;
                 logClosingStream(completed, sourceFailure, trackingToken);
                 closeStreamQuietly();
@@ -1503,7 +1488,7 @@ class Coordinator {
             // A release only starts once per work package, so its release deadline is only advanced once as well.
             workPackages.values().stream()
                         .filter(WorkPackage::isAbortTriggered)
-                        .filter(workPackage -> !releasesInProgress.containsKey(workPackage.segment().getSegmentId()))
+                        .filter(workPackage -> !releases.isBeingReleased(workPackage.segment().getSegmentId()))
                         .forEach(workPackage -> {
                             advanceReleaseDeadlineFor(workPackage.segment().getSegmentId());
                             abortWorkPackage(workPackage, null);
@@ -1659,7 +1644,7 @@ class Coordinator {
                                                          boolean releaseClaim) {
             int segmentId = work.segment().getSegmentId();
             CompletableFuture<Void> release = new CompletableFuture<>();
-            CompletableFuture<Void> ongoingRelease = releasesInProgress.putIfAbsent(segmentId, release);
+            CompletableFuture<Void> ongoingRelease = releases.startRelease(segmentId, release);
             if (ongoingRelease != null) {
                 return ongoingRelease;
             }
@@ -1700,7 +1685,7 @@ class Coordinator {
                            return null;
                        })
                        .whenComplete((ignored, failure) -> {
-                           releasesInProgress.remove(segmentId, release);
+                           releases.releaseFinished(segmentId, release);
                            // Queued tasks may have waited for this release.
                            scheduleCoordinator();
                        })
@@ -1750,42 +1735,15 @@ class Coordinator {
             );
         }
 
-        /**
-         * Returns a {@link CompletableFuture} completing once all releases running at the time of invocation have
-         * ended, whether they succeeded or not.
-         *
-         * @return a {@link CompletableFuture} completing once the running releases have ended
-         */
-        private CompletableFuture<Void> awaitReleasesInProgress() {
-            return CompletableFuture.allOf(releasesInProgress.values()
-                                                             .stream()
-                                                             .map(release -> release.exceptionally(failure -> null))
-                                                             .toArray(CompletableFuture[]::new));
-        }
-
         private void advanceReleaseDeadlineFor(int segmentId) {
-            int errorWaitTime = releasesLastBackOffSeconds.compute(
+            ReleaseRegistry.BackOff backOff = releases.backOff(segmentId);
+            logger.debug(
+                    "Processor [{}] (Coordination Task [{}]) set release deadline claim to [{}] for Segment [#{}] using backoff of [{}] seconds.",
+                    name,
+                    generation,
+                    backOff.deadline(),
                     segmentId,
-                    (i, current) -> current == null ? 1 : Math.min(current * 2, 60)
-            );
-            releasesDeadlines.compute(
-                    segmentId,
-                    (i, current) -> {
-                        Instant now = clock.instant();
-                        Instant nextBackOffRetry = now.plusSeconds(errorWaitTime);
-                        Instant releaseDeadline = (current != null && current.isAfter(nextBackOffRetry))
-                                ? current
-                                : nextBackOffRetry;
-                        logger.debug(
-                                "Processor [{}] (Coordination Task [{}]) set release deadline claim to [{}] for Segment [#{}] using backoff of [{}] seconds.",
-                                name,
-                                generation,
-                                releaseDeadline,
-                                segmentId,
-                                errorWaitTime);
-                        return releaseDeadline;
-                    }
-            );
+                    backOff.seconds());
         }
     }
 

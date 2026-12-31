@@ -64,12 +64,13 @@ class IgnoredEntriesMessageStream<M extends Message> extends AbstractMessageStre
             delegate.next();
         }
 
-        return terminalStateOf(delegate);
-    }
+        if (delegate.isCompleted()) {
+            return delegate.error()
+                           .map(FetchResult::<Entry<Message>>error)
+                           .orElse(FetchResult.completed());
+        }
 
-    @Override
-    protected FetchResult.NoValue<Entry<Message>> terminalState() {
-        return terminalStateOf(delegate);
+        return FetchResult.notReady();
     }
 
     @Override

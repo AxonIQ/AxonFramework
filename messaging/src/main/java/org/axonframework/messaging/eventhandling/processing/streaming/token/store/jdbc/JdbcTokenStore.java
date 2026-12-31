@@ -19,6 +19,7 @@ package org.axonframework.messaging.eventhandling.processing.streaming.token.sto
 import org.axonframework.common.AxonConfigurationException;
 import org.axonframework.common.ClockUtils;
 import org.axonframework.common.annotation.Internal;
+import org.axonframework.common.infra.ComponentDescriptor;
 import org.axonframework.common.jdbc.JdbcException;
 import org.axonframework.common.tx.TransactionalExecutor;
 import org.axonframework.conversion.Converter;
@@ -904,5 +905,14 @@ public class JdbcTokenStore implements TokenStore {
         Objects.requireNonNull(processingContext, "The processingContext may not be null.");
 
         return transactionalExecutorProvider.getTransactionalExecutor(processingContext);
+    }
+
+    @Override
+    public void describeTo(ComponentDescriptor descriptor) {
+        descriptor.describeProperty("transactionalExecutorProvider", transactionalExecutorProvider);
+        descriptor.describeProperty("converter", converter);
+        descriptor.describeProperty("schema", schema);
+        descriptor.describeProperty("claimTimeout", claimTimeout);
+        descriptor.describeProperty("nodeId", nodeId);
     }
 }
