@@ -41,6 +41,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
+import java.util.stream.IntStream;
 
 import static java.util.concurrent.CompletableFuture.completedFuture;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -162,6 +163,97 @@ class MergeTaskTest {
         private void processing(WorkPackage workPackage, Segment segment) {
             when(workPackage.segment()).thenReturn(segment);
             workPackages.put(segment.getSegmentId(), workPackage);
+        }
+    }
+
+    @Nested
+    class TouchesAnyOf {
+
+        private final Segment segmentZeroOfEight = new Segment(0, 7);
+
+        @Test
+        void touchesOnlyItsOwnSegmentAndTheOneItsMaskMergesItWithWhenTheSegmentIsProcessed() {
+            // given
+            when(workPackageOne.segment()).thenReturn(segmentZeroOfEight);
+            workPackages.put(0, workPackageOne);
+
+            // when / then
+            assertThat(segmentsTouchedBy(testSubject, 16)).containsExactly(0, 4);
+        }
+
+        @Test
+        void keepsTheMaskOfItsSegmentOnceTheWorkPackageIsReleasedForTheMerge() {
+            // given
+            when(workPackageOne.segment()).thenReturn(segmentZeroOfEight);
+            workPackages.put(0, workPackageOne);
+            assertThat(testSubject.workPackagesToRelease()).containsExactly(workPackageOne);
+
+            // when
+            workPackages.remove(0);
+
+            // then
+            assertThat(segmentsTouchedBy(testSubject, 16)).containsExactly(0, 4);
+        }
+
+        @Test
+        void touchesEverySegmentSomeMaskMergesItWithWhenTheSegmentIsNotProcessed() {
+            // given / when / then - the mask is unknown: with mask 1 segment 0 merges with 1, with 3 with 2, and so on
+            assertThat(segmentsTouchedBy(mergeOf(0), 16)).containsExactly(0, 1, 2, 4, 8);
+            assertThat(segmentsTouchedBy(mergeOf(5), 16)).containsExactly(1, 5, 13);
+            assertThat(segmentsTouchedBy(mergeOf(15), 16)).containsExactly(7, 15);
+        }
+
+        @Test
+        void touchesTheSegmentToMergeWithForEveryMaskWhenTheSegmentIsNotProcessed() {
+            for (int mask = 1; mask <= 4095; mask = mask * 2 + 1) {
+                for (int segmentId = 0; segmentId <= mask; segmentId++) {
+                    // given
+                    Segment segment = new Segment(segmentId, mask);
+
+                    // when / then
+                    assertThat(mergeOf(segmentId).touchesAnyOf(Set.of(segment.mergeableSegmentId())))
+                            .as("merge of %s and the release of segment %s", segment, segment.mergeableSegmentId())
+                            .isTrue();
+                }
+            }
+        }
+
+        @Test
+        void mergesByTheMaskInTheTokenStoreNotByTheOneItKeptFromItsWorkPackage() {
+            // given - the segment was released for the merge with mask 3, after which another node split it
+            when(workPackageOne.segment()).thenReturn(new Segment(0, 3));
+            workPackages.put(0, workPackageOne);
+            testSubject.workPackagesToRelease();
+            workPackages.remove(0);
+            when(tokenStore.fetchSegment(eq(PROCESSOR_NAME), eq(0), any()))
+                    .thenReturn(completedFuture(segmentZeroOfEight));
+            when(tokenStore.fetchSegment(eq(PROCESSOR_NAME), eq(4), any()))
+                    .thenReturn(CompletableFuture.failedFuture(new UnableToClaimTokenException("owned by another")));
+
+            // when
+            testSubject.run();
+
+            // then - it asks for segment 4, the one mask 7 merges it with, and leaves segment 2 of mask 3 alone
+            assertThat(result).isCompletedExceptionally();
+            assertThatThrownBy(() -> result.get()).hasCauseInstanceOf(UnableToClaimTokenException.class);
+            verify(tokenStore, never()).fetchSegment(eq(PROCESSOR_NAME), eq(2), any());
+            verify(tokenStore, never()).fetchToken(anyString(), anyInt(), any());
+            verify(tokenStore, never()).deleteToken(anyString(), anyInt(), any());
+            verify(tokenStore, never()).initializeSegment(any(), anyString(), any(), any());
+        }
+
+        private MergeTask mergeOf(int segmentId) {
+            return new MergeTask(
+                    new CompletableFuture<>(), PROCESSOR_NAME, segmentId, new HashMap<>(), new HashMap<>(), tokenStore,
+                    new SimpleUnitOfWorkFactory(EmptyApplicationContext.INSTANCE), ClockUtils.get()
+            );
+        }
+
+        private List<Integer> segmentsTouchedBy(MergeTask merge, int segmentCount) {
+            return IntStream.range(0, segmentCount)
+                            .filter(segmentId -> merge.touchesAnyOf(Set.of(segmentId)))
+                            .boxed()
+                            .toList();
         }
     }
 

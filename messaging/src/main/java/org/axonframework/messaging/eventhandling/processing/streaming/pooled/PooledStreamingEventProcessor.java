@@ -240,7 +240,9 @@ public class PooledStreamingEventProcessor implements StreamingEventProcessor {
      * Regardless of the {@code releaseDuration}, this processor does not claim the segment again before its release
      * has completed: its work package has aborted, its final progress has been stored and its segment release listeners
      * have been notified, after which its claim has been released. Until then, claim and split instructions for the
-     * segment wait, as do merge instructions. A segment release listener should therefore not wait for those.
+     * segment wait, as do merge instructions for the segment or for the segment to merge it with. A segment release
+     * listener should therefore not wait for those, and neither should an event handler processing the segment: the
+     * release waits for the batch it handles, so the instruction would only complete once the handler stops waiting.
      */
     @Override
     public CompletableFuture<Void> releaseSegment(int segmentId, long releaseDuration, TimeUnit unit) {
