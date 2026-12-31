@@ -16,6 +16,7 @@
 
 package org.axonframework.messaging.eventhandling;
 
+import org.axonframework.common.Assert;
 import org.axonframework.common.AxonConfigurationException;
 import org.axonframework.common.infra.ComponentDescriptor;
 import org.axonframework.common.infra.DescribableComponent;
@@ -87,6 +88,8 @@ public class SealedTypeEventHandler<S> implements EventHandler, DescribableCompo
                                   MessageTypeResolver messageTypeResolver,
                                   EventConverter eventConverter) {
         this.payloadTypesByName = SealedTypeNames.payloadTypesByName(sealedType, messageTypeResolver);
+        Assert.isTrue(!payloadTypesByName.isEmpty(),
+                      () -> "The type [" + sealedType.getName() + "] is not a sealed type.");
         this.sealedType = sealedType;
         this.handler = requireNonNull(handler, "The handler cannot be null.");
         this.eventConverter = requireNonNull(eventConverter, "The event converter cannot be null.");

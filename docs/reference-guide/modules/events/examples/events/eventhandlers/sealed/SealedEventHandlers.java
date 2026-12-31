@@ -86,23 +86,23 @@ class SealedEventHandlers {
     // tag::sealed-handler-forms[]
     @EventHandler
     public void onEach(AccountEvent event) {
-        // "bank.AccountOpened" and "<package>.MoneyDeposited"
+        // "<package>.AccountEvent", "bank.AccountOpened" and "<package>.MoneyDeposited"
     }
 
     @EventHandler(namespace = "legacy")
     public void onEachLegacy(AccountEvent event) {
-        // "legacy.AccountOpened" and "legacy.MoneyDeposited"
+        // "legacy.AccountEvent", "legacy.AccountOpened" and "legacy.MoneyDeposited"
     }
 
     @EventHandler
     @EventHandler(namespace = "legacy")
     public void onEachCurrentOrLegacy(AccountEvent event) {
-        // All four names
+        // All six names
     }
 
     @EventHandler(eventName = "legacy.AccountChanged")
     public void onSingleName(AccountEvent event) {
-        // One name only, no expansion
+        // One name only
     }
     // end::sealed-handler-forms[]
 

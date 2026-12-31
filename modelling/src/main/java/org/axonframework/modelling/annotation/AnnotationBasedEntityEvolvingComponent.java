@@ -250,7 +250,8 @@ public class AnnotationBasedEntityEvolvingComponent<E> implements EntityEvolving
         return handlers.stream()
                        .filter(handler -> handler.canHandleMessageType(EventMessage.class))
                        .<MessageHandlingMember<? super E>>flatMap(handler -> SealedPayloadSplitter.split(
-                               handler, HandlerAttributes.EVENT_NAME, HandlerAttributes.EVENT_LOCAL_NAME
+                               handler, messageTypeResolver,
+                               HandlerAttributes.EVENT_NAME, HandlerAttributes.EVENT_LOCAL_NAME
                        ).stream())
                        .collect(Collectors.groupingBy(
                                handler -> EventHandlingMember.qualifiedNameOf(handler, messageTypeResolver)

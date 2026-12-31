@@ -49,10 +49,11 @@ public final class SealedTypeNames {
      * @param sealedType          the sealed type to resolve the names of
      * @param messageTypeResolver the resolver naming each type
      * @param <S>                 the sealed type
-     * @return the {@code sealedType} and its concrete subtypes by their name
+     * @return the {@code sealedType} and its concrete subtypes by their name, or an empty map when the
+     * {@code sealedType} is not sealed or is an enum
      * @throws NullPointerException            when any of the arguments is {@code null}
-     * @throws IllegalArgumentException        when {@code sealedType} is not sealed, or permits a subtype that is
-     *                                         neither sealed, final nor an enum
+     * @throws IllegalArgumentException        when {@code sealedType} permits a subtype that is neither sealed, final
+     *                                         nor an enum
      * @throws MessageTypeNotResolvedException when the {@code messageTypeResolver} cannot name one of the subtypes
      * @throws AxonConfigurationException      when two subtypes resolve to the same name, other than that of the
      *                                         {@code sealedType}
@@ -65,7 +66,7 @@ public final class SealedTypeNames {
         requireNonNull(messageTypeResolver, "The message type resolver cannot be null.");
         List<Class<? extends S>> subtypes = ReflectionUtils.collectConcreteSealedTypes(sealedType);
         if (subtypes.isEmpty()) {
-            throw new IllegalArgumentException("The type [" + sealedType.getName() + "] is not a sealed type.");
+            return Map.of();
         }
         Map<QualifiedName, Class<? extends S>> payloadTypesByName = new LinkedHashMap<>();
         messageTypeResolver.resolve(sealedType)

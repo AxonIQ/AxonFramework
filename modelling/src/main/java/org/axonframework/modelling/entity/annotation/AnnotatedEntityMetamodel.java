@@ -357,7 +357,7 @@ public class AnnotatedEntityMetamodel<E> implements EntityMetamodel<E>, Describa
                       inspected.getUniqueHandlers(entityType, EventMessage.class).stream())
               .filter(h -> h.unwrap(Method.class).map(m -> !Modifier.isAbstract(m.getModifiers())).orElse(false))
               .flatMap(h -> SealedPayloadSplitter.split(
-                      h, HandlerAttributes.EVENT_NAME, HandlerAttributes.EVENT_LOCAL_NAME
+                      h, messageTypeResolver, HandlerAttributes.EVENT_NAME, HandlerAttributes.EVENT_LOCAL_NAME
               ).stream())
               .forEach(handler -> {
                      QualifiedName qualifiedName = qualifiedNameFor(handler);

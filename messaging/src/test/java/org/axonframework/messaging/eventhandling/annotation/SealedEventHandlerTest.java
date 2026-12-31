@@ -60,8 +60,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.axonframework.messaging.eventhandling.EventTestUtils.asEventMessage;
 
 /**
- * Test class validating that an event handler with a sealed parameter type is subscribed to the name of every concrete
- * permitted subtype, and receives the payload converted to the subtype registered for the name of the event.
+ * Test class validating that an event handler with a sealed parameter type is subscribed to the name of that type and of
+ * every concrete permitted subtype, and receives the payload converted to the type registered for the name of the event.
  *
  * @author Mateusz Nowak
  */
@@ -87,7 +87,7 @@ class SealedEventHandlerTest {
 
             // then
             assertThat(component.supportedEvents()).containsExactlyInAnyOrder(
-                    ACCOUNT_OPENED, MONEY_DEPOSITED, FEE_CHARGED, INTEREST_PAID
+                    nameOf(AccountEvent.class), ACCOUNT_OPENED, MONEY_DEPOSITED, FEE_CHARGED, INTEREST_PAID
             );
         }
 
@@ -146,6 +146,7 @@ class SealedEventHandlerTest {
 
             // then
             assertThat(component.supportedEvents()).containsExactlyInAnyOrder(
+                    new QualifiedName("legacy", nameOf(AccountEvent.class).localName()),
                     new QualifiedName("legacy", ACCOUNT_OPENED.localName()),
                     new QualifiedName("legacy", MONEY_DEPOSITED.localName()),
                     new QualifiedName("legacy", FEE_CHARGED.localName()),
@@ -251,8 +252,10 @@ class SealedEventHandlerTest {
 
             // then
             assertThat(component.supportedEvents()).containsExactlyInAnyOrder(
+                    nameOf(PaymentEvent.class),
                     nameOf(PaymentAuthorized.class),
                     nameOf(PaymentCaptured.class),
+                    new QualifiedName("legacy", nameOf(PaymentEvent.class).localName()),
                     new QualifiedName("legacy", nameOf(PaymentAuthorized.class).localName()),
                     new QualifiedName("legacy", nameOf(PaymentCaptured.class).localName())
             );
@@ -301,7 +304,8 @@ class SealedEventHandlerTest {
                     .isInstanceOf(UnsupportedHandlerException.class)
                     .hasMessageContaining("x.Same")
                     .hasMessageContaining(SameNameOne.class.getName())
-                    .hasMessageContaining("@Event(name = ...)");
+                    .hasMessageContaining(SameNameTwo.class.getName())
+                    .hasMessageContaining("distinct name");
         }
 
         @Test
@@ -322,6 +326,51 @@ class SealedEventHandlerTest {
         }
 
         @Test
+        void receivesSubtypesNamedAsTheSealedTypeAsTheSealedType() {
+            // given
+            var handled = new ArrayList<>();
+            var handler = new Object() {
+                @SuppressWarnings("unused")
+                @EventHandler
+                void on(SharedNameEvent event) {
+                    handled.add(event);
+                }
+            };
+            var component = componentFor(handler);
+
+            // when
+            handle(component, event(new QualifiedName("x.Shared"), Map.of("type", "one", "id", "s1")));
+            handle(component, event(new QualifiedName("x.Shared"), Map.of("type", "two", "id", "s2")));
+            handle(component, event(new QualifiedName("x.Own"), Map.of("type", "own", "id", "s3")));
+
+            // then
+            assertThat(component.supportedEvents()).containsExactlyInAnyOrder(
+                    new QualifiedName("x.Shared"), new QualifiedName("x.Own")
+            );
+            assertThat(handled).containsExactly(new SharedNameOne("s1"), new SharedNameTwo("s2"), new OwnName("s3"));
+        }
+
+        @Test
+        void receivesAnEventStoredUnderTheNameOfTheSealedType() {
+            // given
+            var handled = new ArrayList<>();
+            var handler = new Object() {
+                @SuppressWarnings("unused")
+                @EventHandler
+                void on(TypedPaymentEvent event) {
+                    handled.add(event);
+                }
+            };
+            var component = componentFor(handler);
+
+            // when
+            handle(component, event(nameOf(TypedPaymentEvent.class), Map.of("type", "refunded", "id", "p1")));
+
+            // then
+            assertThat(handled).containsExactly(new PaymentRefunded("p1"));
+        }
+
+        @Test
         void acceptsTheSameSubtypesWithoutTheNamespaceOverride() {
             // given
             var handler = new Object() {
@@ -337,7 +386,9 @@ class SealedEventHandlerTest {
 
             // then
             assertThat(component.supportedEvents()).containsExactlyInAnyOrder(
-                    new QualifiedName("a", "Created"), new QualifiedName("b", "Created")
+                    nameOf(NamespaceCollisionEvent.class),
+                    new QualifiedName("a", "Created"),
+                    new QualifiedName("b", "Created")
             );
         }
     }
@@ -378,7 +429,9 @@ class SealedEventHandlerTest {
             var component = componentFor(handler);
 
             // then
-            assertThat(component.supportedEvents()).containsExactlyInAnyOrder(nameOf(Paid.class), nameOf(Level.class));
+            assertThat(component.supportedEvents()).containsExactlyInAnyOrder(
+                    nameOf(Status.class), nameOf(Paid.class), nameOf(Level.class)
+            );
         }
     }
 
@@ -449,7 +502,7 @@ class SealedEventHandlerTest {
 
             // then
             assertThat(component.supportedEvents()).containsExactlyInAnyOrder(
-                    ACCOUNT_OPENED, MONEY_DEPOSITED, FEE_CHARGED, INTEREST_PAID
+                    nameOf(AccountEvent.class), ACCOUNT_OPENED, MONEY_DEPOSITED, FEE_CHARGED, INTEREST_PAID
             );
         }
 
@@ -517,7 +570,7 @@ class SealedEventHandlerTest {
             handle(component, event(nameOf(Refunded.class), Map.of("amount", 7)));
 
             // then
-            assertThat(component.supportedEvents()).containsExactly(nameOf(Refunded.class));
+            assertThat(component.supportedEvents()).contains(nameOf(Refunded.class));
             assertThat(handled).containsExactly(new Refunded(7));
         }
     }
@@ -526,7 +579,7 @@ class SealedEventHandlerTest {
     class GivenAnAbstractSealedClass {
 
         @Test
-        void subscribesToTheNamesOfItsConcreteSubclassesOnly() {
+        void subscribesToItsOwnNameAndTheNamesOfItsConcreteSubclasses() {
             // given
             var handled = new ArrayList<Movement>();
             var handler = new Object() {
@@ -543,7 +596,7 @@ class SealedEventHandlerTest {
 
             // then
             assertThat(component.supportedEvents()).containsExactlyInAnyOrder(
-                    nameOf(Inflow.class), nameOf(Outflow.class)
+                    nameOf(Movement.class), nameOf(Inflow.class), nameOf(Outflow.class)
             );
             assertThat(handled).singleElement().isInstanceOfSatisfying(
                     Inflow.class, inflow -> assertThat(inflow.amount).isEqualTo(10)
@@ -571,7 +624,8 @@ class SealedEventHandlerTest {
 
             // then
             assertThat(component.supportedEvents()).containsExactlyInAnyOrder(
-                    nameOf(PaymentAuthorized.class), nameOf(PaymentCaptured.class), new QualifiedName("x.Old")
+                    nameOf(PaymentEvent.class), nameOf(PaymentAuthorized.class), nameOf(PaymentCaptured.class),
+                    new QualifiedName("x.Old")
             );
         }
     }
@@ -646,7 +700,7 @@ class SealedEventHandlerTest {
 
             // then
             assertThat(component.supportedEvents()).containsExactlyInAnyOrder(
-                    nameOf(TextValue.class), nameOf(NumberValue.class)
+                    nameOf(GenericValue.class), nameOf(TextValue.class), nameOf(NumberValue.class)
             );
             assertThat(handled).containsExactly("text", 42);
         }
@@ -670,7 +724,7 @@ class SealedEventHandlerTest {
 
             // then
             assertThat(component.supportedEvents()).containsExactlyInAnyOrder(
-                    nameOf(TextValue.class), nameOf(NumberValue.class)
+                    nameOf(GenericValue.class), nameOf(TextValue.class), nameOf(NumberValue.class)
             );
             assertThat(handled).containsExactly("text", 42);
         }
@@ -720,7 +774,7 @@ class SealedEventHandlerTest {
 
             // then
             assertThat(component.supportedEvents()).containsExactlyInAnyOrder(
-                    nameOf(IntegerValue.class), nameOf(LongValue.class)
+                    nameOf(BoundedValue.class), nameOf(IntegerValue.class), nameOf(LongValue.class)
             );
             assertThat(handled).containsExactly(1, 2L);
         }
@@ -824,7 +878,7 @@ class SealedEventHandlerTest {
 
             // then
             assertThat(component.supportedEvents()).containsExactlyInAnyOrder(
-                    ACCOUNT_OPENED, MONEY_DEPOSITED, FEE_CHARGED, INTEREST_PAID
+                    nameOf(AccountEvent.class), ACCOUNT_OPENED, MONEY_DEPOSITED, FEE_CHARGED, INTEREST_PAID
             );
             assertThat(handled).containsExactly(new AccountOpened("a1"), new MoneyDeposited("a1", 5));
         }
@@ -852,7 +906,7 @@ class SealedEventHandlerTest {
 
             // then
             assertThat(component.supportedEvents()).containsExactlyInAnyOrder(
-                    ACCOUNT_OPENED, MONEY_DEPOSITED, FEE_CHARGED, INTEREST_PAID
+                    nameOf(AccountEvent.class), ACCOUNT_OPENED, MONEY_DEPOSITED, FEE_CHARGED, INTEREST_PAID
             );
             assertThat(handler.handled).containsExactly(new AccountOpened("a1"), new MoneyDeposited("a1", 5));
         }
@@ -890,6 +944,38 @@ class SealedEventHandlerTest {
 
             // then
             assertThat(handler.handled).containsExactly(new AccountOpened("a1"));
+        }
+    }
+
+    @Nested
+    class GivenAMessageTypeResolverThatNamesTheFamily {
+
+        @Test
+        void receivesEverySubtypeUnderTheOneNameAsTheSealedType() {
+            // given
+            var familyName = new QualifiedName("bank", "Payment");
+            var handled = new ArrayList<TypedPaymentEvent>();
+            var handler = new Object() {
+                @SuppressWarnings("unused")
+                @EventHandler
+                void on(TypedPaymentEvent event) {
+                    handled.add(event);
+                }
+            };
+
+            // when
+            var component = new AnnotatedEventHandlingComponent<>(
+                    handler,
+                    ClasspathParameterResolverFactory.forClass(handler.getClass()),
+                    ClasspathHandlerDefinition.forClass(handler.getClass()),
+                    payloadType -> Optional.of(new MessageType(familyName)),
+                    new DelegatingEventConverter(new JacksonConverter())
+            );
+            handle(component, event(familyName, Map.of("type", "refunded", "id", "p1")));
+
+            // then
+            assertThat(component.supportedEvents()).containsExactly(familyName);
+            assertThat(handled).containsExactly(new PaymentRefunded("p1"));
         }
     }
 
@@ -1078,6 +1164,32 @@ class SealedEventHandlerTest {
 
     @Event(namespace = "x", name = "Same")
     record SameNameTwo() implements SameNameEvent {
+
+    }
+
+    @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "type")
+    @JsonSubTypes({
+            @JsonSubTypes.Type(value = SharedNameOne.class, name = "one"),
+            @JsonSubTypes.Type(value = SharedNameTwo.class, name = "two"),
+            @JsonSubTypes.Type(value = OwnName.class, name = "own")
+    })
+    @Event(namespace = "x", name = "Shared")
+    sealed interface SharedNameEvent permits SharedNameOne, SharedNameTwo, OwnName {
+
+    }
+
+    @Event(namespace = "x", name = "Shared")
+    record SharedNameOne(String id) implements SharedNameEvent {
+
+    }
+
+    @Event(namespace = "x", name = "Shared")
+    record SharedNameTwo(String id) implements SharedNameEvent {
+
+    }
+
+    @Event(namespace = "x", name = "Own")
+    record OwnName(String id) implements SharedNameEvent {
 
     }
 

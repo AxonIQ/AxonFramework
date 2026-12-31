@@ -16,20 +16,23 @@
 
 package org.axonframework.messaging.core.annotation;
 
-import org.axonframework.common.ReflectionUtils;
+import org.axonframework.common.AxonConfigurationException;
 import org.axonframework.common.StringUtils;
 import org.axonframework.common.TypeReflectionUtils;
 import org.axonframework.common.annotation.Internal;
 import org.axonframework.messaging.core.Message;
+import org.axonframework.messaging.core.MessageTypeResolver;
+import org.axonframework.messaging.core.SealedTypeNames;
 import org.axonframework.messaging.core.unitofwork.ProcessingContext;
 
 import java.lang.reflect.Method;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.List;
 
 /**
  * Splits a handler whose payload is a sealed type into one handler per concrete subtype, each with that subtype as its
- * payload type.
+ * payload type, and one for the sealed type itself, as messages may be stored under its name.
  * <p>
  * It knows no kind of message. The component that subscribes the handlers decides which ones to split, and passes the
  * {@link HandlerAttributes} through which their annotation can declare a name.
@@ -45,8 +48,9 @@ public final class SealedPayloadSplitter {
     }
 
     /**
-     * Returns one handler per concrete subtype of the payload type of the given {@code original}, or only the
-     * {@code original} when it stays whole.
+     * Returns one handler for the payload type of the given {@code original} and one per concrete subtype of it, or
+     * only the {@code original} when it stays whole. A subtype that shares the name of the sealed type gets no handler
+     * of its own, as the one for the sealed type receives it.
      * <p>
      * A handler stays whole when:
      * <ul>
@@ -59,26 +63,31 @@ public final class SealedPayloadSplitter {
      *     <li>it is the result of an earlier split</li>
      * </ul>
      *
-     * @param original       the handler to split
-     * @param nameAttributes the {@link HandlerAttributes} through which the annotation of the handler can declare a name
-     * @param <T>            the type declaring the handler
+     * @param original            the handler to split
+     * @param messageTypeResolver the resolver of the names the handlers are subscribed to
+     * @param nameAttributes      the {@link HandlerAttributes} through which the annotation of the handler can declare
+     *                            a name
+     * @param <T>                 the type declaring the handler
      * @return the handlers to subscribe instead of the {@code original}
      * @throws UnsupportedHandlerException when the sealed type permits a subtype that is neither sealed, final nor an
-     *                                     enum, or when the parameter may accept fewer types than every subtype, through
-     *                                     a type argument or a type variable
+     *                                     enum, when two subtypes resolve to the same name, or when the parameter may
+     *                                     accept fewer types than every subtype, through a type argument or a type
+     *                                     variable
      */
     public static <T> List<MessageHandlingMember<T>> split(MessageHandlingMember<T> original,
+                                                           MessageTypeResolver messageTypeResolver,
                                                            String... nameAttributes) {
-        List<? extends Class<?>> subtypes = original.unwrap(Method.class)
-                                                    .filter(method -> isSplittable(original, method, nameAttributes))
-                                                    .map(method -> subtypesOf(original.payloadType(), method))
-                                                    .orElse(List.of());
-        if (subtypes.isEmpty()) {
+        Collection<? extends Class<?>> payloadTypes =
+                original.unwrap(Method.class)
+                        .filter(method -> isSplittable(original, method, nameAttributes))
+                        .map(method -> payloadTypesOf(original.payloadType(), method, messageTypeResolver))
+                        .orElse(List.of());
+        if (payloadTypes.isEmpty()) {
             return List.of(original);
         }
-        return subtypes.stream()
-                       .<MessageHandlingMember<T>>map(subtype -> new SealedSubtypeHandlingMember<>(original, subtype))
-                       .toList();
+        return payloadTypes.stream()
+                           .<MessageHandlingMember<T>>map(type -> new SealedSubtypeHandlingMember<>(original, type))
+                           .toList();
     }
 
     private static boolean isSplittable(MessageHandlingMember<?> handler, Method method, String... nameAttributes) {
@@ -93,20 +102,24 @@ public final class SealedPayloadSplitter {
                 && handler.unwrap(SealedSubtypeHandlingMember.class).isEmpty();
     }
 
-    private static List<? extends Class<?>> subtypesOf(Class<?> payloadType, Method method) {
-        List<? extends Class<?>> subtypes;
+    private static Collection<? extends Class<?>> payloadTypesOf(Class<?> payloadType,
+                                                                 Method method,
+                                                                 MessageTypeResolver messageTypeResolver) {
+        Collection<? extends Class<?>> payloadTypes;
         try {
-            subtypes = ReflectionUtils.collectConcreteSealedTypes(payloadType);
+            payloadTypes = SealedTypeNames.payloadTypesByName(payloadType, messageTypeResolver).values();
         } catch (IllegalArgumentException e) {
             throw cannotHandle(payloadType, method, ": " + e.getMessage()
                     + " Alternatively, handle the types of this family in separate handlers.");
+        } catch (AxonConfigurationException e) {
+            throw cannotHandle(payloadType, method, ": " + e.getMessage());
         }
-        if (!subtypes.isEmpty() && mayNarrowTheSealedType(method, payloadType)) {
+        if (!payloadTypes.isEmpty() && mayNarrowTheSealedType(method, payloadType)) {
             throw cannotHandle(payloadType, method, " with a type argument or through a type variable that may narrow"
                     + " it, as its subtypes may not match. Declare the sealed type with unbounded wildcards only, or"
                     + " handle the types of this family in separate handlers.");
         }
-        return subtypes;
+        return payloadTypes;
     }
 
     private static UnsupportedHandlerException cannotHandle(Class<?> sealedType, Method method, String reason) {
@@ -129,7 +142,8 @@ public final class SealedPayloadSplitter {
     }
 
     /**
-     * Handles the messages of one concrete subtype of the sealed payload type of the handler it wraps.
+     * Handles the messages of one concrete subtype of the sealed payload type of the handler it wraps, or those of the
+     * sealed type itself.
      *
      * @param <T> the type declaring the handler
      */

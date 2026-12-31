@@ -213,7 +213,7 @@ class SealedEntityEvolutionTest {
     class AbstractSealedClass {
 
         @Test
-        void eachConcreteSubclassEvolvesTheEntityAndTheAbstractClassNameIsIgnored() {
+        void eachConcreteSubclassEvolvesTheEntity() {
             // given
             var metamodel = metamodel(Wallet.class);
             Wallet wallet = new Wallet(0);
@@ -221,11 +221,9 @@ class SealedEntityEvolutionTest {
             // when
             wallet = evolve(metamodel, wallet, jsonEvent(nameOf(Inflow.class), Map.of("amount", 10)));
             wallet = evolve(metamodel, wallet, jsonEvent(nameOf(Outflow.class), Map.of("amount", 3)));
-            Wallet ignored = evolve(metamodel, wallet, jsonEvent(nameOf(Movement.class), Map.of()));
 
             // then
             assertThat(wallet).isEqualTo(new Wallet(7));
-            assertThat(ignored).isEqualTo(new Wallet(7));
         }
     }
 
@@ -263,7 +261,7 @@ class SealedEntityEvolutionTest {
             // when / then
             assertThatThrownBy(() -> metamodel(DuplicateNames.class))
                     .isInstanceOf(AxonConfigurationException.class)
-                    .hasMessageContaining("cannot tell which type to convert them to");
+                    .hasMessageContaining("both resolve to the name");
         }
     }
 }

@@ -206,6 +206,8 @@ Use them when an entity evolves from an event published under a name that differ
 
 An `@EventHandler` whose payload parameter is a sealed type handles every concrete subtype.
 Axon Framework subscribes the handler to the name of each subtype and converts the payload to the subtype registered for that name, so a `switch` on the parameter receives the subtype.
+The handler also keeps the name of the sealed type itself, as events may be stored under it.
+The payload of such an event is converted to the sealed type, see below.
 
 Take a sealed `AccountEvent` with two subtypes.
 `AccountOpened` has an `@Event` and `MoneyDeposited` has none, to show both ways a subtype gets its name:
@@ -238,10 +240,10 @@ The attributes of an annotated handler decide which names it handles:
 |Names handled
 
 |`@EventHandler`
-|The name of each subtype.
+|The name of the sealed type and of each subtype.
 
 |`@EventHandler(namespace = "legacy")`
-|The local name of each subtype, in the `legacy` namespace.
+|The local name of the sealed type and of each subtype, in the `legacy` namespace.
 
 |`@EventHandler` and `@EventHandler(namespace = "legacy")`
 |Both sets of names.
@@ -279,7 +281,7 @@ A nested subtype without `@Event` gets a class-based name without its enclosing 
 Give such subtypes an `@Event` with distinct names.
 ====
 
-A handler that declares one name with `name` or `eventName` receives every event under that name as the sealed type itself.
+An event is converted to the sealed type itself when it arrives under the name of the sealed type, or under the one name a handler declares with `name` or `eventName`.
 The converter then has to pick the subtype from the payload.
 With Jackson, put the type information in the payload:
 
@@ -299,7 +301,7 @@ Some hierarchies need care:
 |Startup fails, because its subclasses cannot be listed.
 
 |Two subtypes of the handler's sealed parameter type resolve to the same name
-|Startup fails.
+|Startup fails, unless it is the name of the sealed type. The handler then receives both as the sealed type.
 
 |The sealed parameter has a type argument other than `?`, for example `GenericEvent<String>`
 |Startup fails, because a subtype may implement the sealed type with another type argument. Use `GenericEvent<?>` or separate handlers. A wildcard equal to a declared bound that is one class without type arguments, such as `BoundedEvent<? extends Number>` for `BoundedEvent<T extends Number>`, handles every subtype.
@@ -311,13 +313,13 @@ Some hierarchies need care:
 |The class is handled under its own name, next to its subclasses.
 
 |The sealed type is an abstract class
-|Only its concrete subclasses are handled, each under its own name. The abstract class has no instances, so it gets no name.
+|Handled like a sealed interface.
 
 |The parameter is an enum
 |Handled under the name of the enum itself, as before.
 
 |Command handlers, query handlers and event handler interceptors
-|Not expanded. Command and query handlers subscribe to the name of the sealed type itself, as before. Interceptors subscribe to no name: they match payloads by type when invoked, so they cover open branches as well.
+|Not split. Command and query handlers subscribe to the name of the sealed type itself, as before. Interceptors subscribe to no name: they match payloads by type when invoked, so they cover open branches as well.
 |===
 
 Events stored under the old local name of a subtype do not reach the sealed handler.

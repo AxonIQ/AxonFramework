@@ -55,6 +55,7 @@ class SealedEventNamespaceTest {
         // then
         // CardBlocked has no @Event, so it falls back to the class-based name, which ignores the package @Namespace
         assertThat(component.supportedEvents()).containsExactlyInAnyOrder(
+                new QualifiedName(CardEvent.class.getPackageName(), "CardEvent"),
                 new QualifiedName("namespace-info", "CardIssued"),
                 new QualifiedName(CardEvent.class.getPackageName(), "CardBlocked")
         );
@@ -73,6 +74,7 @@ class SealedEventNamespaceTest {
 
         // then
         assertThat(component.supportedEvents()).containsExactlyInAnyOrder(
+                new QualifiedName(LoanEvent.class.getPackageName(), "LoanEvent"),
                 new QualifiedName("bank", "Granted"),
                 new QualifiedName(LoanEvent.class.getPackageName(), "Repaid")
         );
@@ -91,6 +93,7 @@ class SealedEventNamespaceTest {
 
         // then
         assertThat(component.supportedEvents()).containsExactlyInAnyOrder(
+                new QualifiedName("payments", "Transfer"),
                 new QualifiedName(TransferEvent.class.getPackageName(), "TransferSent")
         );
     }

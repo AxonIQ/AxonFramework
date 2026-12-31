@@ -16,10 +16,12 @@
 
 package org.axonframework.messaging.core.annotation;
 
+import org.axonframework.messaging.core.ClassBasedMessageTypeResolver;
 import org.axonframework.messaging.core.GenericMessage;
 import org.axonframework.messaging.core.Message;
 import org.axonframework.messaging.core.MessageStream;
 import org.axonframework.messaging.core.MessageType;
+import org.axonframework.messaging.core.MessageTypeResolver;
 import org.axonframework.messaging.core.unitofwork.StubProcessingContext;
 import org.junit.jupiter.api.*;
 
@@ -29,6 +31,7 @@ import java.lang.annotation.RetentionPolicy;
 import java.lang.reflect.Method;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -41,6 +44,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  */
 class SealedPayloadSplitterTest {
 
+    private static final MessageTypeResolver RESOLVER = new ClassBasedMessageTypeResolver();
     private static final String NAME = "NamedHandler.name";
     private static final String ALIAS = "NamedHandler.alias";
 
@@ -48,13 +52,13 @@ class SealedPayloadSplitterTest {
     class Splits {
 
         @Test
-        void aSealedPayloadIntoOneHandlerPerConcreteSubtype() {
+        void aSealedPayloadIntoOneHandlerForItselfAndPerConcreteSubtype() {
             // when
             var handlers = split("sealed");
 
             // then
             assertThat(handlers).extracting(MessageHandlingMember::payloadType)
-                                .containsExactly(Circle.class, Square.class, Unit.class);
+                                .containsExactly(Shape.class, Circle.class, Square.class, Unit.class);
         }
 
         @Test
@@ -68,14 +72,40 @@ class SealedPayloadSplitterTest {
         }
 
         @Test
+        void withoutAHandlerForASubtypeThatSharesTheNameOfTheSealedType() {
+            // given
+            MessageTypeResolver resolver = type -> RESOLVER.resolve(type == Circle.class ? Shape.class : type);
+
+            // when
+            var handlers = SealedPayloadSplitter.split(handlersOf("sealed").getFirst(), resolver, NAME, ALIAS);
+
+            // then
+            assertThat(handlers).extracting(MessageHandlingMember::payloadType)
+                                .containsExactly(Shape.class, Square.class, Unit.class);
+        }
+
+        @Test
+        void withoutAHandlerForTheSealedTypeWhenItHasNoName() {
+            // given
+            MessageTypeResolver resolver = type -> type == Shape.class ? Optional.empty() : RESOLVER.resolve(type);
+
+            // when
+            var handlers = SealedPayloadSplitter.split(handlersOf("sealed").getFirst(), resolver, NAME, ALIAS);
+
+            // then
+            assertThat(handlers).extracting(MessageHandlingMember::payloadType)
+                                .containsExactly(Circle.class, Square.class, Unit.class);
+        }
+
+        @Test
         void eachOccurrenceOfARepeatedAnnotationOnItsOwn() {
             // given
             var occurrences = handlersOf("repeated");
 
             // when / then
             assertThat(occurrences).hasSize(2);
-            assertThat(SealedPayloadSplitter.split(occurrences.get(0), NAME)).hasSize(3);
-            assertThat(SealedPayloadSplitter.split(occurrences.get(1), NAME)).containsExactly(occurrences.get(1));
+            assertThat(SealedPayloadSplitter.split(occurrences.get(0), RESOLVER, NAME)).hasSize(4);
+            assertThat(SealedPayloadSplitter.split(occurrences.get(1), RESOLVER, NAME)).containsExactly(occurrences.get(1));
         }
 
         @Test
@@ -86,7 +116,7 @@ class SealedPayloadSplitterTest {
             Message square = new GenericMessage(new MessageType(Square.class), new Square());
 
             // when
-            var circleHandler = split("sealed").getFirst();
+            var circleHandler = split("sealed").get(1);
 
             // then
             assertThat(circleHandler.canHandleType(Circle.class)).isTrue();
@@ -103,7 +133,7 @@ class SealedPayloadSplitterTest {
             var message = new GenericMessage(new MessageType(Square.class), new Square());
 
             // when
-            var squareHandler = SealedPayloadSplitter.split(original, NAME, ALIAS).get(1);
+            var squareHandler = SealedPayloadSplitter.split(original, RESOLVER, NAME, ALIAS).get(2);
             squareHandler.handle(message, StubProcessingContext.forMessage(message), target);
 
             // then
@@ -162,7 +192,7 @@ class SealedPayloadSplitterTest {
             // when / then
             assertThat(methods).hasSize(2);
             assertThat(handler.payloadType()).isEqualTo(Shape.class);
-            assertThat(SealedPayloadSplitter.split(handler, NAME, ALIAS)).containsExactly(handler);
+            assertThat(SealedPayloadSplitter.split(handler, RESOLVER, NAME, ALIAS)).containsExactly(handler);
         }
 
         @Test
@@ -173,13 +203,13 @@ class SealedPayloadSplitterTest {
 
             // when / then
             assertThat(vehicleHandler.payloadType()).isEqualTo(Vehicle.class);
-            assertThat(SealedPayloadSplitter.split(vehicleHandler, NAME, ALIAS)).containsExactly(vehicleHandler);
+            assertThat(SealedPayloadSplitter.split(vehicleHandler, RESOLVER, NAME, ALIAS)).containsExactly(vehicleHandler);
         }
 
         private static void assertStaysWhole(String methodName, String... nameAttributes) {
             var handler = handlersOf(methodName).getFirst();
 
-            assertThat(SealedPayloadSplitter.split(handler, nameAttributes)).containsExactly(handler);
+            assertThat(SealedPayloadSplitter.split(handler, RESOLVER, nameAttributes)).containsExactly(handler);
         }
     }
 
@@ -204,6 +234,20 @@ class SealedPayloadSplitterTest {
         }
 
         @Test
+        void twoSubtypesWithOneNameNamingTheHandler() {
+            // given
+            MessageTypeResolver resolver = type -> RESOLVER.resolve(type == Circle.class ? Square.class : type);
+            var handler = handlersOf("sealed").getFirst();
+
+            // when / then
+            assertThatThrownBy(() -> SealedPayloadSplitter.split(handler, resolver, NAME, ALIAS))
+                    .isInstanceOf(UnsupportedHandlerException.class)
+                    .hasMessageContaining("sealed(" + Shape.class.getName() + ")")
+                    .hasMessageContaining("[" + Circle.class.getName() + "] and [" + Square.class.getName() + "]")
+                    .hasMessageContaining("distinct name");
+        }
+
+        @Test
         void neitherOfThemWhenTheHandlerDeclaresAName() {
             assertThat(split("namedOpen")).hasSize(1);
             assertThat(split("namedTypeArgument")).hasSize(1);
@@ -211,7 +255,7 @@ class SealedPayloadSplitterTest {
     }
 
     private static List<MessageHandlingMember<Handlers>> split(String methodName) {
-        return SealedPayloadSplitter.split(handlersOf(methodName).getFirst(), NAME, ALIAS);
+        return SealedPayloadSplitter.split(handlersOf(methodName).getFirst(), RESOLVER, NAME, ALIAS);
     }
 
     private static List<MessageHandlingMember<Handlers>> handlersOf(String methodName) {

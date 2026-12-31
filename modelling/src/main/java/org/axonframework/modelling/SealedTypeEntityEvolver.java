@@ -16,6 +16,7 @@
 
 package org.axonframework.modelling;
 
+import org.axonframework.common.Assert;
 import org.axonframework.common.AxonConfigurationException;
 import org.axonframework.common.infra.ComponentDescriptor;
 import org.axonframework.common.infra.DescribableComponent;
@@ -97,6 +98,7 @@ public class SealedTypeEntityEvolver<E, S> implements EntityEvolvingComponent<E>
                         entity, event.payloadAs(payloadType, eventConverter)
                 ))
         );
+        Assert.isTrue(!evolvers.isEmpty(), () -> "The type [" + sealedType.getName() + "] is not a sealed type.");
         this.delegate = new SimpleEntityEvolvingComponent<>(evolvers);
     }
 

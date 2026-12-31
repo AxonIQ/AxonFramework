@@ -119,7 +119,8 @@ public class AnnotatedEventHandlingComponent<T> implements EventHandlingComponen
                              "Handler declares EventMessage support but canHandleMessageType returns false"
                      );
                  }
-                 SealedPayloadSplitter.split(handler, HandlerAttributes.EVENT_NAME, HandlerAttributes.EVENT_LOCAL_NAME)
+                 SealedPayloadSplitter.split(handler, messageTypeResolver,
+                                             HandlerAttributes.EVENT_NAME, HandlerAttributes.EVENT_LOCAL_NAME)
                                       .forEach(this::registerHandler);
              });
     }
