@@ -16,6 +16,7 @@
 
 package org.axonframework.messaging.eventhandling.annotation;
 
+import org.axonframework.common.ReflectionUtils;
 import org.axonframework.common.annotation.Internal;
 import org.axonframework.messaging.core.annotation.HandlerAttributes;
 import org.axonframework.messaging.core.annotation.HandlerEnhancerDefinition;
@@ -24,11 +25,13 @@ import org.axonframework.messaging.core.annotation.SequencingPolicy;
 import org.axonframework.messaging.core.annotation.UnsupportedHandlerException;
 import org.axonframework.messaging.core.annotation.WrappedMessageHandlingMember;
 import org.axonframework.messaging.eventhandling.EventMessage;
+import org.axonframework.messaging.eventhandling.conversion.EventConverter;
 
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Member;
 import java.lang.reflect.Method;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
 
@@ -133,12 +136,42 @@ public class MethodSequencingPolicyEventHandlerDefinition implements HandlerEnha
         /**
          * Creates the sequencing policy the annotation declares, for events with the given {@code payloadType}. That is
          * the payload type of the handler that is subscribed, which can be a subtype of the one this member has.
+         * <p>
+         * A sealed type may not declare the property a policy reads, while its subtypes do. The policy of the subtype
+         * that arrives is used then.
          *
          * @param payloadType The type of the payload the policy reads.
          * @return The sequencing policy
          * @throws UnsupportedHandlerException when the policy cannot be created
          */
         org.axonframework.messaging.core.sequencing.SequencingPolicy<? super EventMessage> sequencingPolicyFor(
+                Class<?> payloadType
+        ) {
+            try {
+                return createSequencingPolicy(payloadType);
+            } catch (UnsupportedHandlerException e) {
+                Map<Class<?>, org.axonframework.messaging.core.sequencing.SequencingPolicy<? super EventMessage>> policies =
+                        new LinkedHashMap<>();
+                try {
+                    ReflectionUtils.collectConcreteSealedTypes(payloadType)
+                                   .forEach(subtype -> policies.put(subtype, createSequencingPolicy(subtype)));
+                } catch (IllegalArgumentException openHierarchy) {
+                    throw e;
+                }
+                if (policies.isEmpty()) {
+                    throw e;
+                }
+                return (event, context) -> {
+                    Object payload = event.payloadAs(payloadType, context.component(EventConverter.class));
+                    return policies.entrySet().stream()
+                                   .filter(policy -> policy.getKey().isInstance(payload))
+                                   .findFirst()
+                                   .flatMap(policy -> policy.getValue().sequenceIdentifierFor(event, context));
+                };
+            }
+        }
+
+        private org.axonframework.messaging.core.sequencing.SequencingPolicy<? super EventMessage> createSequencingPolicy(
                 Class<?> payloadType
         ) {
             try {

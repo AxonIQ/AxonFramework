@@ -914,6 +914,62 @@ class SealedEventHandlerTest {
             assertThat(sequenceIdentifierFor(component, event)).isEqualTo("p1");
         }
 
+        @Test
+        void readsThePropertyOfTheSubtypeThatArrivesUnderADeclaredName() {
+            // given
+            // TypedPaymentEvent declares no id itself
+            var handler = new Object() {
+                @SuppressWarnings("unused")
+                @EventHandler(eventName = "legacy.PaymentChanged")
+                @SequencingPolicy(type = PropertySequencingPolicy.class, parameters = "id")
+                void on(TypedPaymentEvent event) {
+                    // Unimportant
+                }
+            };
+            var component = componentFor(handler);
+            var name = new QualifiedName("legacy.PaymentChanged");
+
+            // when / then
+            assertThat(sequenceIdentifierFor(component, event(name, Map.of("type", "refunded", "id", "p1"))))
+                    .isEqualTo("p1");
+            assertThat(sequenceIdentifierFor(component, event(name, Map.of("type", "voided", "id", "p2"))))
+                    .isEqualTo("p2");
+        }
+
+        @Test
+        void rejectsAPropertyThatNotEverySubtypeDeclares() {
+            // given
+            var handler = new Object() {
+                @SuppressWarnings("unused")
+                @EventHandler(eventName = "legacy.StatusChanged")
+                @SequencingPolicy(type = PropertySequencingPolicy.class, parameters = "id")
+                void on(Status event) {
+                    // Unimportant
+                }
+            };
+
+            // when / then
+            assertThatThrownBy(() -> componentFor(handler)).isInstanceOf(UnsupportedHandlerException.class);
+        }
+
+        @Test
+        void rejectsAPropertyTheSealedTypeOfAnOpenHierarchyDoesNotDeclare() {
+            // given
+            var handler = new Object() {
+                @SuppressWarnings("unused")
+                @EventHandler(eventName = "legacy.Opened")
+                @SequencingPolicy(type = PropertySequencingPolicy.class, parameters = "id")
+                void on(OpenEvent event) {
+                    // Unimportant
+                }
+            };
+
+            // when / then
+            assertThatThrownBy(() -> componentFor(handler))
+                    .isInstanceOf(UnsupportedHandlerException.class)
+                    .hasMessageContaining("Failed to create SequencingPolicy instance");
+        }
+
         private static Object sequenceIdentifierFor(AnnotatedEventHandlingComponent<?> component, EventMessage event) {
             var context = StubProcessingContext.withComponent(
                     EventConverter.class, new DelegatingEventConverter(new JacksonConverter())
