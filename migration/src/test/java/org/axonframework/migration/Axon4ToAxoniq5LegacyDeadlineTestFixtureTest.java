@@ -119,8 +119,8 @@ class Axon4ToAxoniq5LegacyDeadlineTestFixtureTest implements RewriteTest {
         void migratesASagaDeadlineTestToTheShapeOfThePortedFixtureTests() {
             // Mirrors the Axon Framework 4 FixtureTest_Deadlines scenarios. The result matches the ported fixture's own
             // deadline tests: the fixture is stopped after each test, and the interceptors take the Axon Framework 5
-            // (message, context, chain) shape. The no-op and the unsupported scheduled event assertions are kept and
-            // marked rather than removed.
+            // (message, context, chain) shape. The no-op is kept and marked rather than removed; the scheduled event
+            // assertions work on the ported fixture and stay unmarked.
             rewriteRun(
                     spec -> spec.recipe(recipe("io.axoniq.framework.migration.UpgradeAxon4ToAxoniq5"))
                                 .markerPrinter(PrintOutputCapture.MarkerPrinter.SEARCH_MARKERS_ONLY),
@@ -254,7 +254,6 @@ class Axon4ToAxoniq5LegacyDeadlineTestFixtureTest implements RewriteTest {
 
                                         @Test
                                         void schedulesTheDeadline() {
-                                            // TODO(axon4to5): remove or replace this scheduled event assertion. axoniq-legacy-test does not port the event scheduler, so expectScheduledEvent*, expectNoScheduledEvent* and expectNoScheduledEvents() throw UnsupportedOperationException.
                                             fixture.givenCurrentTime(Instant.parse("2026-01-01T00:00:00Z"))
                                                    .andThenAPublished(new PaymentStarted("p-1"))
                                                    .whenTimeElapses(Duration.ofMinutes(1))
@@ -264,7 +263,6 @@ class Axon4ToAxoniq5LegacyDeadlineTestFixtureTest implements RewriteTest {
 
                                         @Test
                                         void triggersTheDeadline() {
-                                            // TODO(axon4to5): remove or replace this scheduled event assertion. axoniq-legacy-test does not port the event scheduler, so expectScheduledEvent*, expectNoScheduledEvent* and expectNoScheduledEvents() throw UnsupportedOperationException.
                                             fixture.givenAggregate("p-1")
                                                    .published(new PaymentStarted("p-1"))
                                                    .whenTimeElapses(Duration.ofMinutes(11))

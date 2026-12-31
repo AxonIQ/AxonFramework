@@ -40,8 +40,6 @@ import java.util.Set;
  * <ul>
  *     <li>{@code withTransienceCheckDisabled()} is a deprecated-for-removal no-op: Sagas get no field injection, so
  *     there is no transience check to disable;</li>
- *     <li>{@code expectScheduledEvent*}, {@code expectNoScheduledEvent*} and {@code expectNoScheduledEvents()} throw
- *     an {@link UnsupportedOperationException}, because the event scheduler is not ported;</li>
  *     <li>{@code registerCommandGateway(..)} and {@code registerListenerInvocationErrorHandler(..)} are removed, as
  *     Axon Framework 5 has neither a gateway factory nor a listener invocation error handler;</li>
  *     <li>a variable declared as the Saga {@code FixtureConfiguration} cannot be stopped, while the ported fixture runs
@@ -67,12 +65,6 @@ public class MarkUnsupportedSagaTestFixtureCalls extends Recipe {
             SAGA_FIXTURE_PACKAGE + ".FixtureExecutionResult",
             SAGA_FIXTURE_PACKAGE + ".FixtureExecutionResultImpl"
     );
-    private static final Set<String> SCHEDULED_EVENT_ASSERTIONS = Set.of(
-            "expectScheduledEvent", "expectScheduledEventOfType", "expectScheduledEventMatching",
-            "expectNoScheduledEvent", "expectNoScheduledEventOfType", "expectNoScheduledEventMatching",
-            "expectNoScheduledEvents"
-    );
-
     private static final Set<String> METADATA_PUBLICATIONS = Set.of(
             "givenAPublished", "andThenAPublished", "whenPublishingA", "publishes"
     );
@@ -84,12 +76,6 @@ public class MarkUnsupportedSagaTestFixtureCalls extends Recipe {
             " TODO(axon4to5): delete this withTransienceCheckDisabled() call. It is a deprecated-for-removal no-op"
                     + " in axoniq-legacy-test: Sagas get no field injection, so there is no transience check to"
                     + " disable."
-    );
-    private static final StatementTodoMarker.Todo SCHEDULED_EVENT_TODO = new StatementTodoMarker.Todo(
-            "TODO(axon4to5): remove or replace this scheduled event assertion",
-            " TODO(axon4to5): remove or replace this scheduled event assertion. axoniq-legacy-test does not port"
-                    + " the event scheduler, so expectScheduledEvent*, expectNoScheduledEvent* and"
-                    + " expectNoScheduledEvents() throw UnsupportedOperationException."
     );
     private static final StatementTodoMarker.Todo COMMAND_GATEWAY_TODO = new StatementTodoMarker.Todo(
             "TODO(axon4to5): replace registerCommandGateway(..)",
@@ -127,7 +113,7 @@ public class MarkUnsupportedSagaTestFixtureCalls extends Recipe {
     public String getDescription() {
         return "Leaves a `// TODO(axon4to5):` marker, keeping the code in place, on `SagaTestFixture` usage the "
                 + "`axoniq-legacy-test` fixture no longer supports: the no-op `withTransienceCheckDisabled()`, the "
-                + "scheduled event assertions that throw `UnsupportedOperationException`, the removed "
+                + "removed "
                 + "`registerCommandGateway(..)` and `registerListenerInvocationErrorHandler(..)`, variables "
                 + "declared as the Saga `FixtureConfiguration`, which cannot be stopped, and event publications "
                 + "passing metadata declared as a map with non-String values, such as a `Map<String, Object>`, "
@@ -171,9 +157,6 @@ public class MarkUnsupportedSagaTestFixtureCalls extends Recipe {
         }
         if (!SAGA_FIXTURE_TYPES.contains(methodType.getDeclaringType().getFullyQualifiedName())) {
             return null;
-        }
-        if (SCHEDULED_EVENT_ASSERTIONS.contains(name)) {
-            return SCHEDULED_EVENT_TODO;
         }
         return switch (name) {
             case "withTransienceCheckDisabled" -> TRANSIENCE_CHECK_TODO;

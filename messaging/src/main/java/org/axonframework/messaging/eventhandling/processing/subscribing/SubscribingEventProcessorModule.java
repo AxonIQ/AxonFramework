@@ -20,6 +20,8 @@ import org.axonframework.common.configuration.BaseModule;
 import org.axonframework.common.configuration.ComponentBuilder;
 import org.axonframework.common.configuration.ComponentDefinition;
 import org.axonframework.common.configuration.Configuration;
+import org.axonframework.common.configuration.DecoratorOrder;
+import org.axonframework.common.configuration.LifecycleRegistry;
 import org.axonframework.common.configuration.ModuleBuilder;
 import org.axonframework.common.lifecycle.Phase;
 import org.axonframework.messaging.eventhandling.EventHandlingComponent;
@@ -38,6 +40,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.function.BiFunction;
 import java.util.function.Function;
+
+import static org.axonframework.common.BuilderUtils.assertNonNull;
 
 /**
  * A configuration module for configuring and registering a single {@link SubscribingEventProcessor} component.
@@ -69,6 +73,7 @@ public class SubscribingEventProcessorModule extends BaseModule<SubscribingEvent
     private final String processorName;
     private Map<String, ComponentBuilder<EventHandlingComponent>> eventHandlingComponentBuilders;
     private ComponentBuilder<SubscribingEventProcessorConfiguration> customizedProcessorConfigurationBuilder;
+    private boolean componentsRegistered = false;
 
     /**
      * Constructs a module with the given processor name.
@@ -83,12 +88,45 @@ public class SubscribingEventProcessorModule extends BaseModule<SubscribingEvent
         this.processorName = processorName;
     }
 
+    /**
+     * {@inheritDoc}
+     * <p>
+     * Registers the components of this module. Only the first invocation does so. Invoking this method is optional, as
+     * {@link #build(Configuration, LifecycleRegistry)} takes care of it for a module that has not been built yet.
+     * Invoking {@link #eventHandlingComponents(Function)} afterwards still replaces the event handling components,
+     * until the module is built into a {@link Configuration}.
+     */
     @Override
     public SubscribingEventProcessorModule build() {
+        registerComponents();
+        return this;
+    }
+
+    /**
+     * {@inheritDoc}
+     * <p>
+     * Registers the components of this module first if {@link #build()} has not done so, so that a module that is
+     * registered straight after {@link #customized(BiFunction)} or {@link #notCustomized()} contains its event
+     * processor.
+     */
+    @Override
+    public Configuration build(Configuration parent, LifecycleRegistry lifecycleRegistry) {
+        registerComponents();
+        return super.build(parent, lifecycleRegistry);
+    }
+
+    private void registerComponents() {
+        if (componentsRegistered) {
+            return;
+        }
+        assertNonNull(
+                eventHandlingComponentBuilders,
+                "The event handling components must be provided to module [%s].".formatted(name())
+        );
+        componentsRegistered = true;
         registerCustomizedConfiguration();
         registerEventHandlingComponents();
         registerEventProcessor();
-        return this;
     }
 
     private void registerCustomizedConfiguration() {
@@ -116,17 +154,19 @@ public class SubscribingEventProcessorModule extends BaseModule<SubscribingEvent
     }
 
     private void registerEventHandlingComponents() {
-        for (var componentBuilderEntry : eventHandlingComponentBuilders.entrySet()) {
-            var componentBuilder = componentBuilderEntry.getValue();
-            var componentName = processorEventHandlingComponentName(componentBuilderEntry.getKey());
-            componentRegistry(cr -> {
+        // Reads the builders once this module is built into a Configuration, not now, because
+        // eventHandlingComponents(...) may still replace them after build().
+        componentRegistry(cr -> {
+            for (var componentBuilderEntry : eventHandlingComponentBuilders.entrySet()) {
+                var componentBuilder = componentBuilderEntry.getValue();
+                var componentName = processorEventHandlingComponentName(componentBuilderEntry.getKey());
                 cr.registerComponent(EventHandlingComponent.class, componentName,
                                      cfg -> {
                                          var component = componentBuilder.build(cfg);
                                          return new SequenceCachingEventHandlingComponent(component);
                                      });
                 cr.registerDecorator(EventHandlingComponent.class, componentName,
-                                     InterceptingEventHandlingComponent.DECORATION_ORDER,
+                                     DecoratorOrder.INTERCEPTING,
                                      (config, name, delegate) -> {
                                          var configuration = config.getComponent(
                                                  SubscribingEventProcessorConfiguration.class
@@ -136,8 +176,8 @@ public class SubscribingEventProcessorModule extends BaseModule<SubscribingEvent
                                                  delegate
                                          );
                                      });
-            });
-        }
+            }
+        });
     }
 
     private List<EventHandlingComponent> getEventHandlingComponents(Configuration configuration) {

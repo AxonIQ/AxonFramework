@@ -35,7 +35,7 @@ while others certainly impact all users (like the [Test Fixture](07-entities-and
 
 | # | File | Topic |
 |---|------|-------|
-| 10 | [Stored Format Changes](10-stored-format-changes.md) | Database schema changes: JPA event entry, dead letters, deadlines, token store |
+| 10 | [Stored Format Changes](10-stored-format-changes.md) | Database schema changes: JPA event entry, dead letters, deadlines, event schedulers, token store |
 
 ### Class and Method Reference
 
