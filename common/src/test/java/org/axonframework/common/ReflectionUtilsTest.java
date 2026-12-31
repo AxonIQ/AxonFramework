@@ -383,6 +383,33 @@ class ReflectionUtilsTest {
                     CollectConcreteSealedTypes.Loose.class
             );
         }
+
+        sealed interface WithEnum permits WithEnum.Status, WithEnum.Plain {
+
+            enum Status implements WithEnum {
+                ACTIVE,
+                CLOSED {
+                    @Override
+                    public String toString() {
+                        return "closed";
+                    }
+                }
+            }
+
+            record Plain() implements WithEnum {
+
+            }
+        }
+
+        @Test
+        void walksIntoAnEnumWithConstantBodiesUnlikeTheConcreteTypes() {
+            assertThat(collectSealedHierarchyIfSealed(WithEnum.class)).containsExactlyInAnyOrder(
+                    WithEnum.Status.CLOSED.getClass().asSubclass(WithEnum.class),
+                    WithEnum.Plain.class
+            );
+            assertThat(ReflectionUtils.collectConcreteSealedTypes(WithEnum.class))
+                    .containsExactly(WithEnum.Status.class, WithEnum.Plain.class);
+        }
     }
 
     @Nested
