@@ -68,6 +68,18 @@ class ActiveEntityParameterResolverFactoryTest {
     }
 
     @SuppressWarnings("unused")
+    private static final ParameterResolver<Object> FIXED_OTHER_RESOLVER = new ParameterResolver<>() {
+        @Override
+        public CompletableFuture<Object> resolveParameterValue(ProcessingContext context) {
+            return CompletableFuture.completedFuture("other");
+        }
+
+        @Override
+        public boolean matches(ProcessingContext context) {
+            return true;
+        }
+    };
+
     private static class Shape implements Identifiable {
 
         @EventHandler
@@ -286,31 +298,48 @@ class ActiveEntityParameterResolverFactoryTest {
         }
 
         @Test
-        void yieldsToAnyOtherFactoryThatResolvesTheSameParameter() throws Exception {
-            // given another factory resolving the same parameter, for example a Spring bean or configuration
-            // component of that type, registered with the default priority
-            ParameterResolver<Object> otherResolver = new ParameterResolver<>() {
-                @Override
-                public CompletableFuture<Object> resolveParameterValue(ProcessingContext context) {
-                    return CompletableFuture.completedFuture("other");
-                }
-
-                @Override
-                public boolean matches(ProcessingContext context) {
-                    return true;
-                }
-            };
-            ParameterResolverFactory otherFactory = (executable, parameters, index) -> otherResolver;
+        void precedesFactoriesWithTheDefaultPriorityThatResolveTheSameParameter() throws Exception {
+            // given another factory resolving the same parameter with the default priority, like a Spring bean or a
+            // configuration component of the entity's type
+            ParameterResolverFactory otherFactory = (executable, parameters, index) -> FIXED_OTHER_RESOLVER;
             Method handler = method("onHappened", Happened.class, Shape.class);
 
             // when
-            ParameterResolver<?> resolver = MultiParameterResolverFactory.ordered(testSubject, otherFactory)
+            ParameterResolver<?> resolver = MultiParameterResolverFactory.ordered(otherFactory, testSubject)
                                                                          .createInstance(handler,
                                                                                          handler.getParameters(),
                                                                                          1);
 
-            // then the active entity is only a fallback for parameters nothing else can resolve
-            assertThat(resolver).isSameAs(otherResolver);
+            // then the state parameter receives the active entity
+            Shape active = new Shape();
+            ProcessingContext context = ActiveEntity.addToContext(new StubProcessingContext(), active);
+            assertThat(resolver).isNotNull();
+            assertThat(resolver.resolveParameterValue(context)).succeedsWithin(TIMEOUT).isEqualTo(active);
+        }
+
+        @Test
+        void yieldsToHigherPriorityFactoriesThatResolveTheSameParameter() throws Exception {
+            // given a factory with a higher priority, like the one resolving @InjectComponent parameters
+            Method handler = method("onHappened", Happened.class, Shape.class);
+
+            // when
+            ParameterResolver<?> resolver = MultiParameterResolverFactory.ordered(testSubject,
+                                                                                  new HigherPriorityFactory())
+                                                                         .createInstance(handler,
+                                                                                         handler.getParameters(),
+                                                                                         1);
+
+            // then
+            assertThat(resolver).isSameAs(FIXED_OTHER_RESOLVER);
+        }
+
+        @Priority(Priority.HIGHER)
+        private static class HigherPriorityFactory implements ParameterResolverFactory {
+
+            @Override
+            public ParameterResolver<?> createInstance(Executable executable, Parameter[] parameters, int index) {
+                return FIXED_OTHER_RESOLVER;
+            }
         }
 
         @Test

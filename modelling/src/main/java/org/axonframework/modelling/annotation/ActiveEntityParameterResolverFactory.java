@@ -53,16 +53,16 @@ import java.lang.reflect.Parameter;
  * parameter is typed as a subtype only runs for entities of that subtype, and while the entity does not exist yet. It
  * never resolves parameters of instance handlers, command handlers, or other methods.
  * <p>
- * The first factory that accepts a parameter resolves it, so the priority is {@link Priority#LOWER}: a parameter of
- * the entity's type that another resolver can fill, such as a configuration component or a Spring bean, keeps getting
- * that value. It still comes before the {@link Priority#LAST} factories that accept any parameter, such as the test
- * fixtures' resource resolver, which would otherwise take the state parameter in tests.
+ * The first factory that accepts a parameter resolves it, so the priority is {@link Priority#HIGH}: the state
+ * parameter gets the entity state even when a configuration component or a Spring bean of the entity's type exists,
+ * as it always does for a Spring {@code @EventSourced} entity, which is a prototype bean of its own type. An explicit
+ * {@link org.axonframework.messaging.core.annotation.InjectComponent} parameter is still resolved to the component.
  *
  * @author Mateusz Nowak
  * @since 5.5.0
  */
 @Internal
-@Priority(Priority.LOWER)
+@Priority(Priority.HIGH)
 public class ActiveEntityParameterResolverFactory implements ParameterResolverFactory {
 
     @Nullable
