@@ -38,6 +38,10 @@ recipeList:
       newPackageName: org.axonframework.common.configuration
       recursive: true
 
+  # Mark ConfigurerModule bodies before renaming to ConfigurationEnhancer.
+  # Must run before ChangeType so classes and lambdas still have the ConfigurerModule type.
+  - org.axonframework.migration.MarkConfigurerModules
+
   # ── Class renames on top of the package move ────────────────────────────
   - org.openrewrite.java.ChangeType:
       oldFullyQualifiedTypeName: org.axonframework.common.configuration.ConfigurerModule
