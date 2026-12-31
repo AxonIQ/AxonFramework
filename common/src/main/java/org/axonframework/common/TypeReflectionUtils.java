@@ -122,8 +122,8 @@ public final class TypeReflectionUtils {
     }
 
     /**
-     * Tells whether a parameter of the given {@code method}, declared as the given {@code parameterType}, may accept
-     * fewer subtypes than the erasure of that type has.
+     * Tells whether a parameter of the given {@code executable}, declared as the given {@code parameterType}, may
+     * accept fewer subtypes than the erasure of that type has.
      * <p>
      * A type argument narrows the erasure, unless it is an unbounded wildcard {@code ?} or a wildcard equal to the
      * declared bound of its type parameter. A type variable may narrow it when a class declares it, as a subclass can
@@ -139,16 +139,16 @@ public final class TypeReflectionUtils {
      * }
      * }</pre>
      *
-     * @param method        the method declaring the parameter
-     * @param parameterType the generic type of the parameter, as {@link Method#getGenericParameterTypes()} returns it
+     * @param executable    the method or constructor declaring the parameter
+     * @param parameterType the generic type of the parameter, as {@link Parameter#getParameterizedType()} returns it
      * @return {@code true} when the parameter may accept fewer subtypes than the erasure of its type has
      * @since 5.5.0
      */
-    public static boolean mayNarrowErasure(Method method, Type parameterType) {
+    public static boolean mayNarrowErasure(Executable executable, Type parameterType) {
         if (parameterType instanceof TypeVariable<?> variable) {
-            return !method.equals(variable.getGenericDeclaration())
+            return !executable.equals(variable.getGenericDeclaration())
                     || variable.getBounds().length > 1
-                    || mayNarrowErasure(method, variable.getBounds()[0]);
+                    || mayNarrowErasure(executable, variable.getBounds()[0]);
         }
         if (!(parameterType instanceof ParameterizedType generic)) {
             return false;
