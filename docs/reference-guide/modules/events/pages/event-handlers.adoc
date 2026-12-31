@@ -202,7 +202,7 @@ For example, a `name` attribute on your annotation sets the local name, while th
 Use them when an entity evolves from an event published under a name that differs from its payload class, for example an event from another module that the entity reads through its own class.
 
 [[sealed-event-types]]
-== Handling a sealed event type
+=== Handling a sealed event type
 
 An `@EventHandler` whose payload parameter is a sealed type handles every concrete subtype.
 Axon Framework subscribes the handler to the name of each subtype and converts the payload to the subtype registered for that name, so a `switch` on the parameter receives the subtype.
