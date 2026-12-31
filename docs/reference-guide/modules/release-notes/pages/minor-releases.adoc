@@ -18,9 +18,18 @@ See link:https://github.com/AxonIQ/AxonFramework/pull/5408[PR #5408] for more de
 
 === Release 5.4.4
 
+==== Enhancements
+
+- [Backport axon-5.4.x] Fix, expand, and document Spring Security Interceptor link:https://github.com/AxonIQ/AxonFramework/pull/5453[#5453]
+
 ==== Bug fixes
 
-- Fix, expand, and document Spring Security Interceptor link:https://github.com/AxonIQ/AxonFramework/pull/5408[#5408]
+- [Backport axon-5.4.x] Fix KotlinReflectPropertyAccessStrategy to yield instead of throwing NPE link:https://github.com/AxonIQ/AxonFramework/pull/5441[#5441]
+- [Backport | #5437 & #5439] Take care of `@EventTag` edge cases and documentation there of link:https://github.com/AxonIQ/AxonFramework/pull/5440[#5440]
+- [Backport axon-5.4.x] Keep a `Message` returned by a handler instead of wrapping it link:https://github.com/AxonIQ/AxonFramework/pull/5428[#5428]
+- [Backport axon-5.4.x] [#5397] Fail a pending phase result when the UoW timeout fires link:https://github.com/AxonIQ/AxonFramework/pull/5415[#5415]
+- [Backport axon-5.4.x] Remove redundant hasNextAvailable check from MergedMessageStream#isCompleted link:https://github.com/AxonIQ/AxonFramework/pull/5412[#5412]
+- [Backport axon-5.4.x] [#5393] Make `CommandSequencingInterceptor` aware of UoW same-thread-processing toggle link:https://github.com/AxonIQ/AxonFramework/pull/5409[#5409]
 
 ==== Behavior changes
 
@@ -34,6 +43,12 @@ It adds the `authorities` to the metadata of those messages, and leaves out the 
 Events do not get the `authorities` out of the box.
 Declaring your own `MessageAuthorizationDispatchInterceptor` bean replaces the starter's interceptors, and its type decides which messages carry the `authorities`.
 Set `axon.security.enabled` to `false` to register neither the interceptors nor the `@Secured` enforcement.
+
+==== Contributors
+
+Thank you to all the contributors who worked on this release:
+
+link:https://github.com/abuijze[@abuijze], link:https://github.com/MateuszNaKodach[@MateuszNaKodach], https://github.com/stefanmirkovic[@stefanmirkovic] and link:https://github.com/smcvb[@smcvb]
 
 === Release 5.4.3
 
