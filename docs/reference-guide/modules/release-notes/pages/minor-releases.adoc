@@ -36,6 +36,21 @@ Check your sealed handlers before you upgrade:
 
 * If a class also has a handler for one of the subtypes, both handlers now run for that subtype.
 An entity can then apply the same event twice, for example add one deposit to the balance two times.
++
+[source,java,role=pseudocode]
+----
+@EventSourcingHandler
+void on(AccountEvent event) {
+    if (event instanceof MoneyDeposited deposited) {
+        balance += deposited.amount();
+    }
+}
+
+@EventSourcingHandler
+void on(MoneyDeposited event) {
+    balance += event.amount(); // the deposit now counts twice
+}
+----
 * The application no longer starts if the handler cannot cover every subtype.
 This happens with a `non-sealed` subtype, a type argument such as `GenericEvent<String>`, or two subtypes with the same event name.
 
