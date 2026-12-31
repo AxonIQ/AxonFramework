@@ -223,7 +223,7 @@ include::example$events/eventhandlers/sealed/SealedEventHandlers.java[tag=sealed
 ----
 
 Without annotations, `SealedTypeEventHandler` does the same for a function.
-Subscribe it for the names of the subtypes:
+Subscribe it for its `supportedEvents()`, which are the names of the subtypes and of the sealed type itself:
 
 [source,java]
 ----

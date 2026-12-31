@@ -101,14 +101,15 @@ class SealedTypeEntityEvolverTest {
         }
 
         @Test
-        void supportedEventsAreTheNamesOfTheSubtypes() {
+        void supportedEventsAreTheNamesOfTheSealedTypeAndItsSubtypes() {
             // then
-            assertThat(testSubject.supportedEvents())
-                    .containsExactlyInAnyOrder(nameOf(AccountOpened.class), nameOf(MoneyDeposited.class));
+            assertThat(testSubject.supportedEvents()).containsExactlyInAnyOrder(
+                    nameOf(AccountEvent.class), nameOf(AccountOpened.class), nameOf(MoneyDeposited.class)
+            );
         }
 
         @Test
-        void leavesTheEntityUnchangedForAnEventNamedAfterNoSubtype() {
+        void leavesTheEntityUnchangedForAnEventOfAnotherName() {
             // given
             Account account = new Account("alice", 40);
             EventMessage other = jsonEvent(Account.class, Map.of("owner", "bob", "balance", 0));
@@ -158,7 +159,8 @@ class SealedTypeEntityEvolverTest {
             );
 
             // then
-            assertThat(testSubject.supportedEvents()).containsExactly(nameOf(Refunded.class));
+            assertThat(testSubject.supportedEvents())
+                    .containsExactlyInAnyOrder(nameOf(LedgerEvent.class), nameOf(Refunded.class));
             assertThat(result).isEqualTo(new Account("alice", 7));
         }
     }
@@ -181,7 +183,7 @@ class SealedTypeEntityEvolverTest {
         }
 
         @Test
-        void evolvesForEachConcreteSubclassButNotForTheAbstractClassItself() {
+        void evolvesForEachConcreteSubclassOfAnAbstractClass() {
             // given
             SealedTypeEntityEvolver<Account, Movement> testSubject = new SealedTypeEntityEvolver<>(
                     Movement.class,
@@ -202,7 +204,7 @@ class SealedTypeEntityEvolverTest {
 
             // then
             assertThat(testSubject.supportedEvents())
-                    .containsExactlyInAnyOrder(nameOf(Inflow.class), nameOf(Outflow.class));
+                    .containsExactlyInAnyOrder(nameOf(Movement.class), nameOf(Inflow.class), nameOf(Outflow.class));
             assertThat(account).isEqualTo(new Account("alice", 7));
         }
     }

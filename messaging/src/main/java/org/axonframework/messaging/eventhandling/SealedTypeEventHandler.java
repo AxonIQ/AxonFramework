@@ -39,8 +39,9 @@ import static java.util.Objects.requireNonNull;
  * over them.
  * <p>
  * An event is routed by its name alone: its payload, for example a JSON map, is converted to the subtype registered for
- * that name before the function is invoked. The hierarchy is read from the Java type once, on construction. Subscribe
- * the handler for its {@link #supportedEvents()}:
+ * that name before the function is invoked. An event under the name of the sealed type itself is converted to the sealed
+ * type. The hierarchy is read from the Java type once, on construction. Subscribe the handler for its
+ * {@link #supportedEvents()}:
  * <pre>{@code
  * var handler = new SealedTypeEventHandler<>(AccountEvent.class, (event, context) -> {
  *     switch (event) {
@@ -63,7 +64,7 @@ public class SealedTypeEventHandler<S> implements EventHandler, DescribableCompo
 
     private final Class<S> sealedType;
     private final BiFunction<? super S, ProcessingContext, MessageStream.Empty<Message>> handler;
-    private final Map<QualifiedName, Class<? extends S>> subtypesByName;
+    private final Map<QualifiedName, Class<? extends S>> payloadTypesByName;
     private final EventConverter eventConverter;
 
     /**
@@ -78,42 +79,43 @@ public class SealedTypeEventHandler<S> implements EventHandler, DescribableCompo
      * @throws IllegalArgumentException        when {@code sealedType} is not sealed, or permits a subtype that is
      *                                         neither sealed, final nor an enum
      * @throws MessageTypeNotResolvedException when the {@code messageTypeResolver} cannot name one of the subtypes
-     * @throws AxonConfigurationException      when two subtypes resolve to the same name
+     * @throws AxonConfigurationException      when two subtypes resolve to the same name, other than that of the
+     *                                         {@code sealedType}
      */
     public SealedTypeEventHandler(Class<S> sealedType,
                                   BiFunction<? super S, ProcessingContext, MessageStream.Empty<Message>> handler,
                                   MessageTypeResolver messageTypeResolver,
                                   EventConverter eventConverter) {
-        this.subtypesByName = SealedTypeNames.subtypesByName(sealedType, messageTypeResolver);
+        this.payloadTypesByName = SealedTypeNames.payloadTypesByName(sealedType, messageTypeResolver);
         this.sealedType = sealedType;
         this.handler = requireNonNull(handler, "The handler cannot be null.");
         this.eventConverter = requireNonNull(eventConverter, "The event converter cannot be null.");
     }
 
     /**
-     * Returns the names of the concrete subtypes, to {@link EventHandlerRegistry#subscribe(Set, EventHandler)
-     * subscribe} this handler for.
+     * Returns the names of the sealed type and its concrete subtypes, to
+     * {@link EventHandlerRegistry#subscribe(Set, EventHandler) subscribe} this handler for.
      *
-     * @return the names of the concrete subtypes of the sealed type
+     * @return the names of the sealed type and its concrete subtypes
      */
     public Set<QualifiedName> supportedEvents() {
-        return Set.copyOf(subtypesByName.keySet());
+        return Set.copyOf(payloadTypesByName.keySet());
     }
 
     @Override
     public MessageStream.Empty<Message> handle(EventMessage event, ProcessingContext context) {
         QualifiedName name = event.type().qualifiedName();
-        Class<? extends S> subtype = subtypesByName.get(name);
-        if (subtype == null) {
+        Class<? extends S> payloadType = payloadTypesByName.get(name);
+        if (payloadType == null) {
             return MessageStream.failed(new NoHandlerForEventException(name, getClass().getName()));
         }
-        return handler.apply(event.payloadAs(subtype, eventConverter), context);
+        return handler.apply(event.payloadAs(payloadType, eventConverter), context);
     }
 
     @Override
     public void describeTo(ComponentDescriptor descriptor) {
         descriptor.describeProperty("sealedType", sealedType);
-        descriptor.describeProperty("subtypesByName", subtypesByName);
+        descriptor.describeProperty("payloadTypesByName", payloadTypesByName);
         descriptor.describeProperty("handler", handler);
         descriptor.describeProperty("eventConverter", eventConverter);
     }

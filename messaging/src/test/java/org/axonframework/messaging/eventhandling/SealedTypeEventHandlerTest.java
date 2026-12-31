@@ -71,15 +71,40 @@ class SealedTypeEventHandlerTest {
         handle(component, jsonEvent(MoneyDeposited.class, Map.of("amount", 40)));
 
         // then
-        assertThat(component.supportedEvents())
-                .containsExactlyInAnyOrder(nameOf(AccountOpened.class), nameOf(MoneyDeposited.class));
+        assertThat(component.supportedEvents()).containsExactlyInAnyOrder(
+                nameOf(AccountEvent.class), nameOf(AccountOpened.class), nameOf(MoneyDeposited.class)
+        );
         assertThat(handled).containsExactly(new AccountOpened("alice"), new MoneyDeposited(40));
     }
 
     @Test
-    void failsForAnEventNamedAfterNoSubtype() {
+    void receivesSubtypesThatShareTheNameOfTheSealedTypeAsTheSealedType() {
         // given
-        EventMessage other = jsonEvent(AccountEvent.class, Map.of("owner", "alice"));
+        SealedTypeEventHandler<AccountEvent> oneName = new SealedTypeEventHandler<>(
+                AccountEvent.class,
+                (event, context) -> {
+                    handled.add(event);
+                    return MessageStream.empty();
+                },
+                type -> RESOLVER.resolve(AccountEvent.class),
+                CONVERTER
+        );
+        EventMessage opened = asEventMessage(
+                new GenericMessage(new MessageType(nameOf(AccountEvent.class)), new AccountOpened("alice"))
+        );
+
+        // when
+        oneName.handle(opened, StubProcessingContext.forMessage(opened));
+
+        // then
+        assertThat(oneName.supportedEvents()).containsExactly(nameOf(AccountEvent.class));
+        assertThat(handled).containsExactly(new AccountOpened("alice"));
+    }
+
+    @Test
+    void failsForAnEventOfAnotherName() {
+        // given
+        EventMessage other = jsonEvent(Open.class, Map.of("owner", "alice"));
 
         // when
         MessageStream.Empty<Message> result = testSubject.handle(other, StubProcessingContext.forMessage(other));
@@ -115,9 +140,12 @@ class SealedTypeEventHandlerTest {
         void twoSubtypesResolvingToTheSameName() {
             // when / then
             assertThatThrownBy(() -> new SealedTypeEventHandler<>(
-                    AccountEvent.class, HANDLER, type -> RESOLVER.resolve(AccountEvent.class), CONVERTER
+                    AccountEvent.class,
+                    HANDLER,
+                    type -> RESOLVER.resolve(type == AccountEvent.class ? type : AccountOpened.class),
+                    CONVERTER
             )).isInstanceOf(AxonConfigurationException.class)
-              .hasMessageContaining(nameOf(AccountEvent.class).fullName());
+              .hasMessageContaining(nameOf(AccountOpened.class).fullName());
         }
 
         @Test

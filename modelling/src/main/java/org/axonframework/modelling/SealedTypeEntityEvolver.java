@@ -39,8 +39,9 @@ import static java.util.Objects.requireNonNull;
  * function that typically switches over them.
  * <p>
  * An event is routed by its name alone: its payload, for example a JSON map, is converted to the subtype registered for
- * that name before the function is invoked. An event whose name is none of the subtype names leaves the entity
- * unchanged. The hierarchy is read from the Java type once, on construction.
+ * that name before the function is invoked. An event under the name of the sealed type itself is converted to the sealed
+ * type. An event with any other name leaves the entity unchanged. The hierarchy is read from the Java type once, on
+ * construction.
  * <p>
  * Example usage:
  * <pre>{@code
@@ -80,7 +81,8 @@ public class SealedTypeEntityEvolver<E, S> implements EntityEvolvingComponent<E>
      * @throws IllegalArgumentException        when {@code sealedType} is not sealed, or permits a subtype that is
      *                                         neither sealed, final nor an enum
      * @throws MessageTypeNotResolvedException when the {@code messageTypeResolver} cannot name one of the subtypes
-     * @throws AxonConfigurationException      when two subtypes resolve to the same name
+     * @throws AxonConfigurationException      when two subtypes resolve to the same name, other than that of the
+     *                                         {@code sealedType}
      */
     public SealedTypeEntityEvolver(Class<S> sealedType,
                                    BiFunction<E, ? super S, E> evolver,
@@ -90,9 +92,9 @@ public class SealedTypeEntityEvolver<E, S> implements EntityEvolvingComponent<E>
         requireNonNull(evolver, "The evolver cannot be null.");
         requireNonNull(eventConverter, "The event converter cannot be null.");
         Map<QualifiedName, EntityEvolver<E>> evolvers = new HashMap<>();
-        SealedTypeNames.subtypesByName(sealedType, messageTypeResolver).forEach(
-                (name, subtype) -> evolvers.put(name, (entity, event, context) -> evolver.apply(
-                        entity, event.payloadAs(subtype, eventConverter)
+        SealedTypeNames.payloadTypesByName(sealedType, messageTypeResolver).forEach(
+                (name, payloadType) -> evolvers.put(name, (entity, event, context) -> evolver.apply(
+                        entity, event.payloadAs(payloadType, eventConverter)
                 ))
         );
         this.delegate = new SimpleEntityEvolvingComponent<>(evolvers);

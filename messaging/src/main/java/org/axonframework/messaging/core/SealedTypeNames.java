@@ -27,7 +27,7 @@ import java.util.Map;
 import static java.util.Objects.requireNonNull;
 
 /**
- * Resolves the names of the concrete subtypes of a sealed type, for the declarative handlers that take one.
+ * Resolves the names a handler of a sealed type is subscribed to, and the type it receives under each of them.
  *
  * @author Mateusz Nowak
  * @since 5.5.0
@@ -40,32 +40,40 @@ public final class SealedTypeNames {
     }
 
     /**
-     * Returns the concrete subtypes of the given {@code sealedType} by the name the given {@code messageTypeResolver}
-     * resolves for each of them, in the permitted order.
+     * Returns the types to receive messages as by their name: the given {@code sealedType} itself, followed by its
+     * concrete subtypes in the permitted order.
+     * <p>
+     * The name of the sealed type is included, as messages may be stored under it. A subtype that shares that name is
+     * received as the sealed type. The sealed type is left out when the {@code messageTypeResolver} has no name for it.
      *
      * @param sealedType          the sealed type to resolve the names of
-     * @param messageTypeResolver the resolver naming each subtype
+     * @param messageTypeResolver the resolver naming each type
      * @param <S>                 the sealed type
-     * @return the concrete subtypes of the {@code sealedType} by their name
+     * @return the {@code sealedType} and its concrete subtypes by their name
      * @throws NullPointerException            when any of the arguments is {@code null}
      * @throws IllegalArgumentException        when {@code sealedType} is not sealed, or permits a subtype that is
      *                                         neither sealed, final nor an enum
      * @throws MessageTypeNotResolvedException when the {@code messageTypeResolver} cannot name one of the subtypes
-     * @throws AxonConfigurationException      when two subtypes resolve to the same name
+     * @throws AxonConfigurationException      when two subtypes resolve to the same name, other than that of the
+     *                                         {@code sealedType}
      */
-    public static <S> Map<QualifiedName, Class<? extends S>> subtypesByName(Class<S> sealedType,
-                                                                            MessageTypeResolver messageTypeResolver) {
+    public static <S> Map<QualifiedName, Class<? extends S>> payloadTypesByName(
+            Class<S> sealedType,
+            MessageTypeResolver messageTypeResolver
+    ) {
         requireNonNull(sealedType, "The sealed type cannot be null.");
         requireNonNull(messageTypeResolver, "The message type resolver cannot be null.");
         List<Class<? extends S>> subtypes = ReflectionUtils.collectConcreteSealedTypes(sealedType);
         if (subtypes.isEmpty()) {
             throw new IllegalArgumentException("The type [" + sealedType.getName() + "] is not a sealed type.");
         }
-        Map<QualifiedName, Class<? extends S>> subtypesByName = new LinkedHashMap<>();
+        Map<QualifiedName, Class<? extends S>> payloadTypesByName = new LinkedHashMap<>();
+        messageTypeResolver.resolve(sealedType)
+                           .ifPresent(type -> payloadTypesByName.put(type.qualifiedName(), sealedType));
         for (Class<? extends S> subtype : subtypes) {
             QualifiedName name = messageTypeResolver.resolveOrThrow(subtype).qualifiedName();
-            Class<?> clashing = subtypesByName.put(name, subtype);
-            if (clashing != null) {
+            Class<?> clashing = payloadTypesByName.putIfAbsent(name, subtype);
+            if (clashing != null && clashing != sealedType) {
                 throw new AxonConfigurationException(
                         "The subtypes [" + clashing.getName() + "] and [" + subtype.getName() + "] of the sealed type ["
                                 + sealedType.getName() + "] both resolve to the name [" + name.fullName() + "]."
@@ -73,6 +81,6 @@ public final class SealedTypeNames {
                 );
             }
         }
-        return subtypesByName;
+        return payloadTypesByName;
     }
 }
