@@ -34,9 +34,11 @@ import org.axonframework.messaging.core.MessageType;
 import org.axonframework.messaging.core.MessageTypeResolver;
 import org.axonframework.messaging.core.QualifiedName;
 import org.axonframework.messaging.core.annotation.AnnotatedHandlerInspector;
+import org.axonframework.messaging.core.annotation.HandlerAttributes;
 import org.axonframework.messaging.core.annotation.HandlerDefinition;
 import org.axonframework.messaging.core.annotation.MessageHandlingMember;
 import org.axonframework.messaging.core.annotation.ParameterResolverFactory;
+import org.axonframework.messaging.core.annotation.SealedPayloadSplitter;
 import org.axonframework.messaging.core.conversion.MessageConverter;
 import org.axonframework.messaging.core.interception.annotation.ChainedMessageHandlerInterceptorMember;
 import org.axonframework.messaging.core.interception.annotation.MessageHandlerInterceptorMemberChain;
@@ -354,6 +356,9 @@ public class AnnotatedEntityMetamodel<E> implements EntityMetamodel<E>, Describa
         Stream.concat(inspected.getUniqueHandlers(entityType, CommandMessage.class).stream(),
                       inspected.getUniqueHandlers(entityType, EventMessage.class).stream())
               .filter(h -> h.unwrap(Method.class).map(m -> !Modifier.isAbstract(m.getModifiers())).orElse(false))
+              .flatMap(h -> SealedPayloadSplitter.split(
+                      h, HandlerAttributes.EVENT_NAME, HandlerAttributes.EVENT_LOCAL_NAME
+              ).stream())
               .forEach(handler -> {
                      QualifiedName qualifiedName = qualifiedNameFor(handler);
                      if (isCreationalCommandHandler(handler) && commandsToSkip.contains(qualifiedName)) {

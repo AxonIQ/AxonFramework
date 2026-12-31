@@ -20,6 +20,7 @@ import com.fasterxml.jackson.annotation.JsonSubTypes;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
 import org.axonframework.conversion.jackson.JacksonConverter;
 import org.axonframework.messaging.core.GenericMessage;
+import org.axonframework.messaging.core.Message;
 import org.axonframework.messaging.core.MessageStream;
 import org.axonframework.messaging.core.MessageType;
 import org.axonframework.messaging.core.QualifiedName;
@@ -27,12 +28,19 @@ import org.axonframework.messaging.core.annotation.AnnotatedMessageHandlingMembe
 import org.axonframework.messaging.core.annotation.AnnotationMessageTypeResolver;
 import org.axonframework.messaging.core.annotation.ClasspathHandlerDefinition;
 import org.axonframework.messaging.core.annotation.ClasspathParameterResolverFactory;
+import org.axonframework.messaging.core.annotation.HandlerDefinition;
+import org.axonframework.messaging.core.annotation.HandlerEnhancerDefinition;
 import org.axonframework.messaging.core.annotation.MessageHandler;
 import org.axonframework.messaging.core.annotation.MessageHandlingMember;
+import org.axonframework.messaging.core.annotation.MultiHandlerDefinition;
+import org.axonframework.messaging.core.annotation.ParameterResolverFactory;
+import org.axonframework.messaging.core.annotation.SequencingPolicy;
 import org.axonframework.messaging.core.annotation.UnsupportedHandlerException;
+import org.axonframework.messaging.core.sequencing.PropertySequencingPolicy;
 import org.axonframework.messaging.core.unitofwork.StubProcessingContext;
 import org.axonframework.messaging.eventhandling.EventMessage;
 import org.axonframework.messaging.eventhandling.conversion.DelegatingEventConverter;
+import org.axonframework.messaging.eventhandling.conversion.EventConverter;
 import org.axonframework.messaging.eventhandling.interception.annotation.EventHandlerInterceptor;
 import org.junit.jupiter.api.*;
 
@@ -44,6 +52,8 @@ import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.function.Function;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -821,23 +831,99 @@ class SealedEventHandlerTest {
     }
 
     @Nested
-    class GivenTheSingleMemberFactoryMethod {
+    class GivenAHandlerDefinitionThatOnlyDefinesCreateHandler {
 
         @Test
-        void createHandlerRejectsAMethodWithASealedParameter() throws NoSuchMethodException {
+        void handlesEverySubtypeOfASealedParameter() {
             // given
-            var definition = new AnnotatedMessageHandlingMemberDefinition();
-            Method method = AccountHandler.class.getDeclaredMethod("on", AccountEvent.class);
-            var parameterResolverFactory = ClasspathParameterResolverFactory.forClass(AccountHandler.class);
+            var handler = new AccountHandler();
+            var definition = MultiHandlerDefinition.ordered(new CreateHandlerOnlyDefinition());
+
+            // when
+            var component = new AnnotatedEventHandlingComponent<>(
+                    handler,
+                    ClasspathParameterResolverFactory.forClass(handler.getClass()),
+                    definition,
+                    TYPE_RESOLVER,
+                    new DelegatingEventConverter(new JacksonConverter())
+            );
+            handle(component, event(ACCOUNT_OPENED, Map.of("id", "a1")));
+            handle(component, event(MONEY_DEPOSITED, Map.of("id", "a1", "amount", 5)));
+
+            // then
+            assertThat(component.supportedEvents()).containsExactlyInAnyOrder(
+                    ACCOUNT_OPENED, MONEY_DEPOSITED, FEE_CHARGED, INTEREST_PAID
+            );
+            assertThat(handler.handled).containsExactly(new AccountOpened("a1"), new MoneyDeposited("a1", 5));
+        }
+
+        @Test
+        void handlesEverySubtypeWithoutAMultiHandlerDefinition() {
+            // given
+            var handler = new AccountHandler();
+            HandlerDefinition definition = new HandlerDefinition() {
+
+                private final HandlerEnhancerDefinition enhancer = new MethodEventHandlerDefinition();
+                private final HandlerDefinition delegate = new CreateHandlerOnlyDefinition();
+
+                @Override
+                public <T> Optional<MessageHandlingMember<T>> createHandler(
+                        Class<T> declaringType,
+                        Method method,
+                        ParameterResolverFactory parameterResolverFactory,
+                        Function<Object, MessageStream<?>> messageStreamResolver
+                ) {
+                    return delegate.createHandler(declaringType, method, parameterResolverFactory, messageStreamResolver)
+                                   .map(enhancer::wrapHandler);
+                }
+            };
+
+            // when
+            var component = new AnnotatedEventHandlingComponent<>(
+                    handler,
+                    ClasspathParameterResolverFactory.forClass(handler.getClass()),
+                    definition,
+                    TYPE_RESOLVER,
+                    new DelegatingEventConverter(new JacksonConverter())
+            );
+            handle(component, event(ACCOUNT_OPENED, Map.of("id", "a1")));
+
+            // then
+            assertThat(handler.handled).containsExactly(new AccountOpened("a1"));
+        }
+    }
+
+    @Nested
+    class GivenASequencingPolicyOnAPropertyOfTheSubtypes {
+
+        @Test
+        void readsThePropertyFromTheSubtypeOfTheEvent() {
+            // given
+            var handler = new Object() {
+                @SuppressWarnings("unused")
+                @EventHandler
+                @SequencingPolicy(type = PropertySequencingPolicy.class, parameters = "id")
+                void on(PaymentEvent event) {
+                    // Unimportant
+                }
+            };
+            var component = componentFor(handler);
+            var event = event(nameOf(PaymentCaptured.class), Map.of("id", "p1"));
 
             // when / then
-            assertThatThrownBy(() -> definition.createHandler(
-                    AccountHandler.class, method, parameterResolverFactory, result -> MessageStream.empty()
-            )).isInstanceOf(UnsupportedHandlerException.class)
-              .hasMessageContaining(method.toGenericString())
-              .hasMessageContaining("4 members")
-              .hasMessageContaining("createHandlers");
+            assertThat(sequenceIdentifierFor(component, event)).isEqualTo("p1");
         }
+
+        private static Object sequenceIdentifierFor(AnnotatedEventHandlingComponent<?> component, EventMessage event) {
+            var context = StubProcessingContext.withComponent(
+                    EventConverter.class, new DelegatingEventConverter(new JacksonConverter())
+            );
+            return component.sequenceIdentifierFor(event, Message.addToContext(context, event));
+        }
+    }
+
+    @Nested
+    class GivenTheSingleMemberFactoryMethod {
 
         @Test
         void createHandlerRejectsAMethodWithARepeatedAnnotation() throws NoSuchMethodException {
@@ -1167,6 +1253,21 @@ class SealedEventHandlerTest {
         @EventHandler(namespace = "legacy")
         void on(AccountEvent event) {
             // Unimportant
+        }
+    }
+
+    static class CreateHandlerOnlyDefinition implements HandlerDefinition {
+
+        private final HandlerDefinition delegate = new AnnotatedMessageHandlingMemberDefinition();
+
+        @Override
+        public <T> Optional<MessageHandlingMember<T>> createHandler(
+                Class<T> declaringType,
+                Method method,
+                ParameterResolverFactory parameterResolverFactory,
+                Function<Object, MessageStream<?>> messageStreamResolver
+        ) {
+            return delegate.createHandler(declaringType, method, parameterResolverFactory, messageStreamResolver);
         }
     }
 }

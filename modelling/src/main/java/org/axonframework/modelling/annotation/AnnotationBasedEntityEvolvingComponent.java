@@ -23,9 +23,11 @@ import org.axonframework.messaging.core.QualifiedName;
 import org.axonframework.messaging.core.annotation.AnnotatedHandlerInspector;
 import org.axonframework.messaging.core.annotation.ClasspathHandlerDefinition;
 import org.axonframework.messaging.core.annotation.ClasspathParameterResolverFactory;
+import org.axonframework.messaging.core.annotation.HandlerAttributes;
 import org.axonframework.messaging.core.annotation.HandlerDefinition;
 import org.axonframework.messaging.core.annotation.MessageHandlingMember;
 import org.axonframework.messaging.core.annotation.ParameterResolverFactory;
+import org.axonframework.messaging.core.annotation.SealedPayloadSplitter;
 import org.axonframework.messaging.core.annotation.UnsupportedHandlerException;
 import org.axonframework.messaging.core.unitofwork.ProcessingContext;
 import org.axonframework.messaging.eventhandling.EventMessage;
@@ -118,8 +120,10 @@ public class AnnotationBasedEntityEvolvingComponent<E> implements EntityEvolving
      * @param messageTypeResolver      the resolver to use for resolving the event message type
      * @param parameterResolverFactory the resolver factory to use during detection of the annotated model
      * @param handlerDefinition        the handler definition used to create concrete handlers of the annotated model
-     * @throws UnsupportedHandlerException when one handler method would receive events of one name as two payload
-     *                                     types, for example two subtypes of its sealed parameter with the same name
+     * @throws UnsupportedHandlerException when the sealed parameter of a handler method cannot be split into its
+     *                                     subtypes, or when one handler method would receive events of one name as two
+     *                                     payload types, for example two subtypes of its sealed parameter with the
+     *                                     same name
      */
     public AnnotationBasedEntityEvolvingComponent(Class<E> entityType,
                                                   EventConverter converter,
@@ -168,8 +172,10 @@ public class AnnotationBasedEntityEvolvingComponent<E> implements EntityEvolving
      * @param converter           the converter to use for converting event payloads to the handler's expected type
      * @param messageTypeResolver the resolver to use for resolving the event message type
      * @param evolvableTypes      the entity type and registered concrete types that a handler may return
-     * @throws UnsupportedHandlerException when one handler method would receive events of one name as two payload
-     *                                     types, for example two subtypes of its sealed parameter with the same name
+     * @throws UnsupportedHandlerException when the sealed parameter of a handler method cannot be split into its
+     *                                     subtypes, or when one handler method would receive events of one name as two
+     *                                     payload types, for example two subtypes of its sealed parameter with the
+     *                                     same name
      */
     public AnnotationBasedEntityEvolvingComponent(Class<E> entityType,
                                                   AnnotatedHandlerInspector<E> inspector,
@@ -243,6 +249,9 @@ public class AnnotationBasedEntityEvolvingComponent<E> implements EntityEvolving
     ) {
         return handlers.stream()
                        .filter(handler -> handler.canHandleMessageType(EventMessage.class))
+                       .<MessageHandlingMember<? super E>>flatMap(handler -> SealedPayloadSplitter.split(
+                               handler, HandlerAttributes.EVENT_NAME, HandlerAttributes.EVENT_LOCAL_NAME
+                       ).stream())
                        .collect(Collectors.groupingBy(
                                handler -> EventHandlingMember.qualifiedNameOf(handler, messageTypeResolver)
                        ))

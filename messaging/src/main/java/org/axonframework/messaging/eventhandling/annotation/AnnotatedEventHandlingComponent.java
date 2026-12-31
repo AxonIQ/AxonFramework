@@ -26,6 +26,7 @@ import org.axonframework.messaging.core.annotation.HandlerAttributes;
 import org.axonframework.messaging.core.annotation.HandlerDefinition;
 import org.axonframework.messaging.core.annotation.MessageHandlingMember;
 import org.axonframework.messaging.core.annotation.ParameterResolverFactory;
+import org.axonframework.messaging.core.annotation.SealedPayloadSplitter;
 import org.axonframework.messaging.core.annotation.UnsupportedHandlerException;
 import org.axonframework.messaging.core.interception.annotation.MessageHandlerInterceptorMemberChain;
 import org.axonframework.messaging.core.unitofwork.ProcessingContext;
@@ -118,7 +119,8 @@ public class AnnotatedEventHandlingComponent<T> implements EventHandlingComponen
                              "Handler declares EventMessage support but canHandleMessageType returns false"
                      );
                  }
-                 registerHandler(handler);
+                 SealedPayloadSplitter.split(handler, HandlerAttributes.EVENT_NAME, HandlerAttributes.EVENT_LOCAL_NAME)
+                                      .forEach(this::registerHandler);
              });
     }
 
@@ -169,7 +171,7 @@ public class AnnotatedEventHandlingComponent<T> implements EventHandlingComponen
 
     private Optional<SequencingPolicy> whenCustomSequencingPolicyOn(MessageHandlingMember<? super T> handler) {
         return handler.unwrap(MethodSequencingPolicyEventHandlerDefinition.SequencingPolicyEventMessageHandlingMember.class)
-                      .map(MethodSequencingPolicyEventHandlerDefinition.SequencingPolicyEventMessageHandlingMember::sequencingPolicy);
+                      .map(member -> member.sequencingPolicyFor(handler.payloadType()));
     }
 
     @Override
