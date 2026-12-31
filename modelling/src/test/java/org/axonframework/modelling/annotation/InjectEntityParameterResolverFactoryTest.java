@@ -35,12 +35,15 @@ import org.axonframework.modelling.repository.EntityNotFoundException;
 import org.axonframework.modelling.repository.ManagedEntity;
 import org.axonframework.modelling.repository.SimpleRepositoryEntityLoader;
 import org.junit.jupiter.api.*;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 import java.lang.reflect.Method;
+import java.util.Arrays;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
@@ -395,6 +398,30 @@ class InjectEntityParameterResolverFactoryTest {
         }
     }
 
+    @Nested
+    class ApplicationWideDefaultState {
+
+        @ParameterizedTest
+        @ValueSource(strings = {"plainEntity", "optionalEntity", "enabledEntity", "disabledEntity"})
+        void rejectsInheritWhateverTheParameterDeclares(String handler) {
+            // given
+            Method method = Arrays.stream(Handlers.class.getDeclaredMethods())
+                                  .filter(candidate -> candidate.getName().equals(handler))
+                                  .findFirst()
+                                  .orElseThrow();
+            DefaultComponentRegistry registry = new DefaultComponentRegistry();
+            registry.disableEnhancerScanning()
+                    .registerComponent(DefaultState.class, c -> DefaultState.INHERIT);
+            Configuration configuration = registry.build(new StubLifecycleRegistry());
+
+            // when & then
+            assertThatThrownBy(() -> new InjectEntityParameterResolverFactory(configuration)
+                    .createInstance(method, method.getParameters(), 0))
+                    .isInstanceOf(AxonConfigurationException.class)
+                    .hasMessageContaining("must be ENABLED or DISABLED");
+        }
+    }
+
     private static Configuration configurationWithStateManager(StateManager stateManager) {
         DefaultComponentRegistry registry = new DefaultComponentRegistry();
         registry.disableEnhancerScanning()
@@ -437,6 +464,12 @@ class InjectEntityParameterResolverFactoryTest {
     private static class Handlers {
 
         void plainEntity(@InjectEntity(idResolver = FixedIdResolver.class) GiftCard card) {
+        }
+
+        void enabledEntity(@InjectEntity(defaultState = DefaultState.ENABLED) GiftCard card) {
+        }
+
+        void disabledEntity(@InjectEntity(defaultState = DefaultState.DISABLED) GiftCard card) {
         }
 
         void resolvedNullableByStubResolver(@InjectEntity(idResolver = FixedIdResolver.class) GiftCard card) {

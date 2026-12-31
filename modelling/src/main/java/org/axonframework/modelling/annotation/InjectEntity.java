@@ -69,6 +69,19 @@ import java.lang.annotation.Target;
  * {@link org.axonframework.modelling.StateManager} backing this annotation. Note that the
  * {@link ManagedEntity#entity()} <b>is</b> marked as nullable, thus supporting similar create-if-missing behavior as
  * through the entity type or {@code Optional} path.
+ * <p>
+ * To receive the entity's default state instead of a failure, {@code null}, or an empty {@code Optional}, set
+ * {@link #defaultState()} to {@link DefaultState#ENABLED}:
+ * <pre>{@code
+ * @CommandHandler
+ * void handle(BuildDwelling command,
+ *             @InjectEntity(defaultState = DefaultState.ENABLED) Dwelling dwelling,
+ *             EventAppender appender) {
+ *     if (!dwelling.isBuilt()) {
+ *         appender.append(new DwellingBuilt(command.dwellingId()));
+ *     }
+ * }
+ * }</pre>
  *
  * @author Mitchell Herrijgers
  * @since 5.0.0
@@ -92,4 +105,23 @@ public @interface InjectEntity {
      * @return The {@link EntityIdResolver} to resolve the identifier of the entity to inject.
      */
     Class<? extends EntityIdResolver> idResolver() default AnnotationBasedEntityIdResolver.class;
+
+    /**
+     * Whether to inject the entity's default state when the entity has no events. Left at {@link DefaultState#INHERIT},
+     * the application-wide default applies, which is {@link DefaultState#DISABLED} unless configured otherwise.
+     * <p>
+     * The default state is what the entity's no-argument or identifier-based creator builds. If the entity can only be
+     * created from its first event, it stays missing. Other parameters injecting the same entity see it as missing until
+     * an event of that entity is appended or its state is changed through a {@link ManagedEntity}, unless they ask for
+     * the default state too, or the entity is built regardless of events, as with a {@code @ForcedEntityCreator}.
+     * <p>
+     * An event of the entity appended while handling the same message is applied to the default state, also when the
+     * entity has a separate creator for that event. Such an entity needs an event sourcing handler for the event that
+     * makes the full state change, and a creator that leaves that change to the handler. Sourcing calls the handler as
+     * well, right after the creator, so a creator that also makes the change would make it twice.
+     *
+     * @return whether to inject the entity's default state when the entity has no events
+     * @since 5.5.0
+     */
+    DefaultState defaultState() default DefaultState.INHERIT;
 }

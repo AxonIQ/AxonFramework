@@ -62,6 +62,7 @@ class InjectEntityParameterResolver implements ParameterResolver<Object> {
     private final EntityIdResolver<?> identifierResolver;
     private final boolean managedEntity;
     private final MissingEntityStrategy missingEntityStrategy;
+    private final boolean defaultStateRequested;
 
     /**
      * Instantiate a {@link ParameterResolver} that loads an entity of {@code type} using the given
@@ -80,19 +81,22 @@ class InjectEntityParameterResolver implements ParameterResolver<Object> {
      *                              {@link org.axonframework.modelling.repository.ManagedEntity} instead of the entity
      *                              itself
      * @param missingEntityStrategy how to resolve the parameter when the entity could not be found
+     * @param defaultStateRequested whether to ask for the default state of an entity without events
      */
     public InjectEntityParameterResolver(
             Configuration configuration,
             Class<?> type,
             EntityIdResolver<?> identifierResolver,
             boolean managedEntity,
-            MissingEntityStrategy missingEntityStrategy
+            MissingEntityStrategy missingEntityStrategy,
+            boolean defaultStateRequested
     ) {
         this.configuration = requireNonNull(configuration, "The Configuration is required");
         this.type = requireNonNull(type, "The type is required");
         this.identifierResolver = requireNonNull(identifierResolver, "The ModelIdentifierResolver is required");
         this.managedEntity = managedEntity;
         this.missingEntityStrategy = requireNonNull(missingEntityStrategy, "The MissingEntityStrategy is required");
+        this.defaultStateRequested = defaultStateRequested;
     }
 
     @Override
@@ -102,10 +106,13 @@ class InjectEntityParameterResolver implements ParameterResolver<Object> {
         try {
             Object resolvedId = identifierResolver.resolve(message, context);
             StateManager stateManager = configuration.getComponent(StateManager.class);
+            ProcessingContext loadContext = defaultStateRequested
+                    ? new DefaultStateRequest(type, resolvedId).addTo(context)
+                    : context;
 
             return managedEntity
-                    ? resolveManagedEntity(stateManager, resolvedId, context)
-                    : resolveEntity(stateManager, resolvedId, context);
+                    ? resolveManagedEntity(stateManager, resolvedId, loadContext)
+                    : resolveEntity(stateManager, resolvedId, loadContext);
         } catch (EntityIdResolutionException e) {
             return CompletableFuture.failedFuture(new IllegalStateException(
                     "Unable to inject entity parameter of type [%s] because [%s] was unable to resolve an entity id from [%s]"
