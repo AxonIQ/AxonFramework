@@ -64,6 +64,18 @@ import java.lang.annotation.Target;
  * parameter is declared, and the {@link #payloadQualifiedNames()} is empty, it will be determined based on the
  * {@link MessageTypeResolver}.
  * <p>
+ * When that payload parameter is a sealed type, the method creates the entity from every concrete subtype, and from an
+ * event under the name of the sealed type itself. A creator for one of the subtypes goes first for that subtype:
+ * <pre>{@code
+ * sealed interface DwellingEvent permits DwellingBuilt, DwellingCaptured {}
+ *
+ * @EntityCreator
+ * static Dwelling create(DwellingBuilt event) { ... }   // DwellingBuilt
+ *
+ * @EntityCreator
+ * static Dwelling create(DwellingEvent event) { ... }   // every other subtype
+ * }</pre>
+ * <p>
  * You can inject the entity identifier by declaring a parameter with the {@link InjectEntityId} annotation. This
  * annotation is necessary to disambiguate the entity identifier from the payload, as the first parameter without an
  * annotation is assumed to be the payload.
@@ -167,7 +179,7 @@ public @interface EntityCreator {
     /**
      * The qualified names of the payload types that this factory method can handle. If a payload parameter is declared,
      * and this value is left at default, the payload's qualified name will be determined based on the
-     * {@link MessageTypeResolver}.
+     * {@link MessageTypeResolver}. Declared names replace the names of a sealed payload parameter and its subtypes.
      *
      * @return The qualified names of the payload types that this factory method can handle.
      */

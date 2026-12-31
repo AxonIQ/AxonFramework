@@ -3,6 +3,23 @@
 
 Any patch release made for an Axon project is tailored towards resolving bugs. This page aims to provide a dedicated overview of patch releases per project.
 
+[#release_5_6]
+== Release 5.6
+
+=== Release 5.6.0
+
+==== Behavior changes
+
+An `@EntityCreator` with a sealed event parameter now creates the entity from every concrete subtype.
+Before, it only matched events stored under the name of the sealed type itself.
+Check your sealed creators before you upgrade:
+
+* If the entity also has a creator without an event parameter, the sealed creator now runs for the subtypes instead.
+* The application no longer starts if the creator cannot cover every subtype.
+This happens with a `non-sealed` subtype, a type argument such as `GenericEvent<String>`, or two subtypes with the same event name.
+
+See xref:commands:entities/entity-creator.adoc#_first_event_based_creator[First-event-based creator] for more details.
+
 [#release_5_5]
 == Release 5.5
 

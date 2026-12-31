@@ -19,6 +19,7 @@ package org.axonframework.eventsourcing.annotation.reflection;
 import org.axonframework.common.AxonConfigurationException;
 import org.axonframework.common.ObjectUtils;
 import org.axonframework.common.ReflectionUtils;
+import org.axonframework.common.TypeReflectionUtils;
 import org.axonframework.common.annotation.AnnotationUtils;
 import org.axonframework.eventsourcing.EntityMissingAfterFirstEventException;
 import org.axonframework.eventsourcing.EventSourcedEntityFactory;
@@ -26,6 +27,7 @@ import org.axonframework.messaging.core.Context;
 import org.axonframework.messaging.core.Message;
 import org.axonframework.messaging.core.MessageTypeResolver;
 import org.axonframework.messaging.core.QualifiedName;
+import org.axonframework.messaging.core.SealedTypeNames;
 import org.axonframework.messaging.core.annotation.ParameterResolver;
 import org.axonframework.messaging.core.annotation.ParameterResolverFactory;
 import org.axonframework.messaging.core.annotation.PayloadParameterResolver;
@@ -48,6 +50,7 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
@@ -68,7 +71,12 @@ import java.util.stream.StreamSupport;
  * the entity declares no {@code static} event sourcing handlers. Otherwise creation is deferred by returning
  * {@code null}, allowing a static event sourcing handler to create the entity from the event instead. For the same
  * reason, an entity without any {@link EntityCreator} is only accepted when it declares static event sourcing
- * handlers. This class is thread-safe.
+ * handlers.
+ * <p>
+ * A creator with a sealed payload parameter creates the entity from every concrete subtype. When several creators match
+ * an event, one that matches it without its sealed parameter goes first, then the one with the narrowest sealed
+ * parameter. When that leaves several sealed creators with the most parameters, an {@link AxonConfigurationException} is
+ * thrown. This class is thread-safe.
  *
  * @param <E>  The type of entity to create.
  * @param <ID> The type of identifier used by the entity.
@@ -235,6 +243,7 @@ public class AnnotationBasedEventSourcedEntityFactory<E, ID> implements EventSou
         boolean hasMessageParameter = false;
         Class<?> concreteIdType = null;
         Class<?> expectedPayloadRepresentation = null;
+        Map<QualifiedName, ? extends Class<?>> sealedPayloadTypes = Map.of();
 
         for (int i = 0; i < executable.getParameterCount(); i++) {
             Class<?> parameterType = executable.getParameterTypes()[i];
@@ -266,10 +275,14 @@ public class AnnotationBasedEventSourcedEntityFactory<E, ID> implements EventSou
                             executable));
                 }
                 expectedPayloadRepresentation = payloadParameterResolver.supportedPayloadType();
+                if (payloadQualifiedNames.isEmpty()) {
+                    sealedPayloadTypes = sealedPayloadTypesOf(executable, i, expectedPayloadRepresentation);
+                }
             }
             parameterResolvers[i] = instance;
         }
 
+        payloadQualifiedNames.addAll(sealedPayloadTypes.keySet());
         if (payloadQualifiedNames.isEmpty()) {
             // Let's find if we have a PayloadParameterResolver
             Arrays.stream(parameterResolvers)
@@ -284,8 +297,35 @@ public class AnnotationBasedEventSourcedEntityFactory<E, ID> implements EventSou
                                               payloadQualifiedNames,
                                               concreteIdType,
                                               expectedPayloadRepresentation,
+                                              sealedPayloadTypes,
                                               hasMessageParameter,
                                               forced));
+    }
+
+    /**
+     * Returns the types to convert the payload of an event to by the name of that event: the given {@code payloadType}
+     * and its concrete subtypes, or an empty map when it is not sealed.
+     */
+    private Map<QualifiedName, ? extends Class<?>> sealedPayloadTypesOf(Executable executable,
+                                                                        int parameterIndex,
+                                                                        Class<?> payloadType) {
+        Map<QualifiedName, ? extends Class<?>> payloadTypes;
+        try {
+            payloadTypes = SealedTypeNames.payloadTypesByName(payloadType, messageTypeResolver);
+        } catch (IllegalArgumentException | AxonConfigurationException e) {
+            throw new AxonConfigurationException(
+                    "The @EntityCreator [%s] cannot create an entity from the sealed type [%s]: %s"
+                            .formatted(executable, payloadType.getName(), e.getMessage()), e);
+        }
+        if (!payloadTypes.isEmpty() && TypeReflectionUtils.mayNarrowErasure(
+                executable, executable.getParameters()[parameterIndex].getParameterizedType())) {
+            throw new AxonConfigurationException(
+                    ("The @EntityCreator [%s] cannot create an entity from the sealed type [%s] with a type argument or"
+                            + " through a type variable that may narrow it, as its subtypes may not match. Declare the"
+                            + " sealed type with unbounded wildcards only, or declare an @EntityCreator per subtype.")
+                            .formatted(executable, payloadType.getName()));
+        }
+        return payloadTypes;
     }
 
     private Set<ScannedEntityCreator> getMethodsCompatibleWithIdAndNoMessage(ID id) {
@@ -361,9 +401,28 @@ public class AnnotationBasedEventSourcedEntityFactory<E, ID> implements EventSou
                     "\n\nPlease ensure that the parameters can be resolved by the ParameterResolverFactory implementations on the classpath.");
             throw new AxonConfigurationException(message.toString());
         }
-        return matchingCreators.stream()
-                               .max(Comparator.comparingInt(ScannedEntityCreator::getParameterCount))
-                               .orElseThrow();
+        List<ScannedEntityCreator> candidates =
+                matchingCreators.stream()
+                                .filter(creator -> matchingCreators.stream().noneMatch(
+                                        other -> creator.yieldsTo(other, eventMessage)
+                                ))
+                                .sorted(Comparator.comparingInt(ScannedEntityCreator::getParameterCount).reversed())
+                                .toList();
+        ScannedEntityCreator mostSpecific = candidates.getFirst();
+        if (mostSpecific.matchesAsSubtype(eventMessage)) {
+            List<String> ties = candidates.stream()
+                                          .filter(c -> c.getParameterCount() == mostSpecific.getParameterCount())
+                                          .map(ScannedEntityCreator::toString)
+                                          .sorted()
+                                          .toList();
+            if (ties.size() > 1) {
+                throw new AxonConfigurationException(
+                        ("Several @EntityCreators with a sealed parameter match event message [%s], and none of them is"
+                                + " more specific. Declare an @EntityCreator for this event itself. Candidates were:"
+                                + "\n - %s").formatted(eventMessage.type(), String.join("\n - ", ties)));
+            }
+        }
+        return mostSpecific;
     }
 
     @Nullable
@@ -398,6 +457,7 @@ public class AnnotationBasedEventSourcedEntityFactory<E, ID> implements EventSou
         private final List<QualifiedName> payloadQualifiedNames;
         private final @Nullable Class<?> concreteIdType;
         private final @Nullable Class<?> expectedPayloadRepresentation;
+        private final Map<QualifiedName, ? extends Class<?>> sealedPayloadTypes;
         private final boolean hasMessageParameter;
         private final boolean forced;
         private final boolean noOp;
@@ -413,6 +473,7 @@ public class AnnotationBasedEventSourcedEntityFactory<E, ID> implements EventSou
             this.payloadQualifiedNames = null;
             this.concreteIdType = null;
             this.expectedPayloadRepresentation = null;
+            this.sealedPayloadTypes = Map.of();
             this.hasMessageParameter = false;
             this.forced = false;
             this.noOp = true;
@@ -424,6 +485,7 @@ public class AnnotationBasedEventSourcedEntityFactory<E, ID> implements EventSou
                 List<QualifiedName> payloadQualifiedNames,
                 @Nullable Class<?> concreteIdType,
                 @Nullable Class<?> expectedPayloadRepresentation,
+                Map<QualifiedName, ? extends Class<?>> sealedPayloadTypes,
                 boolean hasMessageParameter,
                 boolean forced
         ) {
@@ -433,6 +495,7 @@ public class AnnotationBasedEventSourcedEntityFactory<E, ID> implements EventSou
             this.payloadQualifiedNames = payloadQualifiedNames;
             this.concreteIdType = concreteIdType;
             this.expectedPayloadRepresentation = expectedPayloadRepresentation;
+            this.sealedPayloadTypes = sealedPayloadTypes;
             this.hasMessageParameter = hasMessageParameter;
             this.forced = forced;
             this.noOp = false;
@@ -528,6 +591,27 @@ public class AnnotationBasedEventSourcedEntityFactory<E, ID> implements EventSou
             return payloadQualifiedNames.contains(qualifiedName);
         }
 
+        /**
+         * Whether the {@code other} creator goes before this one for the given {@code event}, when both match it. A
+         * creator that matches only because its parameter is sealed goes after any other creator, and after one with a
+         * narrower sealed parameter.
+         */
+        private boolean yieldsTo(ScannedEntityCreator other, @Nullable Message event) {
+            return matchesAsSubtype(event)
+                    && (!other.matchesAsSubtype(event)
+                    || (expectedPayloadRepresentation != other.expectedPayloadRepresentation
+                    && expectedPayloadRepresentation.isAssignableFrom(other.expectedPayloadRepresentation)));
+        }
+
+        private boolean matchesAsSubtype(@Nullable Message event) {
+            return event != null && payloadTypeFor(event) != expectedPayloadRepresentation;
+        }
+
+        private @Nullable Class<?> payloadTypeFor(Message event) {
+            Class<?> sealedPayloadType = sealedPayloadTypes.get(event.type().qualifiedName());
+            return sealedPayloadType != null ? sealedPayloadType : expectedPayloadRepresentation;
+        }
+
         @SuppressWarnings("unchecked")
         private E constructEntityWithArguments(Object[] args) {
             try {
@@ -555,7 +639,7 @@ public class AnnotationBasedEventSourcedEntityFactory<E, ID> implements EventSou
         public ProcessingContext mapContextWithMessageIfNecessary(ProcessingContext context) {
             Message eventMessage = Message.fromContext(context);
             if (eventMessage != null && expectedPayloadRepresentation != null) {
-                var convertedEvent = eventMessage.withConvertedPayload(expectedPayloadRepresentation, converter);
+                var convertedEvent = eventMessage.withConvertedPayload(payloadTypeFor(eventMessage), converter);
                 return Message.addToContext(context, convertedEvent);
             }
             return context;
