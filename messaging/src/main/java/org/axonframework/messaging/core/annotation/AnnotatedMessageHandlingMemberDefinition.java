@@ -133,11 +133,12 @@ public class AnnotatedMessageHandlingMemberDefinition implements HandlerDefiniti
                 List<? extends Class<?>> subtypes = sealedEventSubtypesOf(method, attr, member);
                 if (subtypes.isEmpty()) {
                     handlers.add((MessageHandlingMember<T>) member);
-                }
-                for (Class<?> subtype : subtypes) {
-                    handlers.add((MessageHandlingMember<T>) createMember(method, annotatedElement, attr, subtype,
-                                                                         parameterResolverFactory,
-                                                                         messageStreamResolver));
+                } else {
+                    for (Class<?> subtype : subtypes) {
+                        handlers.add((MessageHandlingMember<T>) createMember(method, annotatedElement, attr, subtype,
+                                                                             parameterResolverFactory,
+                                                                             messageStreamResolver));
+                    }
                 }
             });
         }
