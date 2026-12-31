@@ -18,6 +18,7 @@ package org.axonframework.messaging.commandhandling;
 
 import org.axonframework.conversion.ChainingContentTypeConverter;
 import org.axonframework.conversion.Converter;
+import org.axonframework.messaging.core.VersionedType;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Type;
@@ -54,6 +55,35 @@ class CommandExecutionExceptionTest {
 
         // then
         assertThat(result).isEqualTo(stringDetails);
+        verify(converter).convert(eq(byteDetails), eq((Type) String.class));
+    }
+
+    @Test
+    void constructorWithDetailsAndDetailsTypeExposesThem() {
+        VersionedType type = VersionedType.of("MyCommandError", "1.0.0");
+        CommandExecutionException exception =
+                new CommandExecutionException("message", null, "details", type);
+
+        assertThat(exception.getDetails(String.class)).contains("details");
+        assertThat(exception.detailsType()).contains(type);
+    }
+
+    @Test
+    void constructorWithDetailsTypeAndConverterAppliesItLazily() {
+        // given
+        String stringDetails = "details";
+        byte[] byteDetails = stringDetails.getBytes(StandardCharsets.UTF_8);
+        Converter converter = spy(new ChainingContentTypeConverter());
+        VersionedType type = VersionedType.of("MyCommandError", "1.0.0");
+
+        // when
+        CommandExecutionException exception =
+                new CommandExecutionException("message", null, byteDetails, type, converter, false);
+        String result = exception.getDetails(String.class).orElse(null);
+
+        // then
+        assertThat(result).isEqualTo(stringDetails);
+        assertThat(exception.detailsType()).contains(type);
         verify(converter).convert(eq(byteDetails), eq((Type) String.class));
     }
 }
