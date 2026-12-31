@@ -18,6 +18,7 @@ package org.axonframework.messaging.core.annotation;
 
 import org.axonframework.common.ReflectionUtils;
 import org.axonframework.common.StringUtils;
+import org.axonframework.common.TypeReflectionUtils;
 import org.axonframework.messaging.commandhandling.annotation.CommandHandler;
 import org.axonframework.messaging.eventhandling.EventMessage;
 import org.axonframework.messaging.eventhandling.annotation.EventHandler;
@@ -27,18 +28,12 @@ import org.jspecify.annotations.Nullable;
 
 import java.lang.reflect.AnnotatedElement;
 import java.lang.reflect.Method;
-import java.lang.reflect.Parameter;
-import java.lang.reflect.ParameterizedType;
-import java.lang.reflect.Type;
-import java.lang.reflect.TypeVariable;
-import java.lang.reflect.WildcardType;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.Function;
-import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 import static org.axonframework.common.annotation.AnnotationUtils.findAnnotationAttributes;
@@ -194,43 +189,13 @@ public class AnnotatedMessageHandlingMemberDefinition implements HandlerDefiniti
 
     /**
      * Tells whether the parameter of the given {@code method} that declares the {@code payloadType} may accept fewer
-     * types than every subtype of it: when it has a type argument other than an unbounded wildcard {@code ?} or a
-     * wildcard equal to the declared bound of its type parameter, or is a type variable that a subclass can narrow,
-     * that has several bounds, or whose bound may narrow it in turn.
+     * types than every subtype of it.
      */
     private static boolean mayNarrowTheSealedType(Method method, Class<?> payloadType) {
         return Arrays.stream(method.getParameters())
                      .filter(parameter -> parameter.getType() == payloadType)
-                     .map(Parameter::getParameterizedType)
-                     .anyMatch(type -> mayNarrow(method, type));
-    }
-
-    private static boolean mayNarrow(Method method, Type type) {
-        if (type instanceof TypeVariable<?> variable) {
-            return !method.equals(variable.getGenericDeclaration())
-                    || variable.getBounds().length > 1
-                    || mayNarrow(method, variable.getBounds()[0]);
-        }
-        if (!(type instanceof ParameterizedType generic)) {
-            return false;
-        }
-        Type[] arguments = generic.getActualTypeArguments();
-        TypeVariable<?>[] parameters = ((Class<?>) generic.getRawType()).getTypeParameters();
-        return IntStream.range(0, arguments.length)
-                        .anyMatch(i -> !(arguments[i] instanceof WildcardType wildcard)
-                                || wildcard.getLowerBounds().length > 0
-                                || !isUnboundedOrDeclaredBound(wildcard.getUpperBounds(),
-                                                               parameters[i].getBounds()));
-    }
-
-    /**
-     * Tells whether the given wildcard {@code upperBounds} accept every type the type parameter with the given
-     * {@code declaredBounds} accepts: when they are {@link Object}, or equal to a single declared bound that is a
-     * class without type arguments, such as {@code ? extends Number} for {@code T extends Number}.
-     */
-    private static boolean isUnboundedOrDeclaredBound(Type[] upperBounds, Type[] declaredBounds) {
-        return Arrays.equals(upperBounds, new Type[]{Object.class})
-                || (declaredBounds[0] instanceof Class && Arrays.equals(upperBounds, declaredBounds));
+                     .anyMatch(parameter -> TypeReflectionUtils.mayNarrowErasure(method,
+                                                                                 parameter.getParameterizedType()));
     }
 
     private static Optional<Map<String, Object>> messageHandlerAttributesOf(AnnotatedElement element) {

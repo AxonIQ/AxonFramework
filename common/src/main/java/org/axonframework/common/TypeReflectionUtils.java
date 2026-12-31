@@ -122,6 +122,57 @@ public final class TypeReflectionUtils {
     }
 
     /**
+     * Tells whether a parameter of the given {@code method}, declared as the given {@code parameterType}, may accept
+     * fewer subtypes than the erasure of that type has.
+     * <p>
+     * A type argument narrows the erasure, unless it is an unbounded wildcard {@code ?} or a wildcard equal to the
+     * declared bound of its type parameter. A type variable may narrow it when a class declares it, as a subclass can
+     * pick a narrower type, when it has several bounds, or when its only bound may narrow the erasure in turn:
+     * <pre>{@code
+     * sealed interface Value<T> permits TextValue, NumberValue {}
+     *
+     * void on(Value<?> value)                    // false, also for the raw type Value
+     * void on(Value<String> value)               // true, NumberValue may implement Value<Integer>
+     * <E extends Value<?>> void on(E value)      // false
+     * class Base<E extends Value<?>> {
+     *     void on(E value)                       // true, a subclass may be a Base<TextValue>
+     * }
+     * }</pre>
+     *
+     * @param method        the method declaring the parameter
+     * @param parameterType the generic type of the parameter, as {@link Method#getGenericParameterTypes()} returns it
+     * @return {@code true} when the parameter may accept fewer subtypes than the erasure of its type has
+     * @since 5.5.0
+     */
+    public static boolean mayNarrowErasure(Method method, Type parameterType) {
+        if (parameterType instanceof TypeVariable<?> variable) {
+            return !method.equals(variable.getGenericDeclaration())
+                    || variable.getBounds().length > 1
+                    || mayNarrowErasure(method, variable.getBounds()[0]);
+        }
+        if (!(parameterType instanceof ParameterizedType generic)) {
+            return false;
+        }
+        Type[] arguments = generic.getActualTypeArguments();
+        TypeVariable<?>[] parameters = ((Class<?>) generic.getRawType()).getTypeParameters();
+        return IntStream.range(0, arguments.length)
+                        .anyMatch(i -> !(arguments[i] instanceof WildcardType wildcard)
+                                || wildcard.getLowerBounds().length > 0
+                                || !isUnboundedOrDeclaredBound(wildcard.getUpperBounds(),
+                                                               parameters[i].getBounds()));
+    }
+
+    /**
+     * Tells whether the given wildcard {@code upperBounds} accept every type the type parameter with the given
+     * {@code declaredBounds} accepts: when they are {@link Object}, or equal to a single declared bound that is a
+     * class without type arguments, such as {@code ? extends Number} for {@code T extends Number}.
+     */
+    private static boolean isUnboundedOrDeclaredBound(Type[] upperBounds, Type[] declaredBounds) {
+        return Arrays.equals(upperBounds, new Type[]{Object.class})
+                || (declaredBounds[0] instanceof Class && Arrays.equals(upperBounds, declaredBounds));
+    }
+
+    /**
      * Returns the direct supertypes of the given type. Resolves type parameters.
      */
     private static Type[] getExactDirectSuperTypes(Type type) {
