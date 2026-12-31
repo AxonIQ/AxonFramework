@@ -223,7 +223,7 @@ class MergeTask extends CoordinatorTask {
      *     {@link WorkPackage}, and {@link Segment#mergeableSegmentId()} names the segment to merge with. A merge of
      *     segment 0 with mask 7 only touches segments 0 and 4.</li>
      *     <li>When it does neither, the mask is only read from the token store once the merge runs. Until then, every
-     *     segment that {@link #isPossibleMergePartner(int, int) some mask merges it with} counts. This is
+     *     segment that {@code #isPossibleMergePartner(int, int) some mask merges it with} counts. This is
      *     conservative: the real partner is always counted, and at worst the merge waits for an unrelated release
      *     until that release ends. A merge of segment 0 then waits for releases of segment 0 and of every power of two
      *     (1, 2, 4, 8, ...), but not of 3 or 5.</li>
