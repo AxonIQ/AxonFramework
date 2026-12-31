@@ -101,6 +101,27 @@ class SealedTypeEntityEvolverTest {
         }
 
         @Test
+        void passesNullWhileTheEntityDoesNotExistYet() {
+            // given
+            SealedTypeEntityEvolver<Account, AccountEvent> creating = new SealedTypeEntityEvolver<>(
+                    AccountEvent.class,
+                    (account, event) -> switch (event) {
+                        case AccountOpened opened when account == null -> new Account(opened.owner(), 0);
+                        default -> account;
+                    },
+                    RESOLVER,
+                    CONVERTER
+            );
+            EventMessage opened = jsonEvent(AccountOpened.class, Map.of("owner", "alice"));
+            EventMessage deposited = jsonEvent(MoneyDeposited.class, Map.of("amount", 40));
+
+            // when / then
+            assertThat(creating.evolve(null, deposited, StubProcessingContext.forMessage(deposited))).isNull();
+            assertThat(creating.evolve(null, opened, StubProcessingContext.forMessage(opened)))
+                    .isEqualTo(new Account("alice", 0));
+        }
+
+        @Test
         void supportedEventsAreTheNamesOfTheSealedTypeAndItsSubtypes() {
             // then
             assertThat(testSubject.supportedEvents()).containsExactlyInAnyOrder(
