@@ -1,0 +1,78 @@
+= Event Store Monitoring
+:navtitle: Event Store Monitoring
+
+Monitor your xref:events:infrastructure.adoc#event_store[event store] to see how often appending events fails.
+Axon Framework can report the outcome of every append, so that you can log it or add it to your metrics.
+
+[#append_outcomes]
+== Append outcomes
+
+When two commands decide based on the same events at the same time, the event store can reject one of the appends.
+This is expected behavior, which Axon reports with an `AppendEventsTransactionRejectedException`.
+The xref:events:event-store-internals.adoc#conditions[append condition] determines when events conflict.
+
+To learn how each append ended, register an `AppendObserver`.
+Axon Framework calls it with the events you tried to append, together with one of these outcomes:
+
+* **`Committed`**: The append succeeded.
+* **`Rejected`**: The append conflicted with another event.
+* **`Failed`**: The append failed for any other reason.
+* **`RolledBack`**: The append was rolled back, for example because another step of the same transaction failed.
+
+The events may still be stored after `Failed` and `RolledBack`.
+For example, the storage engine can already have committed them when another step of the transaction fails.
+
+=== Logging append outcomes
+
+The `LoggingAppendObserver` logs every outcome at `DEBUG` level.
+To use it, register it in the same way as the custom observer below.
+
+[WARNING]
+====
+The `LoggingAppendObserver` logs events by type, identifier, and xref:events:event-store-internals.adoc#tags[tags].
+It leaves out their payload and metadata.
+It logs the xref:events:event-store-internals.adoc#conditions[append condition], consistency marker, and exceptions too.
+Check these for sensitive data before enabling `DEBUG`.
+====
+
+=== Custom `AppendObserver`
+
+To do something else with the outcomes, such as updating your metrics, register your own `AppendObserver`.
+The following example counts the appends per outcome:
+
+[tabs]
+====
+Configuration API::
++
+--
+[source,java]
+----
+include::example$monitoring/eventstore/configapi/AxonConfig.java[tag=observing-appends-configapi,indent=0]
+----
+--
+
+Spring Boot::
++
+--
+[source,java]
+----
+include::example$monitoring/eventstore/springboot/AxonConfig.java[tag=observing-appends-springboot,indent=0]
+----
+--
+====
+
+[NOTE]
+====
+The observer is invoked as part of the append, possibly by several threads at once.
+Keep it fast, non-blocking, and thread-safe.
+An `Exception` thrown by the observer is logged and does not affect the append.
+An `Error` is not caught, and can make the append look failed although the events are stored.
+====
+
+=== Several observers
+
+To use several observers, combine them in a `MultiAppendObserver`, which invokes them in the given order.
+With the Configuration API, register the `MultiAppendObserver` without a name.
+Axon does not call observers that are registered under a name.
+If these observers are Spring beans too, annotate the `MultiAppendObserver` bean with `@Primary`.
+Otherwise, the application fails to start, because Axon cannot choose between the beans.

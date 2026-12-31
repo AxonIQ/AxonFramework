@@ -30,5 +30,6 @@ endif::[]
 |xref:metrics.adoc[Metrics] |How to configure and use metrics provided by Axon Framework
 |xref:health.adoc[Health Indicators] |Spring Boot actuator health indicators provided by Axon Framework
 |xref:processors.adoc[Event Processor Monitoring] |Tracking the status of your event processors
+|xref:event-store.adoc[Event Store Monitoring] |Tracking the outcome of appending events
 |xref:message-tracking.adoc[Message Tracking] |Tracking the origin of messages throughout your application
 |===

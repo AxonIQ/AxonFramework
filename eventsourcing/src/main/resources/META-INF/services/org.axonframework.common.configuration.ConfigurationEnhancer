@@ -14,5 +14,6 @@
 # limitations under the License.
 #
 org.axonframework.eventsourcing.configuration.EventSourcingConfigurationDefaults
+org.axonframework.eventsourcing.eventstore.AppendObserverConfigurationEnhancer
 org.axonframework.eventsourcing.tracing.configuration.EventSourcingSpanAttributesProviderConfigurationEnhancer
 org.axonframework.eventsourcing.tracing.configuration.EventSourcingTracingConfigurationEnhancer

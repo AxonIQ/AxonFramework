@@ -34,7 +34,8 @@ class DecoratorOrderTest {
         assertThat(DecoratorOrder.INTERCEPTING).isLessThan(DecoratorOrder.RETRYING);
         assertThat(DecoratorOrder.RETRYING).isLessThan(DecoratorOrder.DEFAULT);
         assertThat(DecoratorOrder.DEFAULT).isLessThan(DecoratorOrder.HIERARCHICAL);
-        assertThat(DecoratorOrder.HIERARCHICAL).isLessThan(DecoratorOrder.TRACING);
+        assertThat(DecoratorOrder.HIERARCHICAL).isLessThan(DecoratorOrder.MONITORING);
+        assertThat(DecoratorOrder.MONITORING).isLessThan(DecoratorOrder.TRACING);
         assertThat(DecoratorOrder.TRACING).isLessThan(DecoratorOrder.OUTERMOST);
     }
 
@@ -55,6 +56,7 @@ class DecoratorOrderTest {
         assertThat(DecoratorOrder.RETRYING).isEqualTo(Integer.MIN_VALUE + 1000);
         assertThat(DecoratorOrder.DEFAULT).isZero();
         assertThat(DecoratorOrder.HIERARCHICAL).isEqualTo(Integer.MAX_VALUE >> 1);
+        assertThat(DecoratorOrder.MONITORING).isEqualTo(Integer.MAX_VALUE - 2000);
         assertThat(DecoratorOrder.TRACING).isEqualTo(Integer.MAX_VALUE - 1000);
     }
 }
