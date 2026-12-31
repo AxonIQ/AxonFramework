@@ -29,6 +29,7 @@ import org.axonframework.messaging.eventhandling.processing.streaming.token.Merg
 import org.axonframework.messaging.eventhandling.processing.streaming.token.ReplayToken;
 import org.axonframework.messaging.eventhandling.processing.streaming.token.TrackingToken;
 import org.axonframework.messaging.eventhandling.processing.streaming.token.store.TokenStore;
+import org.axonframework.messaging.eventhandling.processing.streaming.token.store.UnableToClaimTokenException;
 import org.axonframework.messaging.eventhandling.processing.streaming.token.store.inmemory.InMemoryTokenStore;
 import org.axonframework.messaging.core.Context;
 import org.axonframework.messaging.core.LegacyResources;
@@ -38,12 +39,17 @@ import org.axonframework.messaging.core.SimpleEntry;
 import org.axonframework.messaging.core.unitofwork.ProcessingContext;
 import org.axonframework.messaging.core.unitofwork.StubProcessingContext;
 import org.axonframework.messaging.core.unitofwork.UnitOfWorkTestUtils;
+import org.axonframework.common.ClockUtils;
 import org.axonframework.common.FutureUtils;
 import org.axonframework.common.util.DelegateScheduledExecutorService;
 import org.junit.jupiter.api.*;
 import org.mockito.*;
 
+import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -59,6 +65,7 @@ import java.util.function.BiPredicate;
 import java.util.function.Predicate;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -1070,6 +1077,96 @@ class WorkPackageTest {
                                                                         any())
             );
             verify(tokenStore, never()).storeToken(any(), anyString(), anyInt(), any());
+        }
+    }
+
+    @Nested
+    class ExtendClaim {
+
+        @Test
+        void extendsClaimEvenBeforeThresholdIsMetWithoutStoringAToken() {
+            // given: the default claim-extension threshold of 5000ms has not been met yet
+            ProcessingContext context = new StubProcessingContext();
+
+            // when
+            testSubject.extendClaim(context).orTimeout(5, TimeUnit.SECONDS).join();
+
+            // then
+            verify(tokenStore).extendClaim(PROCESSOR_NAME, segment.getSegmentId(), context);
+            verify(tokenStore, never()).storeToken(any(), anyString(), anyInt(), any());
+        }
+
+        @Test
+        void propagatesFailureFromTokenStore() {
+            // given
+            ProcessingContext context = new StubProcessingContext();
+            UnableToClaimTokenException failure = new UnableToClaimTokenException("claimed by another node");
+            doReturn(CompletableFuture.failedFuture(failure))
+                    .when(tokenStore).extendClaim(PROCESSOR_NAME, segment.getSegmentId(), context);
+
+            // when
+            CompletableFuture<Void> result = testSubject.extendClaim(context);
+
+            // then
+            assertThat(result).failsWithin(TIMEOUT)
+                              .withThrowableThat()
+                              .withCause(failure);
+        }
+
+        @Test
+        void resetsClaimExtensionDeadline() {
+            // given: a clock that passes the claim-extension threshold before the explicit extend
+            AtomicReference<Instant> currentTime = new AtomicReference<>(Instant.ofEpochMilli(1000L));
+            ClockUtils.set(new Clock() {
+                @Override
+                public ZoneOffset getZone() {
+                    return ZoneOffset.UTC;
+                }
+
+                @Override
+                public Clock withZone(ZoneId zone) {
+                    return this;
+                }
+
+                @Override
+                public Instant instant() {
+                    return currentTime.get();
+                }
+            });
+            try {
+                WorkPackage subject = WorkPackage.builder()
+                                                 .name(PROCESSOR_NAME)
+                                                 .tokenStore(tokenStore)
+                                                 .unitOfWorkFactory(UnitOfWorkTestUtils.SIMPLE_FACTORY)
+                                                 .executorService(executorService)
+                                                 .eventFilter(eventFilter)
+                                                 .batchProcessor(batchProcessor)
+                                                 .segment(segment)
+                                                 .initialToken(initialTrackingToken)
+                                                 .batchSize(1)
+                                                 .claimExtensionThreshold(100L)
+                                                 .segmentStatusUpdater(op -> {
+                                                 })
+                                                 .build();
+                currentTime.set(Instant.ofEpochMilli(1200L));
+
+                // when
+                subject.extendClaim(new StubProcessingContext()).orTimeout(5, TimeUnit.SECONDS).join();
+                clearInvocations(tokenStore);
+                subject.extendClaimIfThresholdIsMet().orTimeout(5, TimeUnit.SECONDS).join();
+
+                // then: deadline moved to 1300ms, so 1200ms does not trigger another extendClaim
+                verify(tokenStore, never()).extendClaim(eq(PROCESSOR_NAME), eq(segment.getSegmentId()), any());
+            } finally {
+                ClockUtils.reset();
+            }
+        }
+
+        @Test
+        void rejectsNullProcessingContext() {
+            // when / then
+            assertThatThrownBy(() -> testSubject.extendClaim(null))
+                    .isInstanceOf(NullPointerException.class);
         }
     }
 

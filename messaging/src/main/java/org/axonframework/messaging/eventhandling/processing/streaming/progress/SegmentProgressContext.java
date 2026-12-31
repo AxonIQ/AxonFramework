@@ -29,9 +29,10 @@ import java.util.concurrent.CompletableFuture;
  * is bound to, provided to the strategy on
  * {@link SegmentProgressStrategyFactory#create(SegmentProgressContext) creation}.
  * <p>
- * The context owns token persistence: a strategy decides <em>which</em> {@link TrackingToken} is safe and calls
- * {@link #persistProgress(TrackingToken, ProcessingContext)}, which performs the monotonic store and resets the
- * claim-extension deadline. The strategy never touches the
+ * The context owns token persistence and claim extension: a strategy decides <em>which</em> {@link TrackingToken} is safe
+ * and calls {@link #persistProgress(TrackingToken, ProcessingContext)}, which performs the monotonic store and resets
+ * the claim-extension deadline, or calls {@link #extendClaim(ProcessingContext)} to verify ownership and refresh the
+ * claim without storing a token. The strategy never touches the
  * {@link org.axonframework.messaging.eventhandling.processing.streaming.token.store.TokenStore} directly. This keeps the
  * store decision (and the claim-extension timing coupled to it) behind the context, so a strategy carries only the
  * decision logic.
@@ -130,4 +131,27 @@ public interface SegmentProgressContext {
      * @return a {@link CompletableFuture} completing when the store (if any) has been applied
      */
     CompletableFuture<Void> persistProgress(@Nullable TrackingToken candidate, ProcessingContext context);
+
+    /**
+     * Extends the token-store claim on this segment within the given {@code context}, verifying that this node still
+     * owns the segment without advancing the stored {@link TrackingToken}.
+     * <p>
+     * A strategy that holds a token back can call this to verify ownership and refresh the claim-extension deadline
+     * directly, without holding a reference to the
+     * {@link org.axonframework.messaging.eventhandling.processing.streaming.token.store.TokenStore} or processor name.
+     * The returned future completes exceptionally (typically with
+     * {@link org.axonframework.messaging.eventhandling.processing.streaming.token.store.UnableToClaimTokenException})
+     * when the token does not exist or is claimed by another node.
+     * <p>
+     * Defaults to throwing {@link UnsupportedOperationException} so existing implementations remain compatible without
+     * silently skipping the ownership check.
+     *
+     * @param context the processing context whose transaction the claim extension participates in
+     * @return a {@link CompletableFuture} completing when the claim has been extended
+     * @throws UnsupportedOperationException if this context does not support extending claims
+     * @since 5.5.0
+     */
+    default CompletableFuture<Void> extendClaim(ProcessingContext context) {
+        throw new UnsupportedOperationException("Claim extension is not supported by this SegmentProgressContext.");
+    }
 }

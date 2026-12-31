@@ -546,6 +546,12 @@ class WorkPackage implements SegmentProgressContext {
         if (now() <= nextClaimExtension.get()) {
             return emptyCompletedFuture();
         }
+        return extendClaim(context);
+    }
+
+    @Override
+    public CompletableFuture<Void> extendClaim(ProcessingContext context) {
+        Objects.requireNonNull(context, "The ProcessingContext may not be null.");
         logger.debug("Work Package [{}]-[{}] will extend its token claim.", name, segment.getSegmentId());
         return tokenStore.extendClaim(name, segment.getSegmentId(), context)
                          .thenRun(() -> nextClaimExtension.set(now() + claimExtensionThreshold));
