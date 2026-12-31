@@ -59,6 +59,8 @@ updates:
       versions: [ "[3.37.0,)" ]
     - dependency-name: "org.apache.maven:apache-maven"
       versions: [ "3.10.0" ]
+    # The examples use the Axoniq Framework snapshot on purpose, to match this reactor; a release is not an upgrade.
+    - dependency-name: "io.axoniq.framework:*"
 
 
 # Spring Boot 4 examples. They are excluded from the general "/" maven entry above, whose ignore rules keep the
@@ -84,6 +86,9 @@ updates:
         - "patch"
         - "minor"
         - "major"
+  ignore:
+    # Same as in the "/" entry: the examples use the Axoniq Framework snapshot on purpose, a release is not an upgrade.
+    - dependency-name: "io.axoniq.framework:*"
 
 # Excluded from the general "/" maven entry above (which ignores Spring Boot 4.x) so this Spring Boot 4
 # compatibility module's default version keeps getting bumped to new Spring Boot 4 patch/minor releases on
