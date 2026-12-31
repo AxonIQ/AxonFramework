@@ -26,6 +26,8 @@ import org.axonframework.common.jpa.EntityManagerProvider;
 import org.axonframework.common.jpa.FactoryBasedEntityManagerProvider;
 import org.axonframework.common.jpa.JpaCompatibility;
 import org.axonframework.common.jpa.SimpleEntityManagerProvider;
+import org.axonframework.common.function.ThrowingFunction;
+import org.axonframework.common.tx.TransactionalExecutor;
 import org.axonframework.eventsourcing.eventstore.AggregateBasedConsistencyMarker;
 import org.axonframework.eventsourcing.eventstore.AggregateBasedStorageEngineTestSuite;
 import org.axonframework.eventsourcing.eventstore.AppendCondition;
@@ -79,8 +81,11 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.LongStream;
 import javax.sql.DataSource;
 
@@ -231,11 +236,11 @@ class AggregateBasedJpaEventStorageEngineIT
         await().untilAsserted(() -> assertThat(called).isTrue());
 
         // Verify there indeed is a new message:
-        assertThat(stream.next())
+        await().untilAsserted(() -> assertThat(stream.next())
                 .isNotEmpty()
                 .map(Entry::message)
                 .map(m -> m.payloadAs(String.class))
-                .contains("event");
+                .contains("event"));
     }
 
     @Test
@@ -428,7 +433,7 @@ class AggregateBasedJpaEventStorageEngineIT
 
         MessageStream<EventMessage> eventStream =
                 gapConfigTestSubject.stream(StreamingCondition.startingFrom(startPosition));
-        assertThat(eventStream.hasNextAvailable()).isTrue();
+        await().untilAsserted(() -> assertThat(eventStream.hasNextAvailable()).isTrue());
         TrackingToken token = eventStream.next()
                                          .flatMap(TrackingToken::fromContext)
                                          .orElseThrow(AssertionError::new);
@@ -494,6 +499,76 @@ class AggregateBasedJpaEventStorageEngineIT
             // then — the stream must eventually surface the matching test event despite the
             // non-matching batch preceding it
             await().untilAsserted(() -> assertThat(stream.peek()).isNotEmpty());
+        }
+
+        @Test
+        void streamShouldStopNonMatchingBatchScanWhenClosed() throws InterruptedException {
+            assertNonMatchingBatchScanStopsWhenClosedAtBatch(1);
+        }
+
+        @Test
+        void streamShouldStopNonMatchingBatchScanWhenClosedDuringSecondBatch() throws InterruptedException {
+            appendCommitAndWait(localEngine, AppendCondition.none(),
+                                taggedEventMessage("other-0a", OTHER_AGGREGATE_TAGS),
+                                taggedEventMessage("other-0b", OTHER_AGGREGATE_TAGS));
+            assertNonMatchingBatchScanStopsWhenClosedAtBatch(2);
+        }
+
+        private void assertNonMatchingBatchScanStopsWhenClosedAtBatch(int batchToBlock) throws InterruptedException {
+            // given
+            appendCommitAndWait(localEngine, AppendCondition.none(),
+                                taggedEventMessage("other-1", OTHER_AGGREGATE_TAGS),
+                                taggedEventMessage("other-2", OTHER_AGGREGATE_TAGS));
+            appendCommitAndWait(localEngine, AppendCondition.none(),
+                                taggedEventMessage("test-1", TEST_AGGREGATE_TAGS));
+
+            AtomicInteger batchQueries = new AtomicInteger();
+            CountDownLatch targetBatchStarted = new CountDownLatch(1);
+            CountDownLatch releaseTargetBatch = new CountDownLatch(1);
+            JpaTransactionalExecutorProvider delegateProvider =
+                    new JpaTransactionalExecutorProvider(entityManagerFactory);
+
+            AggregateBasedJpaEventStorageEngine countingEngine = new AggregateBasedJpaEventStorageEngine(
+                    pc -> {
+                        var delegate = delegateProvider.findTransactionalExecutor(pc);
+                        return new TransactionalExecutor<>() {
+                            @Override
+                            public <R> CompletableFuture<R> apply(ThrowingFunction<EntityManager, R, Exception> function) {
+                                if (batchQueries.incrementAndGet() == batchToBlock) {
+                                    targetBatchStarted.countDown();
+                                    try {
+                                        releaseTargetBatch.await(5, TimeUnit.SECONDS);
+                                    } catch (InterruptedException e) {
+                                        Thread.currentThread().interrupt();
+                                    }
+                                }
+                                return delegate.apply(function);
+                            }
+                        };
+                    },
+                    converter,
+                    config -> config.batchSize(2)
+            );
+
+            try {
+                MessageStream<EventMessage> stream = countingEngine.stream(
+                        StreamingCondition.conditionFor(trackingTokenAt(0), TEST_AGGREGATE_CRITERIA)
+                );
+
+                // when
+                stream.peek();
+                assertThat(targetBatchStarted.await(5, TimeUnit.SECONDS)).isTrue();
+                stream.close();
+                releaseTargetBatch.countDown();
+
+                // then
+                await().during(Duration.ofMillis(300))
+                       .atMost(Duration.ofSeconds(1))
+                       .untilAsserted(() -> assertThat(batchQueries).hasValue(batchToBlock));
+            } finally {
+                releaseTargetBatch.countDown();
+                countingEngine.close();
+            }
         }
     }
 
