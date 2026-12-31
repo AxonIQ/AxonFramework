@@ -112,7 +112,7 @@ class Coordinator {
 
     private final Map<Integer, WorkPackage> workPackages = new ConcurrentHashMap<>();
     private final AtomicReference<RunState> runState;
-    private final SegmentReleases releases;
+    private final ReleaseRegistry releases;
     private final Queue<CoordinatorTask> coordinatorTasks = new ConcurrentLinkedQueue<>();
     private final AtomicReference<@Nullable CoordinationTask> coordinationTask = new AtomicReference<>();
     private final AtomicLong coordinationTaskGeneration = new AtomicLong(-1);
@@ -144,7 +144,7 @@ class Coordinator {
         this.tokenStoreInitRetryInterval = builder.tokenStoreInitRetryInterval;
         this.tokenStoreInitMaxRetries = builder.tokenStoreInitMaxRetries;
         this.clock = builder.clock;
-        this.releases = new SegmentReleases(clock);
+        this.releases = new ReleaseRegistry(clock);
         this.maxSegmentProvider = builder.maxSegmentProvider;
         this.initialSegmentCount = builder.initialSegmentCount;
         this.initialToken = builder.initialToken;
@@ -1727,7 +1727,7 @@ class Coordinator {
         }
 
         private void advanceReleaseDeadlineFor(int segmentId) {
-            SegmentReleases.BackOff backOff = releases.backOff(segmentId);
+            ReleaseRegistry.BackOff backOff = releases.backOff(segmentId);
             logger.debug(
                     "Processor [{}] (Coordination Task [{}]) set release deadline claim to [{}] for Segment [#{}] using backoff of [{}] seconds.",
                     name,

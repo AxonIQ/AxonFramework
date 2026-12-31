@@ -48,7 +48,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * @since 5.5.0
  */
 @Internal
-class SegmentReleases {
+class ReleaseRegistry {
 
     private final Map<Integer, Instant> deadlines = new ConcurrentHashMap<>();
     private final Map<Integer, Integer> lastBackOffSeconds = new ConcurrentHashMap<>();
@@ -57,11 +57,11 @@ class SegmentReleases {
     private final Clock clock;
 
     /**
-     * Constructs a {@code SegmentReleases} without any released segment.
+     * Constructs a {@code ReleaseRegistry} without any released segment.
      *
      * @param clock the {@link Clock} deadlines are compared with
      */
-    SegmentReleases(Clock clock) {
+    ReleaseRegistry(Clock clock) {
         this.clock = clock;
     }
 
