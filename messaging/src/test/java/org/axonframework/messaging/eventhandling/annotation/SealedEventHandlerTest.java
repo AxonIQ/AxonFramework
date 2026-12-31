@@ -729,6 +729,28 @@ class SealedEventHandlerTest {
     }
 
     @Nested
+    class GivenAGenericTypeThatIsNotSealed {
+
+        @Test
+        void acceptsAParameterWithATypeArgument() {
+            // given
+            var handler = new Object() {
+                @SuppressWarnings("unused")
+                @EventHandler
+                void on(Envelope<String> event) {
+                    // Unimportant
+                }
+            };
+
+            // when
+            var component = componentFor(handler);
+
+            // then
+            assertThat(component.supportedEvents()).containsExactly(nameOf(Envelope.class));
+        }
+    }
+
+    @Nested
     class GivenAGenericSealedTypeWithABoundedTypeParameter {
 
         @Test
@@ -1138,6 +1160,10 @@ class SealedEventHandlerTest {
     }
 
     record StringValue(String value) implements GenericallyBoundedValue<String> {
+
+    }
+
+    record Envelope<T>(T value) {
 
     }
 

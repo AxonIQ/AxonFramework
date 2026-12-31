@@ -162,8 +162,6 @@ public class AnnotatedMessageHandlingMemberDefinition implements HandlerDefiniti
         boolean expandable = !method.isBridge()
                 && EventMessage.class.isAssignableFrom(messageTypeOf(attributes))
                 && declaredPayloadTypeOf(attributes) == Object.class
-                && payloadType.isSealed()
-                && !payloadType.isEnum()
                 && member.attribute(HandlerAttributes.EVENT_NAME).isPresent()
                 && Stream.of(HandlerAttributes.EVENT_NAME, HandlerAttributes.EVENT_LOCAL_NAME)
                          .map(member::<String>attribute)
@@ -171,17 +169,9 @@ public class AnnotatedMessageHandlingMemberDefinition implements HandlerDefiniti
         if (!expandable) {
             return List.of();
         }
-        if (mayNarrowTheSealedType(method, payloadType)) {
-            throw new UnsupportedHandlerException(
-                    "The event handler " + method.toGenericString() + " cannot handle the sealed type "
-                            + payloadType.getName() + " with a type argument or through a type variable that may"
-                            + " narrow it, as its subtypes may not match. Declare the sealed type with unbounded"
-                            + " wildcards only, or handle the types of this family in separate handlers.",
-                    method
-            );
-        }
+        List<? extends Class<?>> subtypes;
         try {
-            return ReflectionUtils.collectConcreteSealedTypes(payloadType);
+            subtypes = ReflectionUtils.collectConcreteSealedTypes(payloadType);
         } catch (IllegalArgumentException e) {
             throw new UnsupportedHandlerException(
                     "The event handler " + method.toGenericString() + " cannot handle the sealed type "
@@ -190,6 +180,16 @@ public class AnnotatedMessageHandlingMemberDefinition implements HandlerDefiniti
                     method
             );
         }
+        if (!subtypes.isEmpty() && mayNarrowTheSealedType(method, payloadType)) {
+            throw new UnsupportedHandlerException(
+                    "The event handler " + method.toGenericString() + " cannot handle the sealed type "
+                            + payloadType.getName() + " with a type argument or through a type variable that may"
+                            + " narrow it, as its subtypes may not match. Declare the sealed type with unbounded"
+                            + " wildcards only, or handle the types of this family in separate handlers.",
+                    method
+            );
+        }
+        return subtypes;
     }
 
     /**
