@@ -21,7 +21,8 @@ import org.axonframework.extension.spring.config.EventProcessorDefinition;
 import org.axonframework.extension.spring.config.EventProcessorSettings;
 import org.axonframework.extension.spring.config.ProcessorModuleFactory;
 import org.axonframework.extension.springboot.EventProcessorProperties;
-import org.axonframework.messaging.eventhandling.processing.streaming.pooled.PooledStreamingEventProcessorModule;
+import org.springframework.beans.factory.ListableBeanFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -36,7 +37,7 @@ import java.util.Map;
  *
  * @author Milan Savic
  * @author Simon Zambrovski
- * @since 4.0
+ * @since 4.0.0
  */
 @AutoConfiguration
 @EnableConfigurationProperties(EventProcessorProperties.class)
@@ -45,16 +46,43 @@ public class EventProcessingAutoConfiguration {
     /**
      * Constructs event processing settings.
      *
-     * @param environment The spring boot environment.
-     * @return The event processor settings keyed by processor name.
+     * @param environment the Spring Boot environment
+     * @param definitions the processor definitions, of which the mode decides the defaults of their processor
+     * @return the event processor settings keyed by processor name
      * @see EventProcessorProperties#getProcessors(Environment)
      */
     @Bean
-    public EventProcessorSettings.MapWrapper eventProcessorSettings(Environment environment) {
+    public EventProcessorSettings.MapWrapper eventProcessorSettings(
+            Environment environment,
+            ObjectProvider<EventProcessorDefinition> definitions
+    ) {
         Map<String, EventProcessorSettings> map = EventProcessorProperties.getProcessors(environment);
-        // Retain the default behavior
-        map.putIfAbsent(EventProcessorSettings.DEFAULT, new EventProcessorProperties.ProcessorSettings());
-
+        // The mode of a definition is the most specific one, so it decides the defaults of its processor.
+        definitions.orderedStream()
+                   .filter(definition -> map.containsKey(definition.name()))
+                   .filter(definition -> map.get(definition.name()).processorMode() != definition.mode())
+                   .forEach(definition -> map.put(
+                           definition.name(),
+                           EventProcessorProperties.getProcessor(
+                                   environment,
+                                   definition.name(),
+                                   EventProcessorProperties.Mode.valueOf(definition.mode().name())
+                           )
+                   ));
+        // Set overall Processor default if absent
+        map.putIfAbsent(
+                EventProcessorSettings.DEFAULT,
+                EventProcessorProperties.getDefaultProcessor(environment, EventProcessorProperties.Mode.POOLED)
+        );
+        // Set Processor type specific defaults if absent
+        map.putIfAbsent(
+                EventProcessorSettings.DEFAULT_POOLED,
+                EventProcessorProperties.getDefaultProcessor(environment, EventProcessorProperties.Mode.POOLED)
+        );
+        map.putIfAbsent(
+                EventProcessorSettings.DEFAULT_SUBSCRIBING,
+                EventProcessorProperties.getDefaultProcessor(environment, EventProcessorProperties.Mode.SUBSCRIBING)
+        );
         return new EventProcessorSettings.MapWrapper(map);
     }
 
@@ -63,10 +91,10 @@ public class EventProcessingAutoConfiguration {
     ProcessorModuleFactory processorModuleFactory(
             List<EventProcessorDefinition> eventProcessorDefinitions,
             EventProcessorSettings.MapWrapper eventProcessorSettings,
-            List<PooledStreamingEventProcessorModule.Customization> extensionsCustomizations
+            ListableBeanFactory beanFactory
     ) {
         return new DefaultProcessorModuleFactory(
-                eventProcessorDefinitions, eventProcessorSettings.settings(), extensionsCustomizations
+                eventProcessorDefinitions, eventProcessorSettings.settings(), beanFactory
         );
     }
 }

@@ -17,6 +17,7 @@
 package org.axonframework.migration;
 
 import org.openrewrite.SourceFile;
+import org.openrewrite.Tree;
 import org.openrewrite.java.JavaIsoVisitor;
 import org.openrewrite.java.JavaParser;
 import org.openrewrite.java.tree.J;
@@ -37,7 +38,7 @@ import java.util.stream.Stream;
 
 /**
  * Appends a parameter of a given type to a Java or Kotlin method declaration, leaving the existing parameters as they
- * are, or replaces one Java parameter by a parameter of another type in its place.
+ * are, replaces one Java parameter by a parameter of another type in its place, or removes one Java parameter.
  * <p>
  * Only the new parameter is parsed, from a stub method importing its type. The existing parameter trees are kept, so
  * they retain their type attribution, their annotations and their layout. Re-printing and re-parsing them instead
@@ -214,6 +215,55 @@ final class MethodParameters {
         names.set(replaced, parameterName);
         List<JavaType> types = new ArrayList<>(methodType.getParameterTypes());
         types.set(replaced, parameter.getType());
+        JavaType.Method updated = methodType.withParameterNames(names).withParameterTypes(types);
+        return changed.withMethodType(updated).withName(changed.getName().withType(updated));
+    }
+
+    /**
+     * Removes the Java parameter of the given name from the given method. The parameter that takes the place of the
+     * removed one keeps the layout of the parameter it replaces.
+     *
+     * @param method the method to remove the parameter from
+     * @param name   the name of the parameter to remove
+     * @return the method without the parameter, or the given method if it has no parameter of that name
+     */
+    static J.MethodDeclaration remove(J.MethodDeclaration method, String name) {
+        List<JRightPadded<Statement>> existing = method.getPadding().getParameters().getPadding().getElements();
+        int removed = -1;
+        for (int index = 0; index < existing.size(); index++) {
+            if (existing.get(index).getElement() instanceof J.VariableDeclarations variables
+                    && variables.getVariables().size() == 1
+                    && name.equals(variables.getVariables().get(0).getSimpleName())) {
+                removed = index;
+                break;
+            }
+        }
+        if (removed < 0) {
+            return method;
+        }
+        List<JRightPadded<Statement>> parameters = new ArrayList<>(existing);
+        JRightPadded<Statement> gone = parameters.remove(removed);
+        if (parameters.isEmpty()) {
+            parameters.add(gone.withElement(new J.Empty(Tree.randomId(), Space.EMPTY, Markers.EMPTY)));
+        } else if (removed < parameters.size()) {
+            JRightPadded<Statement> successor = parameters.get(removed);
+            parameters.set(removed, successor.withElement(
+                    successor.getElement().withPrefix(gone.getElement().getPrefix())));
+        } else {
+            // The removed parameter was the last one: its padding holds the space before the closing parenthesis.
+            JRightPadded<Statement> predecessor = parameters.get(removed - 1);
+            parameters.set(removed - 1, predecessor.withAfter(gone.getAfter()));
+        }
+        JContainer<Statement> container = method.getPadding().getParameters().getPadding().withElements(parameters);
+        J.MethodDeclaration changed = method.getPadding().withParameters(container);
+        JavaType.Method methodType = changed.getMethodType();
+        if (methodType == null || methodType.getParameterTypes().size() != existing.size()) {
+            return changed;
+        }
+        List<String> names = new ArrayList<>(methodType.getParameterNames());
+        names.remove(removed);
+        List<JavaType> types = new ArrayList<>(methodType.getParameterTypes());
+        types.remove(removed);
         JavaType.Method updated = methodType.withParameterNames(names).withParameterTypes(types);
         return changed.withMethodType(updated).withName(changed.getName().withType(updated));
     }

@@ -143,6 +143,20 @@ class FluxUtilsTest {
         }
 
         @Test
+        void completesWhenTheEndArrivesAfterTheLastEntryUsedUpTheDemand() {
+            // given
+            QueueMessageStream<Message> source = new QueueMessageStream<>();
+
+            // when / then
+            StepVerifier.create(FluxUtils.of(source), 1)
+                        .then(() -> source.offer(message("one"), Context.empty()))
+                        .expectNextCount(1)
+                        .then(source::seal)
+                        .expectComplete()
+                        .verify(Duration.ofSeconds(2));
+        }
+
+        @Test
         void emitsMessagesOfAConcatenatedStreamToASubscriberRequestingOneAtATime() {
             // given
             QueueMessageStream<Message> updates = new QueueMessageStream<>();

@@ -93,8 +93,8 @@ imperative code. The position within it is persisted for you: no state to keep, 
 deadline pattern to build. Extending it later means adding a line in the middle of a method, not another handler and
 another piece of state. The recommendation holds for small processes as much as large ones.
 
-Workflows are part of Axoniq Framework and are available as a preview, at no cost to try. Evaluate them before
-choosing one of the approaches below.
+Workflows are part of Axoniq Framework and are available as a preview. Companies can evaluate them free for
+14 days. Evaluate them before choosing one of the approaches below.
 
 Workflows are not the only answer, and cost is not the reason. Not every reaction to an event needs to be written as
 a flow. The approaches in this guide are the right shape for those cases. Each needs nothing beyond Axon

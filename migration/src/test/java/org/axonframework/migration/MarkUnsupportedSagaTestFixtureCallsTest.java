@@ -158,12 +158,14 @@ class MarkUnsupportedSagaTestFixtureCallsTest implements RewriteTest {
     class ScheduledEventAssertions {
 
         @Test
-        void marksAScheduledEventAssertionInAFluentChainOnTheStatementLine() {
+        void leavesScheduledEventAssertionsUnmarked() {
+            // The ported fixture keeps the stub event scheduler, so these assertions work as in Axon Framework 4.
             rewriteRun(
                     java(
                             """
                             package com.example;
 
+                            import org.axonframework.test.saga.FixtureExecutionResult;
                             import org.axonframework.test.saga.SagaTestFixture;
 
                             import java.time.Duration;
@@ -171,63 +173,17 @@ class MarkUnsupportedSagaTestFixtureCallsTest implements RewriteTest {
                             class PaymentSagaTest {
                                 SagaTestFixture<Object> fixture;
 
-                                void schedulesNothing() {
+                                void schedulesTheReminder() {
                                     fixture.givenAPublished("started")
                                            .whenTimeElapses(Duration.ofMinutes(1))
-                                           .expectNoScheduledEvents()
-                                           .expectActiveSagas(1)
-                                           .expectScheduledEvent(Duration.ofMinutes(1), "reminder");
+                                           .expectScheduledEvent(Duration.ofMinutes(1), "reminder")
+                                           .expectScheduledEventOfType(Duration.ofMinutes(1), String.class)
+                                           .expectActiveSagas(1);
                                 }
-                            }
-                            """,
-                            """
-                            package com.example;
 
-                            import org.axonframework.test.saga.SagaTestFixture;
-
-                            import java.time.Duration;
-
-                            class PaymentSagaTest {
-                                SagaTestFixture<Object> fixture;
-
-                                void schedulesNothing() {
-                                    // TODO(axon4to5): remove or replace this scheduled event assertion. axoniq-legacy-test does not port the event scheduler, so expectScheduledEvent*, expectNoScheduledEvent* and expectNoScheduledEvents() throw UnsupportedOperationException.
-                                    fixture.givenAPublished("started")
-                                           .whenTimeElapses(Duration.ofMinutes(1))
-                                           .expectNoScheduledEvents()
-                                           .expectActiveSagas(1)
-                                           .expectScheduledEvent(Duration.ofMinutes(1), "reminder");
-                                }
-                            }
-                            """
-                    )
-            );
-        }
-
-        @Test
-        void marksAnAssertionInsideALambdaOnTheEnclosingStatement() {
-            rewriteRun(
-                    java(
-                            """
-                            package com.example;
-
-                            import org.axonframework.test.saga.FixtureExecutionResult;
-
-                            class PaymentSagaTest {
-                                void assertsLater(FixtureExecutionResult result, java.util.function.Consumer<Runnable> check) {
-                                    check.accept(() -> result.expectNoScheduledEventOfType(java.time.Duration.ZERO, String.class));
-                                }
-                            }
-                            """,
-                            """
-                            package com.example;
-
-                            import org.axonframework.test.saga.FixtureExecutionResult;
-
-                            class PaymentSagaTest {
-                                void assertsLater(FixtureExecutionResult result, java.util.function.Consumer<Runnable> check) {
-                                    // TODO(axon4to5): remove or replace this scheduled event assertion. axoniq-legacy-test does not port the event scheduler, so expectScheduledEvent*, expectNoScheduledEvent* and expectNoScheduledEvents() throw UnsupportedOperationException.
-                                    check.accept(() -> result.expectNoScheduledEventOfType(java.time.Duration.ZERO, String.class));
+                                void schedulesNothing(FixtureExecutionResult result) {
+                                    result.expectNoScheduledEvents()
+                                          .expectNoScheduledEventOfType(Duration.ZERO, String.class);
                                 }
                             }
                             """

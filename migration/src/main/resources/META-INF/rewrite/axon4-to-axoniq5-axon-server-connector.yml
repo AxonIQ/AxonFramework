@@ -32,10 +32,14 @@ description: >-
   Axoniq commercial offering (`io.axoniq.framework:axon-server-connector`).
   Class names are mostly preserved.
 recipeList:
-  - org.openrewrite.java.ChangePackage:
+  # AxonServerEventScheduler stays: the axoniq-legacy module keeps it in its
+  # Axon Framework 4 package, as it does every event scheduler.
+  - org.axonframework.migration.ChangePackageExcludingTypes:
       oldPackageName: org.axonframework.axonserver
       newPackageName: io.axoniq.framework.axonserver
       recursive: true
+      excludedTypes:
+        - org.axonframework.axonserver.connector.event.axon.AxonServerEventScheduler
   # Build-tool coordinate move: org.axonframework:axon-server-connector →
   # io.axoniq.framework:axon-server-connector. ArtifactId unchanged; only
   # the groupId moves to the Axoniq commercial namespace. The unified

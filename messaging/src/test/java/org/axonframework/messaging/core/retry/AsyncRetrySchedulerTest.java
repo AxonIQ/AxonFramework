@@ -32,9 +32,11 @@ import java.util.Objects;
 import java.util.Queue;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.jspecify.annotations.NonNull;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
@@ -183,6 +185,62 @@ class AsyncRetrySchedulerTest {
         // no tasks have been scheduled for this failure
         assertTrue(scheduledTasks.isEmpty());
         verify(dispatcher, times(1)).dispatch(any(), any());
+    }
+
+    @Nested
+    class ThrowingDispatcher {
+
+        @Test
+        void treatsAThrownDispatchAsAFailedStreamAndSchedulesAnotherRetry() {
+            // given
+            Message testMessage = new GenericMessage(TEST_TYPE, "stub");
+            policyOutcome.set(RetryPolicy.Outcome.rescheduleIn(1, TimeUnit.SECONDS));
+            AtomicInteger attempts = new AtomicInteger();
+            RetryScheduler.Dispatcher<Message, Message> dispatcher = (message, context) -> {
+                if (attempts.incrementAndGet() == 1) {
+                    throw new MockException("dispatch threw");
+                }
+                return MessageStream.empty().cast();
+            };
+
+            // when
+            MessageStream<Message> actual = testSubject.scheduleRetry(
+                    testMessage, null, new MockException("Simulating exception"), dispatcher
+            );
+            scheduledTasks.remove().task.run();
+
+            // then
+            assertThat(actual.first().asCompletableFuture()).isNotDone();
+            verify(retryPolicy).defineFor(eq(testMessage), isA(MockException.class), argThat(h -> h.size() == 1));
+            scheduledTasks.remove().task.run();
+            assertThat(actual.first().asCompletableFuture()).isDone();
+            assertThat(actual.first().asCompletableFuture()).isNotCompletedExceptionally();
+            assertThat(attempts).hasValue(2);
+        }
+
+        @Test
+        void completesExceptionallyWhenAThrownDispatchExhaustsRetries() {
+            // given
+            Message testMessage = new GenericMessage(TEST_TYPE, "stub");
+            policyOutcome.set(RetryPolicy.Outcome.rescheduleIn(1, TimeUnit.SECONDS));
+            RetryScheduler.Dispatcher<Message, Message> dispatcher = (message, context) -> {
+                throw new MockException("dispatch threw");
+            };
+
+            // when
+            MessageStream<Message> actual = testSubject.scheduleRetry(
+                    testMessage, null, new MockException("Simulating exception"), dispatcher
+            );
+            policyOutcome.set(RetryPolicy.Outcome.doNotReschedule());
+            scheduledTasks.remove().task.run();
+
+            // then
+            assertThat(actual.first().asCompletableFuture()).isCompletedExceptionally();
+            assertThat(actual.first().asCompletableFuture().exceptionNow())
+                    .isInstanceOf(MockException.class)
+                    .hasMessage("dispatch threw");
+            assertThat(scheduledTasks).isEmpty();
+        }
     }
 
     @Test

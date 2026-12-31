@@ -224,6 +224,18 @@ public class TestSpanFactory implements SpanFactory {
     }
 
     /**
+     * Verifies at least one span with the given name was created and none of the spans with that name recorded an
+     * exception.
+     *
+     * @param name the span name
+     */
+    public void verifySpansHaveNoException(String name) {
+        List<TestSpan> matches = createdSpans.stream().filter(span -> span.name.equals(name)).toList();
+        assertThat(matches).withFailMessage(() -> errorMessage(name)).isNotEmpty();
+        assertThat(matches).allSatisfy(span -> assertThat(span.exception).isNull());
+    }
+
+    /**
      * Verifies no span whose name starts with the given prefix was created at all. Prefer this over
      * {@link #verifyNoSpan(String)} when the full span name embeds a message type: a regression that wrongly opens
      * the span for a <em>different</em> message would produce a differently-suffixed name that an exact-name check

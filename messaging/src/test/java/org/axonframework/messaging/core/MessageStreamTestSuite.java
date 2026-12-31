@@ -724,13 +724,6 @@ public abstract class MessageStreamTestSuite {
             }
 
             @Override
-            protected FetchResult.NoValue<Entry<Message>> terminalState() {
-                boolean sealedNow = sealed;
-
-                return sealedNow && buffer.isEmpty() ? FetchResult.completed() : FetchResult.notReady();
-            }
-
-            @Override
             protected String describeFlags() {
                 return "source-" + number + (sealed ? "|SEALED" : "");
             }

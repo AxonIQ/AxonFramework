@@ -19,6 +19,7 @@ package org.axonframework.messaging.commandhandling.retry;
 import org.axonframework.messaging.commandhandling.CommandBus;
 import org.axonframework.messaging.commandhandling.CommandHandler;
 import org.axonframework.messaging.commandhandling.CommandMessage;
+import org.axonframework.messaging.commandhandling.CommandResultMessage;
 import org.axonframework.messaging.commandhandling.GenericCommandMessage;
 import org.axonframework.common.infra.ComponentDescriptor;
 import org.axonframework.messaging.core.GenericMessage;
@@ -26,6 +27,9 @@ import org.axonframework.messaging.core.Message;
 import org.axonframework.messaging.core.MessageStream;
 import org.axonframework.messaging.core.MessageType;
 import org.axonframework.messaging.core.QualifiedName;
+import org.axonframework.messaging.core.retry.AsyncRetryScheduler;
+import org.axonframework.messaging.core.retry.ExponentialBackOffRetryPolicy;
+import org.axonframework.messaging.core.retry.MaxAttemptsPolicy;
 import org.axonframework.messaging.core.retry.RetryScheduler;
 import org.axonframework.messaging.core.unitofwork.ProcessingContext;
 import org.axonframework.common.util.MockException;
@@ -34,7 +38,12 @@ import org.mockito.*;
 
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
@@ -147,5 +156,61 @@ class RetryingCommandBusTest {
 
         verify(descriptor).describeWrapperOf(delegate);
         verify(descriptor).describeProperty("retryScheduler", retryScheduler);
+    }
+
+    @Nested
+    class ThrowingRetryDispatch {
+
+        @Test
+        void dispatchCompletesWhenTheRetriedDelegateThrows() {
+            // given
+            ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor();
+            try {
+                RetryingCommandBus bus = new RetryingCommandBus(
+                        new ScriptedThrowingBus(),
+                        new AsyncRetryScheduler(
+                                new MaxAttemptsPolicy(new ExponentialBackOffRetryPolicy(1), 3),
+                                executor
+                        )
+                );
+
+                // when
+                CompletableFuture<CommandResultMessage> result = bus.dispatch(
+                        new GenericCommandMessage(TEST_COMMAND_TYPE, "Test"), null
+                );
+
+                // then
+                assertThatThrownBy(() -> result.orTimeout(2, TimeUnit.SECONDS).join())
+                        .hasRootCauseInstanceOf(MockException.class)
+                        .rootCause()
+                        .hasMessageContaining("threw");
+            } finally {
+                executor.shutdownNow();
+            }
+        }
+
+        private static final class ScriptedThrowingBus implements CommandBus {
+
+            private final AtomicInteger counter = new AtomicInteger();
+
+            @Override
+            public CompletableFuture<CommandResultMessage> dispatch(CommandMessage command,
+                                                                    ProcessingContext processingContext) {
+                int attempt = counter.incrementAndGet();
+                if (attempt == 1) {
+                    return CompletableFuture.failedFuture(new MockException("first dispatch failed"));
+                }
+                throw new MockException("dispatch " + attempt + " threw");
+            }
+
+            @Override
+            public CommandBus subscribe(QualifiedName name, CommandHandler commandHandler) {
+                return this;
+            }
+
+            @Override
+            public void describeTo(ComponentDescriptor descriptor) {
+            }
+        }
     }
 }

@@ -38,7 +38,7 @@ public abstract class AbstractMethodPropertyAccessStrategy extends PropertyAcces
     private static final Logger logger = LoggerFactory.getLogger(MethodHandles.lookup().lookupClass());
 
     @Override
-    public <T> Property<T> propertyFor(Class<? extends T> targetClass, @Nullable String property) {
+    public <T> @Nullable Property<T> propertyFor(Class<? extends T> targetClass, @Nullable String property) {
         String methodName = getterName(property);
         Optional<Method> method = getMethod(targetClass, methodName);
         if (!method.isPresent()) {
