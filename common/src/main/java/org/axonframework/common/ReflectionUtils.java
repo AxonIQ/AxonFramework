@@ -37,6 +37,7 @@ import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
@@ -636,44 +637,117 @@ public final class ReflectionUtils {
     }
 
     /**
-     * Collects all concrete types from a sealed hierarchy if the given type is sealed. Returns an empty set if the type
-     * is not sealed.
+     * Collects the leaf types of a sealed hierarchy if the given type is sealed: the permitted subtypes, at any depth,
+     * that are not sealed themselves. Returns an empty set if the type is not sealed.
+     * <p>
+     * A leaf may be a {@code non-sealed} class or interface, as entity polymorphism accepts subclasses that are not
+     * listed in the hierarchy. A sealed class in between is never included, even when it is concrete. Unlike
+     * {@link #collectConcreteSealedTypes(Class)}, this method accepts open subtypes and does not keep the permitted
+     * order.
      *
      * @param rootType The root type to scan for sealed hierarchy.
      * @param <T>      The type parameter.
-     * @return A set of all concrete types in the hierarchy, or an empty set if the type is not sealed.
+     * @return A set of the leaf types of the hierarchy, or an empty set if the type is not sealed.
      */
     public static <T> Set<Class<? extends T>> collectSealedHierarchyIfSealed(Class<T> rootType) {
-        if (!rootType.isSealed()) {
-            return Set.of();
-        }
-        Set<Class<? extends T>> result = new HashSet<>();
-        collectSealedHierarchyRecursive(rootType, result);
-        return result;
+        return walkSealedHierarchy(rootType, Class::isSealed, type -> !type.isSealed());
     }
 
     /**
-     * Recursively collects all concrete types from a sealed hierarchy.
+     * Collects the types of a sealed hierarchy that can have instances of their own, in the order they are permitted.
+     * <p>
+     * These are the types an object of the {@code rootType} family can have at runtime. Sealed types in between are
+     * walked through, and included themselves only when they are concrete classes:
+     * <pre>{@code
+     * sealed interface AccountEvent permits AccountOpened, Transfer, Status {}
+     * record AccountOpened(String id) implements AccountEvent {}
+     * sealed interface Transfer extends AccountEvent permits MoneyIn, MoneyOut {}  // walked through, not included
+     * record MoneyIn(int amount) implements Transfer {}
+     * record MoneyOut(int amount) implements Transfer {}
+     * enum Status implements AccountEvent { ACTIVE, CLOSED }                       // included as a whole
      *
-     * @param type        The current type to scan.
-     * @param accumulator The set to accumulate concrete types into.
-     * @param <T>         The root type parameter.
+     * collectConcreteSealedTypes(AccountEvent.class);  // [AccountOpened, MoneyIn, MoneyOut, Status]
+     * collectConcreteSealedTypes(String.class);        // [] - not sealed
+     * }</pre>
+     * A sealed class that is not abstract has instances of its own, so it is included next to its subclasses:
+     * <pre>{@code
+     * sealed class Vehicle permits Car {}
+     * final class Car extends Vehicle {}
+     *
+     * collectConcreteSealedTypes(Vehicle.class);       // [Vehicle, Car]
+     * }</pre>
+     * An enum is never a family of its own: as a {@code rootType} it yields an empty list, even when constant bodies
+     * make it implicitly sealed, and as a permitted subtype it is one type, without its constant classes.
+     * <p>
+     * A permitted subtype that is neither sealed nor final makes the family open-ended, as its subclasses cannot be
+     * listed, so it is rejected:
+     * <pre>{@code
+     * sealed interface PaymentEvent permits PaymentReceived, CustomPayment {}
+     * non-sealed interface CustomPayment extends PaymentEvent {}
+     *
+     * collectConcreteSealedTypes(PaymentEvent.class);  // throws IllegalArgumentException naming CustomPayment
+     * }</pre>
+     * A type permitted through more than one sealed branch is listed once, at its first position:
+     * <pre>{@code
+     * sealed interface LedgerEvent permits Credit, Audited {}
+     * sealed interface Credit extends LedgerEvent permits Refunded {}
+     * sealed interface Audited extends LedgerEvent permits Refunded {}
+     * record Refunded(int amount) implements Credit, Audited {}
+     *
+     * collectConcreteSealedTypes(LedgerEvent.class);   // [Refunded]
+     * }</pre>
+     * Unlike {@link #collectSealedHierarchyIfSealed(Class)}, which returns the leaves of the hierarchy only, this method
+     * also includes the sealed classes in between that are concrete. It further rejects open subtypes where the other
+     * method accepts them, skips abstract sealed types, keeps enums whole and keeps the permitted order.
+     *
+     * @param rootType the sealed type to collect the concrete types of
+     * @param <T>      the type of the {@code rootType}
+     * @return an unmodifiable list of the concrete types of the hierarchy, each listed once, empty when the
+     * {@code rootType} is not sealed or is an enum
+     * @throws NullPointerException     when the {@code rootType} is {@code null}
+     * @throws IllegalArgumentException when a permitted subtype is neither sealed, final nor an enum
+     * @since 5.5.0
      */
-    @SuppressWarnings("unchecked")
-    private static <T> void collectSealedHierarchyRecursive(Class<T> type,
-                                                            Set<Class<? extends T>> accumulator) {
-        if (type.isSealed()) {
-            Class<?>[] permittedSubclasses = type.getPermittedSubclasses();
-            if (permittedSubclasses != null) {
-                for (Class<?> subclass : permittedSubclasses) {
-                    // Recursively scan if the subclass is also sealed
-                    if (subclass.isSealed()) {
-                        collectSealedHierarchyRecursive((Class<T>) subclass, accumulator);
-                    } else {
-                        // Add concrete types to the accumulator
-                        accumulator.add((Class<? extends T>) subclass);
-                    }
-                }
+    public static <T> List<Class<? extends T>> collectConcreteSealedTypes(Class<T> rootType) {
+        Objects.requireNonNull(rootType, "The root type cannot be null.");
+        return List.copyOf(walkSealedHierarchy(rootType, type -> type.isSealed() && !type.isEnum(), type -> {
+            if (!type.isSealed() && !type.isEnum() && !Modifier.isFinal(type.getModifiers())) {
+                throw new IllegalArgumentException(
+                        "The type [" + type.getName() + "] permitted in the sealed hierarchy of [" + rootType.getName()
+                                + "] is neither sealed nor final, so its subclasses cannot be listed."
+                                + " Make it sealed or final."
+                );
+            }
+            return type.isEnum() || !type.isInterface() && !Modifier.isAbstract(type.getModifiers());
+        }));
+    }
+
+    /**
+     * Walks the sealed hierarchy of the given {@code rootType} in the permitted order, continuing into the types that
+     * match {@code walkInto}, and returns the types that match {@code include}. Returns an empty set when the
+     * {@code rootType} does not match {@code walkInto} itself.
+     */
+    private static <T> Set<Class<? extends T>> walkSealedHierarchy(Class<T> rootType,
+                                                                   Predicate<Class<?>> walkInto,
+                                                                   Predicate<Class<?>> include) {
+        Set<Class<? extends T>> included = new LinkedHashSet<>();
+        if (walkInto.test(rootType)) {
+            walkSealedHierarchy(rootType, rootType, walkInto, include, included);
+        }
+        return included;
+    }
+
+    private static <T> void walkSealedHierarchy(Class<?> type,
+                                                Class<T> rootType,
+                                                Predicate<Class<?>> walkInto,
+                                                Predicate<Class<?>> include,
+                                                Set<Class<? extends T>> included) {
+        if (include.test(type)) {
+            included.add(type.asSubclass(rootType));
+        }
+        if (walkInto.test(type)) {
+            for (Class<?> subtype : type.getPermittedSubclasses()) {
+                walkSealedHierarchy(subtype, rootType, walkInto, include, included);
             }
         }
     }

@@ -119,7 +119,7 @@ class MethodSequencingPolicyEventHandlerDefinitionTest {
                 MessageHandlingMember<MethodLevelPolicyTest> handler = createHandler(
                         MethodLevelPolicyTest.class, "invalidParameterCountMethod", TestEvent.class
                 );
-                testSubject.wrapHandler(handler);
+                getSequencingPolicy(testSubject.wrapHandler(handler));
             });
         }
 
@@ -129,7 +129,7 @@ class MethodSequencingPolicyEventHandlerDefinitionTest {
                 MessageHandlingMember<MethodLevelPolicyTest> handler = createHandler(
                         MethodLevelPolicyTest.class, "invalidClassPositionMethod", TestEvent.class
                 );
-                testSubject.wrapHandler(handler);
+                getSequencingPolicy(testSubject.wrapHandler(handler));
             });
         }
     }
@@ -383,7 +383,7 @@ class MethodSequencingPolicyEventHandlerDefinitionTest {
 
     private SequencingPolicy<? super EventMessage> getSequencingPolicy(MessageHandlingMember<?> wrappedHandler) {
         var handler = (MethodSequencingPolicyEventHandlerDefinition.SequencingPolicyEventMessageHandlingMember<?>) wrappedHandler;
-        return handler.sequencingPolicy();
+        return handler.sequencingPolicyFor(handler.payloadType());
     }
 
     private <T> MessageHandlingMember<T> createHandler(Class<T> targetClass, String methodName,

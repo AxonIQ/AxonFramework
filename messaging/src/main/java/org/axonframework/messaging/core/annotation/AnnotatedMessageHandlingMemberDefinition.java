@@ -21,7 +21,10 @@ import org.axonframework.messaging.eventhandling.EventMessage;
 import org.axonframework.messaging.eventhandling.annotation.EventHandler;
 import org.axonframework.messaging.core.Message;
 import org.axonframework.messaging.core.MessageStream;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
+import java.lang.invoke.MethodHandles;
 import java.lang.reflect.AnnotatedElement;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
@@ -52,6 +55,15 @@ import static org.axonframework.common.annotation.AnnotationUtils.findAnnotation
  */
 public class AnnotatedMessageHandlingMemberDefinition implements HandlerDefinition {
 
+    private static final Logger logger = LoggerFactory.getLogger(MethodHandles.lookup().lookupClass());
+
+    /**
+     * {@inheritDoc}
+     * <p>
+     * A method that repeats its handler annotation results in several members. This method then returns the first of
+     * them and logs a warning. Use {@link #createHandlers(Class, Method, ParameterResolverFactory, Function)} to get
+     * all of them.
+     */
     @Override
     public <T> Optional<MessageHandlingMember<T>> createHandler(
             Class<T> declaringType,
@@ -59,9 +71,14 @@ public class AnnotatedMessageHandlingMemberDefinition implements HandlerDefiniti
             ParameterResolverFactory parameterResolverFactory,
             Function<Object, MessageStream<?>> messageStreamResolver
     ) {
-        return createHandlers(declaringType, method, parameterResolverFactory, messageStreamResolver)
-                .stream()
-                .findFirst();
+        List<MessageHandlingMember<T>> handlers =
+                createHandlers(declaringType, method, parameterResolverFactory, messageStreamResolver);
+        if (handlers.size() > 1) {
+            logger.warn("Handler [{}] results in {} members, of which only the first is used. "
+                                + "Call or override createHandlers(...) instead of createHandler(...) to use them all.",
+                        method.toGenericString(), handlers.size());
+        }
+        return handlers.stream().findFirst();
     }
 
     @SuppressWarnings("unchecked")

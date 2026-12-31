@@ -16,6 +16,7 @@
 
 package org.axonframework.messaging.eventhandling.annotation;
 
+import org.axonframework.common.ReflectionUtils;
 import org.axonframework.common.annotation.Internal;
 import org.axonframework.messaging.core.annotation.HandlerAttributes;
 import org.axonframework.messaging.core.annotation.HandlerEnhancerDefinition;
@@ -24,11 +25,13 @@ import org.axonframework.messaging.core.annotation.SequencingPolicy;
 import org.axonframework.messaging.core.annotation.UnsupportedHandlerException;
 import org.axonframework.messaging.core.annotation.WrappedMessageHandlingMember;
 import org.axonframework.messaging.eventhandling.EventMessage;
+import org.axonframework.messaging.eventhandling.conversion.EventConverter;
 
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Member;
 import java.lang.reflect.Method;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
 
@@ -107,11 +110,13 @@ public class MethodSequencingPolicyEventHandlerDefinition implements HandlerEnha
     static class SequencingPolicyEventMessageHandlingMember<T>
             extends WrappedMessageHandlingMember<T> {
 
-        private final org.axonframework.messaging.core.sequencing.SequencingPolicy<? super EventMessage> sequencingPolicy;
+        @SuppressWarnings("rawtypes")
+        private final Class<? extends org.axonframework.messaging.core.sequencing.SequencingPolicy> policyType;
+        private final String[] parameters;
 
         /**
          * Constructs a new SequencingPolicyEventMessageHandlingMember by wrapping the given {@code original} handler
-         * and creating a sequencing policy instance from the policy type and parameters.
+         * and keeping the policy type and parameters to create sequencing policies from.
          *
          * @param original   The original message handling member to wrap.
          * @param policyType The sequencing policy class to instantiate.
@@ -124,40 +129,66 @@ public class MethodSequencingPolicyEventHandlerDefinition implements HandlerEnha
                 String[] parameters
         ) {
             super(original);
-            this.sequencingPolicy = createSequencingPolicy(policyType, parameters, original);
+            this.policyType = policyType;
+            this.parameters = parameters;
         }
 
         /**
-         * Returns the sequencing policy instance created from the annotation.
+         * Creates the sequencing policy the annotation declares, for events with the given {@code payloadType}. That is
+         * the payload type of the handler that is subscribed, which can be a subtype of the one this member has.
+         * <p>
+         * A sealed type may not declare the property a policy reads, while its subtypes do. The policy of the subtype
+         * that arrives is used then.
          *
+         * @param payloadType The type of the payload the policy reads.
          * @return The sequencing policy
+         * @throws UnsupportedHandlerException when the policy cannot be created
          */
-        public org.axonframework.messaging.core.sequencing.SequencingPolicy<? super EventMessage> sequencingPolicy() {
-            return sequencingPolicy;
+        org.axonframework.messaging.core.sequencing.SequencingPolicy<? super EventMessage> sequencingPolicyFor(
+                Class<?> payloadType
+        ) {
+            try {
+                return createSequencingPolicy(payloadType);
+            } catch (UnsupportedHandlerException e) {
+                Map<Class<?>, org.axonframework.messaging.core.sequencing.SequencingPolicy<? super EventMessage>> policies =
+                        new LinkedHashMap<>();
+                try {
+                    ReflectionUtils.collectConcreteSealedTypes(payloadType)
+                                   .forEach(subtype -> policies.put(subtype, createSequencingPolicy(subtype)));
+                } catch (IllegalArgumentException openHierarchy) {
+                    throw e;
+                }
+                if (policies.isEmpty()) {
+                    throw e;
+                }
+                return (event, context) -> {
+                    Object payload = event.payloadAs(payloadType, context.component(EventConverter.class));
+                    return policies.entrySet().stream()
+                                   .filter(policy -> policy.getKey().isInstance(payload))
+                                   .findFirst()
+                                   .flatMap(policy -> policy.getValue().sequenceIdentifierFor(event, context));
+                };
+            }
         }
 
-        @SuppressWarnings("rawtypes")
         private org.axonframework.messaging.core.sequencing.SequencingPolicy<? super EventMessage> createSequencingPolicy(
-                Class<? extends org.axonframework.messaging.core.sequencing.SequencingPolicy> policyType,
-                String[] parameters,
-                MessageHandlingMember<T> original
+                Class<?> payloadType
         ) {
             try {
                 return parameters.length == 0
-                        ? createNoArgPolicy(policyType, original)
-                        : createParameterizedPolicy(policyType, parameters, original);
+                        ? createNoArgPolicy(policyType)
+                        : createParameterizedPolicy(policyType, parameters, payloadType);
             } catch (Exception e) {
                 throw new UnsupportedHandlerException(
                         "Failed to create SequencingPolicy instance: " + e.getMessage(),
-                        original.unwrap(Member.class).orElse(null)
+                        unwrap(Member.class).orElse(null)
                 );
             }
         }
 
         @SuppressWarnings({"rawtypes", "unchecked"})
         private org.axonframework.messaging.core.sequencing.SequencingPolicy<? super EventMessage> createNoArgPolicy(
-                Class<? extends org.axonframework.messaging.core.sequencing.SequencingPolicy> policyType,
-                MessageHandlingMember<T> original
+                Class<? extends org.axonframework.messaging.core.sequencing.SequencingPolicy> policyType
         ) throws Exception {
             try {
                 var constructor = policyType.getDeclaredConstructor();
@@ -166,7 +197,7 @@ public class MethodSequencingPolicyEventHandlerDefinition implements HandlerEnha
             } catch (NoSuchMethodException e) {
                 throw new UnsupportedHandlerException(
                         "SequencingPolicy " + policyType.getName() + " must have a no-arg constructor",
-                        original.unwrap(Member.class).orElse(null)
+                        unwrap(Member.class).orElse(null)
                 );
             }
         }
@@ -175,10 +206,10 @@ public class MethodSequencingPolicyEventHandlerDefinition implements HandlerEnha
         private org.axonframework.messaging.core.sequencing.SequencingPolicy<? super EventMessage> createParameterizedPolicy(
                 Class<? extends org.axonframework.messaging.core.sequencing.SequencingPolicy> policyType,
                 String[] parameters,
-                MessageHandlingMember<T> original
+                Class<?> payloadType
         ) throws Exception {
-            var matchingConstructor = findMatchingConstructor(policyType, parameters.length, original);
-            var parsedParameters = parseParameters(matchingConstructor.getParameterTypes(), parameters, original);
+            var matchingConstructor = findMatchingConstructor(policyType, parameters.length);
+            var parsedParameters = parseParameters(matchingConstructor.getParameterTypes(), parameters, payloadType);
             matchingConstructor.setAccessible(true);
             return (org.axonframework.messaging.core.sequencing.SequencingPolicy) matchingConstructor.newInstance(
                     parsedParameters);
@@ -187,8 +218,7 @@ public class MethodSequencingPolicyEventHandlerDefinition implements HandlerEnha
         @SuppressWarnings("rawtypes")
         private Constructor<?> findMatchingConstructor(
                 Class<? extends org.axonframework.messaging.core.sequencing.SequencingPolicy> policyType,
-                int parameterCount,
-                MessageHandlingMember<T> original
+                int parameterCount
         ) {
             return Arrays.stream(policyType.getDeclaredConstructors())
                          .filter(constructor -> countNonClassParameters(constructor) == parameterCount)
@@ -197,7 +227,7 @@ public class MethodSequencingPolicyEventHandlerDefinition implements HandlerEnha
                                  "No constructor found for SequencingPolicy " + policyType.getName() +
                                          " that matches " + parameterCount
                                          + " string parameters (excluding Class parameters)",
-                                 original.unwrap(Member.class).orElse(null)
+                                 unwrap(Member.class).orElse(null)
                          ));
         }
 
@@ -208,7 +238,7 @@ public class MethodSequencingPolicyEventHandlerDefinition implements HandlerEnha
         }
 
         private Object[] parseParameters(Class<?>[] parameterTypes, String[] stringParameters,
-                                         MessageHandlingMember<T> original) {
+                                         Class<?> payloadType) {
             var parsedParameters = new Object[parameterTypes.length];
             var stringParameterIndex = 0;
 
@@ -221,7 +251,7 @@ public class MethodSequencingPolicyEventHandlerDefinition implements HandlerEnha
                                 "Class parameter must be the first parameter in constructor. Found at position: " + i
                         );
                     }
-                    parsedParameters[i] = original.payloadType();
+                    parsedParameters[i] = payloadType;
                 } else {
                     if (stringParameterIndex >= stringParameters.length) {
                         throw new IllegalArgumentException(
