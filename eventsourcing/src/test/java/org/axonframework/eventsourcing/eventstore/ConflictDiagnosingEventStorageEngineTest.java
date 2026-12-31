@@ -22,15 +22,24 @@ import org.axonframework.messaging.eventhandling.EventMessage;
 import org.axonframework.messaging.eventhandling.EventTestUtils;
 import org.axonframework.messaging.eventstreaming.EventCriteria;
 import org.axonframework.messaging.eventstreaming.Tag;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.axonframework.messaging.core.MessageStream;
 
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 
 import static org.axonframework.common.FutureUtils.joinAndUnwrap;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.ArgumentMatchers.anyList;
 
 class ConflictDiagnosingEventStorageEngineTest {
 
@@ -83,6 +92,71 @@ class ConflictDiagnosingEventStorageEngineTest {
                             .map(EventMessage::identifier)
                             .contains(conflictingEvent.identifier());
                 });
+    }
+    @Test
+    void identifiesAConflictingEventWhenTheRejectionIsWrappedInACompletionException() {
+        
+        // given a delegate reporting its rejection wrapped, as a composed future does
+        EventStorageEngine wrappingDelegate = mock(EventStorageEngine.class);
+        EventMessage conflictingEvent = EventTestUtils.createEvent(0);
+        CompletionException failure = new CompletionException(new AppendEventsTransactionRejectedException("rejected"));
+        doReturn(CompletableFuture.failedFuture(failure))
+                .when(wrappingDelegate).appendEvents(any(), any(), anyList());
+
+        doReturn(MessageStream.just(conflictingEvent)).when(wrappingDelegate).source(any(), any());
+        AppendCondition condition = AppendCondition.withCriteria(EventCriteria.havingTags(CONFLICTING_TAG));
+
+        // The diagnostic lookup finds this event        
+        assertThatThrownBy(() -> joinAndUnwrap(
+        new ConflictDiagnosingEventStorageEngine(wrappingDelegate).appendEvents(condition, null, List.of())
+        )).isInstanceOfSatisfying(
+                AppendEventsTransactionRejectedException.class,
+                rejection -> assertThat(rejection.conflictingEvent()).contains(conflictingEvent)
+        );
+    }
+
+    @Nested
+    class WhenTheConsistencyMarkerHasNoSinglePosition {
+
+        private final AppendEventsTransactionRejectedException rejection =
+                new AppendEventsTransactionRejectedException("rejected");
+        private final EventStorageEngine rejectingDelegate = mock(EventStorageEngine.class);
+        private final ConflictDiagnosingEventStorageEngine subject =
+                new ConflictDiagnosingEventStorageEngine(rejectingDelegate);
+
+        @Test
+        void rethrowsTheOriginalRejectionForTheInfinityMarker() {
+            // given
+            AppendCondition condition = conditionWithMarker(ConsistencyMarker.INFINITY);
+
+            // when / then
+            assertRejectionIsReported(condition);
+        }
+
+        @Test
+        void rethrowsTheOriginalRejectionForAMarkerSpanningMultipleAggregates() {
+            // given
+            AppendCondition condition = conditionWithMarker(
+                    new AggregateBasedConsistencyMarker("a", 1).upperBound(new AggregateBasedConsistencyMarker("b", 1))
+            );
+
+            // when / then
+            assertRejectionIsReported(condition);
+        }
+
+        private AppendCondition conditionWithMarker(ConsistencyMarker marker) {
+            return AppendCondition.withCriteria(EventCriteria.havingTags(CONFLICTING_TAG)).withMarker(marker);
+        }
+
+        private void assertRejectionIsReported(AppendCondition condition) {
+            doReturn(CompletableFuture.failedFuture(rejection))
+                    .when(rejectingDelegate).appendEvents(any(), any(), anyList());
+
+            CompletableFuture<?> result = subject.appendEvents(condition, null, List.of());
+
+            assertThatThrownBy(result::join).hasCause(rejection);
+            verify(rejectingDelegate, never()).source(any(), any());
+        }
     }
 
     private EventMessage appendUnconditionally(EventMessage event, Tag tag) {

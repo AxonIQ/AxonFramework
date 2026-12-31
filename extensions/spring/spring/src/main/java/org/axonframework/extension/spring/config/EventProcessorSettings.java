@@ -21,7 +21,10 @@ import org.axonframework.messaging.eventhandling.processing.streaming.pooled.Poo
 import org.axonframework.messaging.eventhandling.processing.subscribing.SubscribingEventProcessor;
 import org.jspecify.annotations.Nullable;
 
+import java.time.Instant;
+import java.time.format.DateTimeParseException;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * Event processor settings.
@@ -39,6 +42,26 @@ public sealed interface EventProcessorSettings {
     String DEFAULT = "..default";
 
     /**
+     * Key for the default settings specific to {@link ProcessorMode#POOLED pooled streaming} processors.
+     * <p>
+     * These are the settings every {@link PooledStreamingEventProcessor pooled streaming processor} starts from, as
+     * opposed to the {@link #DEFAULT} settings that apply to processors without settings of their own, regardless of
+     * their mode. Intentionally contains
+     * <code>..</code> to avoid potential package name clashing.
+     */
+    String DEFAULT_POOLED = "..default.pooled";
+
+    /**
+     * Key for the default settings specific to {@link ProcessorMode#SUBSCRIBING subscribing} processors.
+     * <p>
+     * These are the settings every {@link SubscribingEventProcessor subscribing processor} starts from, as opposed to
+     * the {@link #DEFAULT} settings that apply to processors without settings of their own, regardless of their mode.
+     * Intentionally contains
+     * <code>..</code> to avoid potential package name clashing.
+     */
+    String DEFAULT_SUBSCRIBING = "..default.subscribing";
+
+    /**
      * Holder class to be able to retrieve a map of those by a single non-parameterized class.
      *
      * @param settings setting to wrap.
@@ -52,8 +75,7 @@ public sealed interface EventProcessorSettings {
      */
     enum ProcessorMode {
         /**
-         * Indicates a {@link SubscribingEventProcessor} should
-         * be used.
+         * Indicates a {@link SubscribingEventProcessor} should be used.
          */
         SUBSCRIBING,
         /**
@@ -98,48 +120,66 @@ public sealed interface EventProcessorSettings {
          *
          * @return processor mode.
          */
-                default ProcessorMode processorMode() {
+        default ProcessorMode processorMode() {
             return ProcessorMode.POOLED;
         }
 
         /**
          * Initial segment count.
+         * <p>
+         * Only applied when set, so a value that is not set leaves the initial segment count of the processor
+         * configuration untouched.
          *
-         * @return returns initial segment count.
+         * @return the initial segment count, or {@code null} when unset
          */
-        int initialSegmentCount();
+        @Nullable
+        Integer initialSegmentCount();
 
         /**
          * Retrieves token claim interval.
+         * <p>
+         * Only applied when set, so a value that is not set leaves the token claim interval of the processor
+         * configuration untouched.
          *
-         * @return interval in milliseconds.
+         * @return interval in milliseconds, or {@code null} when unset
          */
-        long tokenClaimIntervalInMillis();
+        @Nullable
+        Long tokenClaimIntervalInMillis();
 
         /**
          * Thread count for pooled processor.
+         * <p>
+         * Only applied when set, so a value that is not set leaves the worker executor of the processor configuration
+         * untouched.
          *
-         * @return a positive integer describing the size of the thread pool.
+         * @return a positive integer describing the size of the thread pool, or {@code null} when unset
          */
-        int threadCount();
+        @Nullable
+        Integer threadCount();
 
         /**
          * Batch size for the pooled processor.
+         * <p>
+         * Only applied when set, so a value that is not set leaves the batch size of the processor configuration
+         * untouched.
          *
-         * @return a positive integer describing the size of the batch.
+         * @return a positive integer describing the size of the batch, or {@code null} when unset
          */
-        int batchSize();
+        @Nullable
+        Integer batchSize();
 
         /**
          * Threshold, in milliseconds, after which a work package extends the claim on its {@code TrackingToken} in the
          * absence of event handling.
          * <p>
-         * Defaults to 5000 milliseconds, matching the default of the pooled streaming processor configuration.
+         * Only applied when set, so a value that is not set leaves the claim extension threshold of the processor
+         * configuration untouched.
          *
-         * @return the claim extension threshold in milliseconds
+         * @return the claim extension threshold in milliseconds, or {@code null} when unset
          */
-        default long claimExtensionThresholdInMillis() {
-            return 5000;
+        @Nullable
+        default Long claimExtensionThresholdInMillis() {
+            return null;
         }
 
         /**
@@ -147,8 +187,8 @@ public sealed interface EventProcessorSettings {
          * packages themselves.
          * <p>
          * Enable this when event handling regularly takes longer than the claim timeout of the {@code TokenStore}: a
-         * work package cannot extend its own claim while it is handling a batch, nor while it waits for a thread of
-         * the worker executor that lengthy handling on other segments occupies. Defaults to {@code false}.
+         * work package cannot extend its own claim while it is handling a batch, nor while it waits for a thread of the
+         * worker executor that lengthy handling on other segments occupies. Defaults to {@code false}.
          *
          * @return {@code true} if the coordinator extends the claims of its work packages, {@code false} otherwise
          */
@@ -184,6 +224,97 @@ public sealed interface EventProcessorSettings {
         @Nullable
         default String sequencingPolicy() {
             return null;
+        }
+
+        /**
+         * The position this pooled streaming processor starts streaming from when it has no token yet.
+         * <p>
+         * Defaults to {@link InitialToken.Named#DEFAULT}, which keeps the initial token of the processor
+         * configuration.
+         *
+         * @return the initial token position
+         * @since 5.5.0
+         */
+        default InitialToken initialToken() {
+            return InitialToken.Named.DEFAULT;
+        }
+
+        /**
+         * The position a {@link PooledStreamingEventProcessor} starts streaming from when it has no token yet.
+         * <p>
+         * Either one of the {@link Named named values}, or a point in time as an {@link AtTimestamp}. The textual
+         * form used by the Spring Boot properties is parsed through {@link #parse(String)}.
+         *
+         * @since 5.5.0
+         */
+        sealed interface InitialToken {
+
+            /**
+             * Parses the textual form of an initial token.
+             * <p>
+             * The values {@code default}, {@code first} and {@code latest} select the matching {@link Named} value,
+             * ignoring case. Any other value is read as an ISO-8601 instant, such as {@code 2026-01-01T00:00:00Z}, and
+             * selects an {@link AtTimestamp}.
+             *
+             * @param value the textual form of the initial token
+             * @return the initial token the given {@code value} describes
+             * @throws IllegalArgumentException if the {@code value} is neither a named value nor an ISO-8601
+             *                                  instant
+             */
+            static InitialToken parse(String value) {
+                Objects.requireNonNull(value, "The initial token cannot be null");
+                String trimmed = value.trim();
+                for (Named named : Named.values()) {
+                    if (named.name().equalsIgnoreCase(trimmed)) {
+                        return named;
+                    }
+                }
+                try {
+                    return new AtTimestamp(Instant.parse(trimmed));
+                } catch (DateTimeParseException e) {
+                    throw new IllegalArgumentException(
+                            "Invalid initial token [" + value + "]. Expected 'default', 'first', 'latest', "
+                                    + "or an ISO-8601 instant such as 2026-01-01T00:00:00Z.", e
+                    );
+                }
+            }
+
+            /**
+             * The named values a {@link PooledStreamingEventProcessor} can start from, each written as a keyword.
+             */
+            enum Named implements InitialToken {
+                /**
+                 * Keeps the initial token of the processor configuration, which is the first position of the event
+                 * stream.
+                 */
+                DEFAULT,
+                /**
+                 * Starts at the first (tail) position of the event stream, handling every event the source holds.
+                 */
+                FIRST,
+                /**
+                 * Starts at the latest (head) position of the event stream, handling only events appended from then
+                 * on.
+                 */
+                LATEST
+            }
+
+            /**
+             * Starts at the position of the event stream at the given {@code timestamp}.
+             *
+             * @param timestamp the point in time to start streaming from
+             */
+            record AtTimestamp(Instant timestamp) implements InitialToken {
+
+                /**
+                 * Constructs an {@code AtTimestamp} initial token.
+                 *
+                 * @param timestamp the point in time to start streaming from
+                 */
+                public AtTimestamp {
+                    Objects.requireNonNull(timestamp, "The timestamp cannot be null");
+                }
+            }
         }
     }
 }

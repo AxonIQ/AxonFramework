@@ -102,7 +102,6 @@ class Axon4ToAxoniq5LegacyDeadlineConfigurationTest implements RewriteTest {
                         """
                         package com.example;
 
-                        import org.axonframework.common.transaction.TransactionManager;
                         import org.axonframework.deadline.quartz.QuartzDeadlineManager;
                         import org.axonframework.messaging.ScopeAwareProvider;
                         import org.axonframework.messaging.core.unitofwork.UnitOfWorkFactory;
@@ -123,7 +122,6 @@ class Axon4ToAxoniq5LegacyDeadlineConfigurationTest implements RewriteTest {
                             @Bean
                             QuartzDeadlineManager deadlineManager(Scheduler scheduler,
                                                                   org.axonframework.common.configuration.Configuration config,
-                                                                  TransactionManager transactionManager,
                                                                   EventConverter eventConverter) {
                                 %s
                                 return QuartzDeadlineManager.builder()
@@ -177,7 +175,6 @@ class Axon4ToAxoniq5LegacyDeadlineConfigurationTest implements RewriteTest {
                         """
                         package com.example;
 
-                        import org.axonframework.common.transaction.TransactionManager;
                         import org.axonframework.deadline.DeadlineManager;
                         import org.axonframework.deadline.quartz.QuartzDeadlineManager;
                         import org.axonframework.messaging.ScopeAwareProvider;
@@ -194,7 +191,6 @@ class Axon4ToAxoniq5LegacyDeadlineConfigurationTest implements RewriteTest {
                             @Bean
                             DeadlineManager deadlineManager(Scheduler scheduler,
                                                             SpringAxonConfiguration axonConfiguration,
-                                                            TransactionManager transactionManager,
                                                             EventConverter eventConverter,
                                                             UnitOfWorkFactory unitOfWorkFactory) {
                                 %s

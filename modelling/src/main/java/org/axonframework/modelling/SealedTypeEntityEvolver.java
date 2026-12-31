@@ -27,6 +27,7 @@ import org.axonframework.messaging.core.SealedTypeNames;
 import org.axonframework.messaging.core.unitofwork.ProcessingContext;
 import org.axonframework.messaging.eventhandling.EventMessage;
 import org.axonframework.messaging.eventhandling.conversion.EventConverter;
+import org.jspecify.annotations.Nullable;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -75,7 +76,7 @@ public class SealedTypeEntityEvolver<E, S> implements EntityEvolvingComponent<E>
      *
      * @param sealedType          the sealed type whose concrete subtypes the {@code evolver} handles
      * @param evolver             the function evolving the entity for an event of one of the subtypes, typically
-     *                            switching over them
+     *                            switching over them. The entity is {@code null} while it does not exist yet
      * @param messageTypeResolver the resolver naming each subtype
      * @param eventConverter      the converter turning an event payload into the subtype registered for its name
      * @throws NullPointerException            when any of the arguments is {@code null}
@@ -102,8 +103,9 @@ public class SealedTypeEntityEvolver<E, S> implements EntityEvolvingComponent<E>
         this.delegate = new SimpleEntityEvolvingComponent<>(evolvers);
     }
 
+    @Nullable
     @Override
-    public E evolve(E entity,
+    public E evolve(@Nullable E entity,
                     EventMessage event,
                     ProcessingContext context) {
         return delegate.evolve(entity, event, context);

@@ -25,6 +25,7 @@ import org.axonframework.eventsourcing.eventstore.EventStore;
 import org.axonframework.messaging.core.unitofwork.UnitOfWorkFactory;
 import org.axonframework.modelling.StateManager;
 import org.axonframework.modelling.repository.ManagedEntity;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.*;
 
 import java.util.Arrays;
@@ -53,6 +54,52 @@ class AnnotatedEntityRepositoryLoadTest {
     }
 
     private record Opened(@EventTag(key = "Account") String id, int amount) {
+
+    }
+
+    private record Drawn(@EventTag(key = "Shape") String id) {
+
+    }
+
+    private record Resized(@EventTag(key = "Figure") String id, int size) {
+
+    }
+
+    @EventSourcedEntity(tagKey = "Shape")
+    sealed interface Shape permits Circle, Square {
+
+        @EventSourcingHandler
+        static Shape on(Drawn event, @Nullable Shape state) {
+            return new Circle(1);
+        }
+    }
+
+    record Circle(int radius) implements Shape {
+
+    }
+
+    record Square(int side) implements Shape {
+
+    }
+
+    @EventSourcedEntity(tagKey = "Figure")
+    sealed interface Figure permits Ring, Block {
+
+        @EntityCreator
+        static Figure create() {
+            return new Ring(0);
+        }
+    }
+
+    record Ring(int radius) implements Figure {
+
+        @EventSourcingHandler
+        static Ring on(Resized event, @Nullable Ring state) {
+            return new Ring(event.size());
+        }
+    }
+
+    record Block(int side) implements Figure {
 
     }
 
@@ -153,5 +200,32 @@ class AnnotatedEntityRepositoryLoadTest {
                           .hasMessageContaining(Account.class.getName())
                           .hasMessageContaining("concreteTypes")
                           .hasMessageContaining("sealed");
+    }
+
+    @Test
+    void failsAtStartupForPolymorphicEntityWithoutEntityCreator() {
+        // given a polymorphic entity that only a static event sourcing handler on its super type could create
+        var module = EventSourcedEntityModule.autodetected(String.class, Shape.class);
+
+        // when
+        var thrown = catchThrowable(() -> EventSourcingConfigurer.create().registerEntity(module).start());
+
+        // then
+        assertThat(thrown).isNotNull();
+        assertThat(thrown).rootCause()
+                          .hasMessageContaining("No @EntityCreator present")
+                          .hasMessageContaining(Shape.class.getName());
+    }
+
+    @Test
+    void staticEventSourcingHandlerOnConcreteTypeEvolvesPolymorphicEntityWithEntityCreator() {
+        // given
+        var module = EventSourcedEntityModule.autodetected(String.class, Figure.class);
+
+        // when
+        var figure = publishThenLoad(module, Figure.class, new Resized(ID, 5));
+
+        // then
+        assertThat(figure).isEqualTo(new Ring(5));
     }
 }

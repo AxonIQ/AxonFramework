@@ -39,10 +39,33 @@ recipeList:
       oldPackageName: org.axonframework.commandhandling
       newPackageName: org.axonframework.messaging.commandhandling
       recursive: true
-  - org.openrewrite.java.ChangePackage:
+  # The event scheduler types stay: Axon Framework 5 has no event scheduler,
+  # and the axoniq-legacy module keeps every Axon Framework 4 scheduler type
+  # in its Axon Framework 4 package, where the commercial upgrade's event
+  # scheduler recipes reference it. Moving and restoring them in a later step
+  # would toggle them in every cycle of a run.
+  - org.axonframework.migration.ChangePackageExcludingTypes:
       oldPackageName: org.axonframework.eventhandling
       newPackageName: org.axonframework.messaging.eventhandling
       recursive: true
+      excludedTypes:
+        - org.axonframework.eventhandling.scheduling.EventScheduler
+        - org.axonframework.eventhandling.scheduling.ScheduleToken
+        - org.axonframework.eventhandling.scheduling.SchedulingException
+        - org.axonframework.eventhandling.scheduling.java.SimpleEventScheduler
+        - org.axonframework.eventhandling.scheduling.java.SimpleScheduleToken
+        - org.axonframework.eventhandling.scheduling.quartz.QuartzEventScheduler
+        - org.axonframework.eventhandling.scheduling.quartz.QuartzScheduleToken
+        - org.axonframework.eventhandling.scheduling.quartz.EventJobDataBinder
+        - org.axonframework.eventhandling.scheduling.quartz.FireEventJob
+        - org.axonframework.eventhandling.scheduling.jobrunr.JobRunrEventScheduler
+        - org.axonframework.eventhandling.scheduling.jobrunr.JobRunrScheduleToken
+        - org.axonframework.eventhandling.scheduling.dbscheduler.DbSchedulerEventScheduler
+        - org.axonframework.eventhandling.scheduling.dbscheduler.DbSchedulerScheduleToken
+        - org.axonframework.eventhandling.scheduling.dbscheduler.DbSchedulerBinaryEventData
+        - org.axonframework.eventhandling.scheduling.dbscheduler.DbSchedulerHumanReadableEventData
+        - org.axonframework.eventhandling.scheduling.dbscheduler.DbSchedulerEventSchedulerSupplier
+        - org.axonframework.eventhandling.scheduling.dbscheduler.EventSchedulerNotSuppliedException
   - org.openrewrite.java.ChangePackage:
       oldPackageName: org.axonframework.queryhandling
       newPackageName: org.axonframework.messaging.queryhandling

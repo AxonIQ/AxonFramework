@@ -37,9 +37,9 @@
 
     <properties>
         <!-- Runtime libraries -->
-        <awaitility.version>4.4.0</awaitility.version>
+        <awaitility.version>4.4.1</awaitility.version>
         <jline.version>4.7.1</jline.version>
-        <logback.version>1.6.8</logback.version>
+        <logback.version>1.6.10</logback.version>
 
         <!-- Test libraries -->
         <assertj.version>3.27.7</assertj.version>

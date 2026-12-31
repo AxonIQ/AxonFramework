@@ -232,6 +232,7 @@ public class UnitOfWork implements ProcessingLifecycle {
             this.workScheduler = workScheduler;
             this.forceSyncProcessing = forceSyncProcessing;
             this.resources = new ConcurrentHashMap<>();
+            this.resources.put(UnitOfWorkUtils.SAME_THREAD_PROCESSING, forceSyncProcessing);
             this.applicationContext = applicationContext;
             this.lifecycleInterceptor = lifecycleInterceptor;
         }

@@ -236,11 +236,41 @@ As a result, a dispatched command flows through
 This ensures every dispatch, including the time spent inside the metering decorator, is captured within the span created by the tracing decorator.
 
 Axon Framework's own decorators, such as the ones adding xref:messaging-concepts:message-intercepting.adoc[intercepting]
-or xref:monitoring:tracing.adoc[tracing], each use a fixed `order` value defined as a constant either on the decorating class itself or on the `ConfigurationEnhancer` that registers it.
-To place your own decorator before or after one of these, look up that constant in the framework source and choose an `order` value lower or higher than it, depending on where your decorator needs to sit.
-These constants are typically exposed as `public static final int`
-fields, so where available, reference them directly instead of hardcoding the numeric value.
-Since Axon Framework may adjust these constants between releases as new decorators are introduced, treat the surrounding source as the source of truth rather than relying on a value you noted down previously.
+or xref:monitoring:tracing.adoc[tracing], use the order constants of the `DecoratorOrder` class.
+To place your own decorator before or after one of these, reference the matching constant and add or subtract a margin, for example `DecoratorOrder.INTERCEPTING + 10`.
+The constants, from innermost to outermost, are:
+
+[cols="2,3",options="header"]
+|===
+|Constant |Used for
+
+|`INNERMOST`
+|The lowest possible order. Applied first, closest to the decorated component.
+
+|`INTERCEPTING`
+|The decorators that intercept messages, such as the intercepting command bus, event bus, event sink, event handling component, and query bus.
+
+|`CONVERTING`
+|The decorator that converts payloads on a gateway.
+
+|`RETRYING`
+|The decorator that retries failed commands. It sits outside the intercepting decorators, so retried commands pass through the interceptor chain again.
+
+|`DEFAULT`
+|Decorators without ordering requirements relative to other decorators.
+
+|`HIERARCHICAL`
+|The decorators that late-bind a parent-aware variant of a component, such as the `StateManager` that falls back to the parent configuration.
+
+|`TRACING`
+|The tracing decorators. They wrap the decorators above, yet leave room for custom decorators to wrap them.
+
+|`OUTERMOST`
+|The highest possible order. Applied last, as the outermost wrapper.
+|===
+
+When an extension or application needs a position of its own, define a constant relative to these values, such as `DecoratorOrder.DEFAULT + 100`, and leave room on both sides so other decorators can still be placed in between.
+The values of the constants are stable API.
 
 [#decorator-lifecycle]
 === Decorator lifecycle
