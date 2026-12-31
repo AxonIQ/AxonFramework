@@ -361,6 +361,34 @@ public class JdbcTokenStore implements TokenStore {
     }
 
     @Override
+    public CompletableFuture<Void> extendClaim(String processorName,
+                                               int segment,
+                                               ProcessingContext context) {
+        return connectionExecutor(context).accept(connection -> {
+            final String sql = "UPDATE " + schema.tokenTable() + " SET " + schema.timestampColumn() + " = ? "
+                    + "WHERE " + schema.processorNameColumn() + " = ? "
+                    + "AND " + schema.segmentColumn() + " = ? "
+                    + "AND " + schema.ownerColumn() + " = ?";
+            try (PreparedStatement preparedStatement = connection.prepareStatement(sql)) {
+                preparedStatement.setString(1, formatInstant(ClockUtils.instant()));
+                preparedStatement.setString(2, processorName);
+                preparedStatement.setInt(3, segment);
+                preparedStatement.setString(4, nodeId);
+                if (preparedStatement.executeUpdate() == 0) {
+                    throw new UnableToClaimTokenException(
+                            "Unable to extend the claim on token for processor '" + processorName + "[" + segment
+                                    + "]'. It is either claimed by another process, or there is no such token."
+                    );
+                }
+            } catch (SQLException e) {
+                throw new JdbcException(String.format("Could not extend claim for processor [%s] and segment [%d]",
+                                                      processorName,
+                                                      segment), e);
+            }
+        });
+    }
+
+    @Override
     public CompletableFuture<Void> releaseClaim(String processorName,
                                                 int segment,
                                                 ProcessingContext context) {

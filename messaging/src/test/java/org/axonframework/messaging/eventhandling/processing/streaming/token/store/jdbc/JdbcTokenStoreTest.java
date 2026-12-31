@@ -46,9 +46,12 @@ import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.support.DefaultTransactionDefinition;
 
 import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -60,6 +63,7 @@ import javax.sql.DataSource;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.axonframework.common.DateTimeUtils.formatInstant;
 import static org.axonframework.common.FutureUtils.joinAndUnwrap;
 import static org.hamcrest.CoreMatchers.is;
 import static org.hamcrest.MatcherAssert.assertThat;
@@ -467,6 +471,82 @@ class JdbcTokenStoreTest {
                                                                   0,
                                                                   createProcessingContext()))
         );
+    }
+
+    @Nested
+    class ExtendClaim {
+
+        @Test
+        void extendsClaimForCurrentOwnerAndUpdatesTimestamp() {
+            // given
+            Instant claimedAt = Instant.parse("2026-01-01T00:00:00Z");
+            Instant extendedAt = Instant.parse("2026-01-01T00:05:00Z");
+            ClockUtils.set(Clock.fixed(claimedAt, ZoneOffset.UTC));
+            transactionManager.executeInTransaction(() -> {
+                joinAndUnwrap(tokenStore.initializeTokenSegments("extend", 1, null, createProcessingContext()));
+                joinAndUnwrap(tokenStore.fetchToken("extend", 0, createProcessingContext()));
+            });
+
+            // when
+            ClockUtils.set(Clock.fixed(extendedAt, ZoneOffset.UTC));
+            transactionManager.executeInTransaction(
+                    () -> joinAndUnwrap(tokenStore.extendClaim("extend", 0, createProcessingContext()))
+            );
+
+            // then
+            String storedTimestamp = transactionManager.fetchInTransaction(() -> {
+                try (PreparedStatement ps = DataSourceUtils.getConnection(dataSource).prepareStatement(
+                        "SELECT timestamp FROM TokenEntry WHERE processorName = ? AND segment = ?"
+                )) {
+                    ps.setString(1, "extend");
+                    ps.setInt(2, 0);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        assertThat(rs.next()).isTrue();
+                        return rs.getString(1);
+                    }
+                } catch (SQLException e) {
+                    throw new RuntimeException(e);
+                }
+            });
+            assertThat(storedTimestamp).isEqualTo(formatInstant(extendedAt));
+        }
+
+        @Test
+        void failsForExpiredForeignOwnerWithoutTakingOverClaim() {
+            // given: stealingTokenStore has a negative claimTimeout so tokenStore's claim is expired to it
+            transactionManager.executeInTransaction(() -> {
+                joinAndUnwrap(tokenStore.initializeTokenSegments("extend-expired", 1, null, createProcessingContext()));
+                joinAndUnwrap(tokenStore.fetchToken("extend-expired", 0, createProcessingContext()));
+            });
+
+            // when / then
+            assertThatThrownBy(() -> transactionManager.executeInTransaction(
+                    () -> joinAndUnwrap(stealingTokenStore.extendClaim("extend-expired", 0, createProcessingContext()))
+            )).isInstanceOf(UnableToClaimTokenException.class);
+
+            // original owner can still store its token
+            transactionManager.executeInTransaction(
+                    () -> joinAndUnwrap(tokenStore.storeToken(new GlobalSequenceTrackingToken(1),
+                                                              "extend-expired",
+                                                              0,
+                                                              createProcessingContext()))
+            );
+        }
+
+        @Test
+        void failsForReleasedTokenWithNullOwner() {
+            // given
+            transactionManager.executeInTransaction(() -> {
+                joinAndUnwrap(tokenStore.initializeTokenSegments("extend-released", 1, null, createProcessingContext()));
+                joinAndUnwrap(tokenStore.fetchToken("extend-released", 0, createProcessingContext()));
+                joinAndUnwrap(tokenStore.releaseClaim("extend-released", 0, createProcessingContext()));
+            });
+
+            // when / then
+            assertThatThrownBy(() -> transactionManager.executeInTransaction(
+                    () -> joinAndUnwrap(tokenStore.extendClaim("extend-released", 0, createProcessingContext()))
+            )).isInstanceOf(UnableToClaimTokenException.class);
+        }
     }
 
     @Test

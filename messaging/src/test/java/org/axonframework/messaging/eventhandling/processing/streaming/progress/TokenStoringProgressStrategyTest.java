@@ -18,6 +18,7 @@ package org.axonframework.messaging.eventhandling.processing.streaming.progress;
 
 import org.axonframework.common.FutureUtils;
 import org.axonframework.messaging.core.unitofwork.ProcessingContext;
+import org.axonframework.messaging.core.unitofwork.StubProcessingContext;
 import org.axonframework.messaging.eventhandling.processing.streaming.segmenting.Segment;
 import org.axonframework.messaging.eventhandling.processing.streaming.token.GlobalSequenceTrackingToken;
 import org.axonframework.messaging.eventhandling.processing.streaming.token.TrackingToken;
@@ -32,6 +33,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * Test class validating the default {@link TokenStoringProgressStrategy} (and the
@@ -110,6 +112,13 @@ class TokenStoringProgressStrategyTest {
             // when / then
             testSubject.onAbort();
             assertThat(context.persisted).isEmpty();
+        }
+
+        @Test
+        void contextExtendClaimDefaultsToUnsupportedOperation() {
+            // given / when / then -- RecordingProgressContext does not override extendClaim
+            assertThatThrownBy(() -> context.extendClaim(new StubProcessingContext()))
+                    .isInstanceOf(UnsupportedOperationException.class);
         }
     }
 
