@@ -20,6 +20,7 @@ import org.junit.jupiter.api.Test;
 import org.openrewrite.config.Environment;
 import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
+import org.openrewrite.test.TypeValidation;
 
 import static org.openrewrite.java.Assertions.java;
 
@@ -29,6 +30,11 @@ import static org.openrewrite.java.Assertions.java;
  * and the {@code ConfigurerModule} → {@code ConfigurationEnhancer} rename.
  */
 class Axon4ToAxon5CommonTest implements RewriteTest {
+
+    private static final String CONFIGURER_MODULE_TODO =
+            "// TODO(axon4to5): migrate this ConfigurerModule to ConfigurationEnhancer: move the body to"
+                    + " enhance(ComponentRegistry). See"
+                    + " docs/reference-guide/modules/migration/pages/paths/configuration.adoc";
 
     @Override
     public void defaults(RecipeSpec spec) {
@@ -53,8 +59,84 @@ class Axon4ToAxon5CommonTest implements RewriteTest {
 
                         import org.axonframework.common.configuration.ConfigurationEnhancer;
 
+                        %s
                         class Foo implements ConfigurationEnhancer {}
+                        """.formatted(CONFIGURER_MODULE_TODO)
+                )
+        );
+    }
+
+    @Test
+    void marksConfigurerModuleClassBodyAndRenamesToConfigurationEnhancer() {
+        rewriteRun(
+                java(
                         """
+                        package com.example;
+
+                        import org.axonframework.config.Configurer;
+                        import org.axonframework.config.ConfigurerModule;
+
+                        class Foo implements ConfigurerModule {
+                            @Override
+                            public void configureModule(Configurer configurer) {
+                                configurer.eventProcessing(ep -> {});
+                            }
+                        }
+                        """,
+                        """
+                        package com.example;
+
+                        import org.axonframework.common.configuration.ConfigurationEnhancer;
+                        import org.axonframework.common.configuration.Configurer;
+
+                        %s
+                        class Foo implements ConfigurationEnhancer {
+                            @Override
+                            public void configureModule(Configurer configurer) {
+                                configurer.eventProcessing(ep -> {});
+                            }
+                        }
+                        """.formatted(CONFIGURER_MODULE_TODO)
+                )
+        );
+    }
+
+    @Test
+    void marksConfigurerModuleLambdaBeanAndRenamesToConfigurationEnhancer() {
+        rewriteRun(
+                spec -> spec.typeValidationOptions(TypeValidation.none()),
+                java(
+                        """
+                        package com.example;
+
+                        import org.axonframework.config.ConfigurerModule;
+                        import org.springframework.context.annotation.Bean;
+                        import org.springframework.context.annotation.Configuration;
+
+                        @Configuration
+                        class AxonConfig {
+                            @Bean
+                            public ConfigurerModule myModule() {
+                                return configurer -> configurer.eventProcessing(ep -> {});
+                            }
+                        }
+                        """,
+                        """
+                        package com.example;
+
+                        import org.axonframework.common.configuration.ConfigurationEnhancer;
+                        import org.springframework.context.annotation.Bean;
+                        import org.springframework.context.annotation.Configuration;
+
+                        @Configuration
+                        class AxonConfig {
+                            @Bean
+                            public ConfigurationEnhancer myModule() {
+                                %s
+                                return configurer -> configurer.eventProcessing(ep -> {});
+                            }
+                        }
+                        """.formatted(CONFIGURER_MODULE_TODO)
                 )
         );
     }
