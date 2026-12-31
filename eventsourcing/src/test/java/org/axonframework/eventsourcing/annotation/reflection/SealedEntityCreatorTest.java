@@ -177,6 +177,29 @@ class SealedEntityCreatorTest {
             assertThat(create(testSubject, event(new DwellingBuilt(ID, "angel"))).creator).isEqualTo("family");
             assertThat(create(testSubject, event(new WeekStarted(ID))).creator).isEqualTo("no event");
         }
+
+        @Test
+        void failsForAnEventOfTwoUnrelatedSealedTypes() {
+            // given
+            var testSubject = factoryOf(CreatedByUnrelatedFamilies.class);
+
+            // when / then
+            assertThat(create(testSubject, event(new DwellingBuilt(ID, "angel"))).creator).isEqualTo("dwelling");
+            assertThatThrownBy(() -> create(testSubject, event(new CreaturesGrown(ID, 5))))
+                    .isInstanceOf(AxonConfigurationException.class)
+                    .hasMessageContaining("[heroes.CreaturesGrown#0.0.1]")
+                    .hasMessageContaining(DwellingEvent.class.getName())
+                    .hasMessageContaining(GrowthEvent.class.getName());
+        }
+
+        @Test
+        void prefersTheMostParametersBetweenTwoUnrelatedSealedTypes() {
+            // given
+            var testSubject = factoryOf(CreatedByUnrelatedFamiliesOneWithId.class);
+
+            // when / then
+            assertThat(create(testSubject, event(new CreaturesGrown(ID, 5))).creator).isEqualTo("dwelling with id");
+        }
     }
 
     @Nested
@@ -262,7 +285,11 @@ class SealedEntityCreatorTest {
     }
 
     @Event(namespace = "heroes")
-    record CreaturesGrown(@EventTag String dwellingId, int amount) implements DwellingEvent {
+    record CreaturesGrown(@EventTag String dwellingId, int amount) implements DwellingEvent, GrowthEvent {
+
+    }
+
+    sealed interface GrowthEvent permits CreaturesGrown {
 
     }
 
@@ -390,6 +417,36 @@ class SealedEntityCreatorTest {
         @EntityCreator
         CreatedWithoutEvent(DwellingEvent event) {
             this.creator = "family";
+        }
+    }
+
+    static class CreatedByUnrelatedFamilies {
+
+        private final String creator;
+
+        @EntityCreator
+        CreatedByUnrelatedFamilies(DwellingEvent event) {
+            this.creator = "dwelling";
+        }
+
+        @EntityCreator
+        CreatedByUnrelatedFamilies(GrowthEvent event) {
+            this.creator = "growth";
+        }
+    }
+
+    static class CreatedByUnrelatedFamiliesOneWithId {
+
+        private final String creator;
+
+        @EntityCreator
+        CreatedByUnrelatedFamiliesOneWithId(DwellingEvent event, @InjectEntityId String id) {
+            this.creator = "dwelling with id";
+        }
+
+        @EntityCreator
+        CreatedByUnrelatedFamiliesOneWithId(GrowthEvent event) {
+            this.creator = "growth";
         }
     }
 

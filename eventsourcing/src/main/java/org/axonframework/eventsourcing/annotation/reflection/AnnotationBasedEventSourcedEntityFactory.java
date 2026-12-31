@@ -75,7 +75,8 @@ import java.util.stream.StreamSupport;
  * <p>
  * A creator with a sealed payload parameter creates the entity from every concrete subtype. When several creators match
  * an event, one that matches it without its sealed parameter goes first, then the one with the narrowest sealed
- * parameter. This class is thread-safe.
+ * parameter. When that leaves several sealed creators with the most parameters, an {@link AxonConfigurationException} is
+ * thrown. This class is thread-safe.
  *
  * @param <E>  The type of entity to create.
  * @param <ID> The type of identifier used by the entity.
@@ -400,12 +401,28 @@ public class AnnotationBasedEventSourcedEntityFactory<E, ID> implements EventSou
                     "\n\nPlease ensure that the parameters can be resolved by the ParameterResolverFactory implementations on the classpath.");
             throw new AxonConfigurationException(message.toString());
         }
-        return matchingCreators.stream()
-                               .filter(creator -> matchingCreators.stream().noneMatch(
-                                       other -> creator.yieldsTo(other, eventMessage)
-                               ))
-                               .max(Comparator.comparingInt(ScannedEntityCreator::getParameterCount))
-                               .orElseThrow();
+        List<ScannedEntityCreator> candidates =
+                matchingCreators.stream()
+                                .filter(creator -> matchingCreators.stream().noneMatch(
+                                        other -> creator.yieldsTo(other, eventMessage)
+                                ))
+                                .sorted(Comparator.comparingInt(ScannedEntityCreator::getParameterCount).reversed())
+                                .toList();
+        ScannedEntityCreator mostSpecific = candidates.getFirst();
+        if (mostSpecific.matchesAsSubtype(eventMessage)) {
+            List<String> ties = candidates.stream()
+                                          .filter(c -> c.getParameterCount() == mostSpecific.getParameterCount())
+                                          .map(ScannedEntityCreator::toString)
+                                          .sorted()
+                                          .toList();
+            if (ties.size() > 1) {
+                throw new AxonConfigurationException(
+                        ("Several @EntityCreators with a sealed parameter match event message [%s], and none of them is"
+                                + " more specific. Declare an @EntityCreator for this event itself. Candidates were:"
+                                + "\n - %s").formatted(eventMessage.type(), String.join("\n - ", ties)));
+            }
+        }
+        return mostSpecific;
     }
 
     @Nullable

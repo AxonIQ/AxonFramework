@@ -108,5 +108,7 @@ Combine with an `@InjectEntityId`-annotated parameter when both the event and th
 
 An `@EntityCreator` whose event parameter is a sealed type creates the entity from every concrete subtype, for example to pick the subclass of a xref:commands:entities/entity-polymorphism.adoc[polymorphic entity].
 When several creators match an event, Axon first picks one for that event itself, then the one with the narrowest sealed type.
+If an event belongs to two unrelated sealed types, each with its own creator, loading the entity fails, unless one of these creators has more parameters.
+Declare a creator for that event itself to solve this.
 A creator without an event parameter is used only when no other creator matches.
 The sealed types that fail at startup are the same as for event handlers, see xref:events:event-handlers.adoc#sealed-event-types[Handling a sealed event type].
