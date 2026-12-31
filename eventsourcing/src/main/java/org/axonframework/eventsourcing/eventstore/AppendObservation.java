@@ -34,7 +34,7 @@ import java.util.Objects;
  * @param outcome   the final {@link Outcome} of the append
  * @author Alexey Afanasyev
  * @see AppendObserver
- * @since 5.5.0
+ * @since 5.6.0
  */
 public record AppendObservation(AppendCondition condition,
                                 List<TaggedEventMessage<?>> events,

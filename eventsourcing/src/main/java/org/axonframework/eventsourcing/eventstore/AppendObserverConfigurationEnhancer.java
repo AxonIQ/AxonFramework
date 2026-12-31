@@ -29,7 +29,7 @@ import org.axonframework.common.configuration.DecoratorOrder;
  * The engine is left as is when no {@code AppendObserver} is configured.
  *
  * @author Alexey Afanasyev
- * @since 5.5.0
+ * @since 5.6.0
  */
 @Internal
 @RegistrationScope("Register the decorator once at the root; do not re-invoke in child module registries. The "

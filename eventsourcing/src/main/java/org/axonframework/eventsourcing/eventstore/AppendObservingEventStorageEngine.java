@@ -50,7 +50,7 @@ import java.util.function.Supplier;
  * @author Alexey Afanasyev
  * @see AppendObserver
  * @see AppendObservation
- * @since 5.5.0
+ * @since 5.6.0
  */
 final class AppendObservingEventStorageEngine implements EventStorageEngine, DecoratingComponent {
 

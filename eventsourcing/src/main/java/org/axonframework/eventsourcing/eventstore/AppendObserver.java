@@ -42,7 +42,7 @@ package org.axonframework.eventsourcing.eventstore;
  * @author Alexey Afanasyev
  * @see AppendObservation
  * @see LoggingAppendObserver
- * @since 5.5.0
+ * @since 5.6.0
  */
 @FunctionalInterface
 public interface AppendObserver {

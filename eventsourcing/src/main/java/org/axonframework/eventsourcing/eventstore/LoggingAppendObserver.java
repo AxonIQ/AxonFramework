@@ -38,7 +38,7 @@ import java.util.stream.Collectors;
  * consistency marker and exceptions are logged as is, so check these for sensitive data before enabling {@code DEBUG}.
  *
  * @author Alexey Afanasyev
- * @since 5.5.0
+ * @since 5.6.0
  */
 public final class LoggingAppendObserver implements AppendObserver {
 
