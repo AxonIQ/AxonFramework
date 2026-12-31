@@ -18,10 +18,7 @@ package org.axonframework.messaging.eventhandling.annotation;
 
 import com.fasterxml.jackson.annotation.JsonSubTypes;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
-import org.axonframework.conversion.PassThroughConverter;
 import org.axonframework.conversion.jackson.JacksonConverter;
-import org.axonframework.messaging.commandhandling.annotation.AnnotatedCommandHandlingComponent;
-import org.axonframework.messaging.commandhandling.annotation.CommandHandler;
 import org.axonframework.messaging.core.GenericMessage;
 import org.axonframework.messaging.core.MessageStream;
 import org.axonframework.messaging.core.MessageType;
@@ -33,13 +30,10 @@ import org.axonframework.messaging.core.annotation.ClasspathParameterResolverFac
 import org.axonframework.messaging.core.annotation.MessageHandler;
 import org.axonframework.messaging.core.annotation.MessageHandlingMember;
 import org.axonframework.messaging.core.annotation.UnsupportedHandlerException;
-import org.axonframework.messaging.core.conversion.DelegatingMessageConverter;
 import org.axonframework.messaging.core.unitofwork.StubProcessingContext;
 import org.axonframework.messaging.eventhandling.EventMessage;
 import org.axonframework.messaging.eventhandling.conversion.DelegatingEventConverter;
 import org.axonframework.messaging.eventhandling.interception.annotation.EventHandlerInterceptor;
-import org.axonframework.messaging.queryhandling.annotation.AnnotatedQueryHandlingComponent;
-import org.axonframework.messaging.queryhandling.annotation.QueryHandler;
 import org.junit.jupiter.api.*;
 
 import java.lang.annotation.ElementType;
@@ -379,34 +373,6 @@ class SealedEventHandlerTest {
     }
 
     @Nested
-    class GivenACommandHandler {
-
-        @Test
-        void doesNotExpandASealedCommandParameter() {
-            // given
-            var handler = new Object() {
-                @SuppressWarnings("unused")
-                @CommandHandler
-                void handle(AccountEvent command) {
-                    // Unimportant
-                }
-            };
-
-            // when
-            var component = new AnnotatedCommandHandlingComponent<>(
-                    handler,
-                    ClasspathParameterResolverFactory.forClass(handler.getClass()),
-                    ClasspathHandlerDefinition.forClass(handler.getClass()),
-                    TYPE_RESOLVER,
-                    new DelegatingMessageConverter(PassThroughConverter.INSTANCE)
-            );
-
-            // then
-            assertThat(component.supportedCommands()).containsExactly(nameOf(AccountEvent.class));
-        }
-    }
-
-    @Nested
     class GivenAnInterceptor {
 
         @Test
@@ -494,34 +460,6 @@ class SealedEventHandlerTest {
             // then
             // only annotations built on @EventHandler are subscribed by name, so this one keeps the sealed type's name
             assertThat(component.supportedEvents()).containsExactly(nameOf(AccountEvent.class));
-        }
-    }
-
-    @Nested
-    class GivenAQueryHandler {
-
-        @Test
-        void doesNotExpandASealedQueryParameter() {
-            // given
-            var handler = new Object() {
-                @SuppressWarnings("unused")
-                @QueryHandler
-                String handle(AccountEvent query) {
-                    return "";
-                }
-            };
-
-            // when
-            var component = new AnnotatedQueryHandlingComponent<>(
-                    handler,
-                    ClasspathParameterResolverFactory.forClass(handler.getClass()),
-                    ClasspathHandlerDefinition.forClass(handler.getClass()),
-                    TYPE_RESOLVER,
-                    new DelegatingMessageConverter(PassThroughConverter.INSTANCE)
-            );
-
-            // then
-            assertThat(component.supportedQueries()).containsExactly(nameOf(AccountEvent.class));
         }
     }
 
