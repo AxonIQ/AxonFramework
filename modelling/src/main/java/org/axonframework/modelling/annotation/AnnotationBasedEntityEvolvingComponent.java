@@ -261,7 +261,7 @@ public class AnnotationBasedEntityEvolvingComponent<E> implements EntityEvolving
      * subtypes of a sealed parameter that resolve to the same name cause this.
      */
     private static <H extends MessageHandlingMember<?>> List<H> onePayloadTypePerMethod(QualifiedName name,
-                                                                                       List<H> handlers) {
+                                                                                        List<H> handlers) {
         Map<Method, Class<?>> payloadTypes = new HashMap<>();
         for (H handler : handlers) {
             handler.unwrap(Method.class).ifPresent(method -> {
