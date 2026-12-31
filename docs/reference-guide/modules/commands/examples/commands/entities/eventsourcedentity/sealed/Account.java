@@ -16,6 +16,7 @@
 package commands.entities.eventsourcedentity.sealed;
 
 import org.axonframework.eventsourcing.annotation.EventSourcingHandler;
+import org.axonframework.eventsourcing.annotation.EventTag;
 import org.axonframework.messaging.eventhandling.annotation.Event;
 
 // tag::sealed-entity[]
@@ -23,11 +24,11 @@ sealed interface AccountEvent permits AccountOpened, MoneyDeposited {
 }
 
 @Event(namespace = "bank")
-record AccountOpened(String accountId) implements AccountEvent {
+record AccountOpened(@EventTag(key = "accountId") String accountId) implements AccountEvent {
 }
 
 @Event(namespace = "bank")
-record MoneyDeposited(String accountId, int amount) implements AccountEvent {
+record MoneyDeposited(@EventTag(key = "accountId") String accountId, int amount) implements AccountEvent {
 }
 
 record Account(String accountId, int balance) {
