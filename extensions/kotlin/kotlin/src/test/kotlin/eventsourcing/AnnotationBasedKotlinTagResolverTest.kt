@@ -404,9 +404,9 @@ internal class AnnotationBasedKotlinTagResolverTest {
 
     class OtherHashStringGetter(@get:EventTag val otherCourse: String)
 
-    class RepeatedGetter(@get:EventTag @get:JvmName("getCourse-0123456-0123456") val `course-0123456`: CourseId)
+    class RepeatedGetter(@get:EventTag @get:JvmName("getCourse-0123456b-0123456") val `course-0123456b`: CourseId)
 
-    class RepeatedStringGetter(@get:EventTag val `course-0123456`: String)
+    class RepeatedStringGetter(@get:EventTag val `course-0123456b`: String)
 
     class NamedGetter(@get:EventTag @get:JvmName("main-course-id") val course: CourseId)
 

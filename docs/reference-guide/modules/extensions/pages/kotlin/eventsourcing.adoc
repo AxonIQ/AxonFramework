@@ -127,10 +127,16 @@ xref:events:event-store-internals.adoc#event_criteria[`@EventCriteriaBuilder`] t
 include::example$extensions/kotlin/eventsourcing/TagResolverExamples.kt[tag=migration-criteria,indent=0]
 ----
 
-With `AggregateBasedJpaEventStorageEngine`, these criteria do not help, so migrate the stored events instead.
-The tag value is the aggregate identifier there, so the old and the new value are two aggregates.
+Whether these criteria help depends on your xref:events:infrastructure.adoc#event_storage_engine[event storage engine].
 
-With any other event storage engine, these criteria have two limits:
+An aggregate-based engine, such as the `AggregateBasedJpaEventStorageEngine`, supports only one tag per event.
+It uses the value of that tag as the aggregate identifier.
+Events with the old and the new tag therefore belong to two aggregates.
+The engine reads one after the other, in no fixed order, so the entity can receive its new events before the old ones.
+With such an engine, migrate the stored events instead.
+
+An engine that supports multiple tags per event returns the events in the order they were stored.
+These criteria work there, but they have two limits:
 
 * The old and the new tag must each select the events of that id only.
 If the old tag value of one id can equal the new value of another, the entity also loads the events of the other one.

@@ -41,6 +41,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Function;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
@@ -1887,11 +1889,13 @@ class AnnotationBasedTagResolverTest {
 
         static class PrefixingTagResolver extends AnnotationBasedTagResolver {
 
-            @Nullable
             @Override
-            protected Object readValue(Member member, Object payload) {
-                var value = super.readValue(member, payload);
-                return "".equals(value) ? null : "read-" + value;
+            protected Function<Object, @Nullable Object> valueReaderOf(Member member) {
+                var valueReader = super.valueReaderOf(member);
+                return payload -> {
+                    var value = valueReader.apply(payload);
+                    return "".equals(value) ? null : "read-" + value;
+                };
             }
 
             @Override
@@ -1934,6 +1938,70 @@ class AnnotationBasedTagResolverTest {
                     ),
                     result
             );
+        }
+
+        @Test
+        void shouldReuseValueReaderOfSubclassForEventsOfSamePayloadType() {
+            // given
+            record TaggedRecord(@EventTag String id) {
+
+            }
+            var lookups = new AtomicInteger();
+            var resolver = new AnnotationBasedTagResolver() {
+                @Override
+                protected Function<Object, @Nullable Object> valueReaderOf(Member member) {
+                    lookups.incrementAndGet();
+                    return payload -> "read-" + ((TaggedRecord) payload).id();
+                }
+            };
+
+            // when
+            var first = resolver.resolve(anEventMessage(new TaggedRecord("1")));
+            var second = resolver.resolve(anEventMessage(new TaggedRecord("2")));
+
+            // then
+            assertEquals(Set.of(new Tag("id", "read-1")), first);
+            assertEquals(Set.of(new Tag("id", "read-2")), second);
+            assertEquals(1, lookups.get());
+        }
+
+        @Test
+        void shouldWrapExceptionOfValueReaderOfSubclass() {
+            // given
+            var failure = new IllegalStateException("Cannot convert the value");
+            var resolver = new AnnotationBasedTagResolver() {
+                @Override
+                protected Function<Object, @Nullable Object> valueReaderOf(Member member) {
+                    return payload -> {
+                        throw failure;
+                    };
+                }
+            };
+            var event = anEventMessage(new TaggedClass());
+
+            // when/then
+            var exception = assertThrows(
+                    AnnotationBasedTagResolver.TagResolutionException.class,
+                    () -> resolver.resolve(event)
+            );
+            assertSame(failure, exception.getCause());
+        }
+
+        @Test
+        void shouldNotWrapExceptionOfValueReaderLookupOfSubclass() {
+            // given
+            var failure = new IllegalStateException("Cannot find the conversion");
+            var resolver = new AnnotationBasedTagResolver() {
+                @Override
+                protected Function<Object, @Nullable Object> valueReaderOf(Member member) {
+                    throw failure;
+                }
+            };
+            var event = anEventMessage(new TaggedClass());
+
+            // when/then
+            var exception = assertThrows(IllegalStateException.class, () -> resolver.resolve(event));
+            assertSame(failure, exception);
         }
     }
 }
