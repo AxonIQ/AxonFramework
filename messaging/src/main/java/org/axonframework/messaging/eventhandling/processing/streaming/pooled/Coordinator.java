@@ -877,7 +877,7 @@ class Coordinator {
                 task.run()
                     .thenRun(() -> unclaimedSegmentValidationThreshold = 0)
                     .whenComplete((result, exception) -> {
-                        releases.liftBlocksOf(task);
+                        releases.clearBlocksOf(task);
                         processingGate.set(false);
                         if (exception != null) {
                             logger.warn(
@@ -1009,7 +1009,7 @@ class Coordinator {
 
         /**
          * Completes the tasks that will not run anymore unsuccessfully and releases the claims kept for them,
-         * lifting their block on re-claiming these segments.
+         * clearing their block on re-claiming these segments.
          *
          * @return a {@link CompletableFuture} completing once the kept claims have been released
          */

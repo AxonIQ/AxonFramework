@@ -37,7 +37,7 @@ import java.util.concurrent.ConcurrentHashMap;
  *     {@link #backOff(int)} when its {@link WorkPackage} was aborted,</li>
  *     <li>a {@link CoordinatorTask} it was released for, see {@link #blockForTask(CoordinatorTask, List)}.</li>
  * </ul>
- * These are kept apart, so that lifting the block of a task never lifts a deadline a user asked for.
+ * These are kept apart, so that clearing the block of a task never clears a deadline a user asked for.
  * <p>
  * The {@link Coordinator} creates a single instance, to keep its release bookkeeping in one place.
  * <p>
@@ -78,7 +78,7 @@ class ReleaseRegistry {
 
     /**
      * Returns the live deadlines per segment identifier. Handed to the {@link CoordinatorTask tasks}, which block the
-     * segments whose tokens they rewrite and lift a deadline themselves.
+     * segments whose tokens they rewrite and remove a deadline themselves.
      *
      * @return the live deadlines per segment identifier
      */
@@ -175,7 +175,7 @@ class ReleaseRegistry {
     /**
      * Blocks the segments with the given {@code segmentIds} from being claimed for the given {@code task}, for at most
      * the {@link CoordinatorTask#RECLAIM_BLOCK_TIMEOUT}. The claims of these segments are kept for the task, which is
-     * remembered until {@link #liftBlocksOf(CoordinatorTask)} or {@link #drainSegmentsKeptForTasks()}, also once the
+     * remembered until {@link #clearBlocksOf(CoordinatorTask)} or {@link #drainSegmentsKeptForTasks()}, also once the
      * block has expired.
      *
      * @param task       the task the segments are released for
@@ -188,17 +188,17 @@ class ReleaseRegistry {
     }
 
     /**
-     * Lifts the blocks of the segments released for the given {@code task}. Deadlines set through
+     * Clears the blocks of the segments released for the given {@code task}. Deadlines set through
      * {@link #releaseUntil(int, Instant)} or {@link #backOff(int)} stay.
      *
      * @param task the task that took over its segments
      */
-    void liftBlocksOf(CoordinatorTask task) {
+    void clearBlocksOf(CoordinatorTask task) {
         blockedUntilPerTask.remove(task);
     }
 
     /**
-     * Lifts the blocks of all {@link CoordinatorTask tasks} and returns the segments released for them, including
+     * Clears the blocks of all {@link CoordinatorTask tasks} and returns the segments released for them, including
      * those whose block has expired, as their claims are still kept.
      *
      * @return the identifiers of the segments whose claims were kept for a task

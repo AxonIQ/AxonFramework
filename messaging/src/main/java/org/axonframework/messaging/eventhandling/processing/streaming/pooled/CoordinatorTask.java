@@ -41,8 +41,8 @@ abstract class CoordinatorTask {
      * for the task and the block the task puts on them itself.
      * <p>
      * The block stops the {@code Coordinator} running the task from claiming a segment while that segment's token is
-     * being deleted and re-initialized. Both blocks are lifted once the task's {@link #task()} completes, whether it
-     * succeeded, failed, or threw before its completion handler was attached, and the {@code Coordinator} also lifts
+     * being deleted and re-initialized. Both blocks are cleared once the task's {@link #task()} completes, whether it
+     * succeeded, failed, or threw before its completion handler was attached, and the {@code Coordinator} also clears
      * its block when it abandons the task on shutdown.
      * <p>
      * The ceiling is reached in two cases: by a task whose future never completes at all, and by the block the
