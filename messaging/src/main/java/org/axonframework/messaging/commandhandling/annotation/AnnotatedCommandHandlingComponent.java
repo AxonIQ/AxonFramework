@@ -31,8 +31,11 @@ import org.axonframework.messaging.core.MessageStream;
 import org.axonframework.messaging.core.MessageTypeResolver;
 import org.axonframework.messaging.core.QualifiedName;
 import org.axonframework.messaging.core.annotation.AnnotatedHandlerInspector;
+import org.axonframework.messaging.core.annotation.HandlerAttributes;
 import org.axonframework.messaging.core.annotation.HandlerDefinition;
+import org.axonframework.messaging.core.annotation.MessageHandlingMember;
 import org.axonframework.messaging.core.annotation.ParameterResolverFactory;
+import org.axonframework.messaging.core.annotation.SealedPayloadSplitter;
 import org.axonframework.messaging.core.conversion.MessageConverter;
 import org.axonframework.messaging.core.interception.annotation.MessageHandlerInterceptorMemberChain;
 import org.axonframework.messaging.core.unitofwork.ProcessingContext;
@@ -46,7 +49,8 @@ import static java.util.Objects.requireNonNull;
  * annotated methods into a {@link CommandHandlingComponent}.
  * <p>
  * Each annotated method is subscribed as a {@link CommandHandler} at the {@link CommandHandlingComponent} with the
- * command name specified by the parameter of that method.
+ * command name specified by the parameter of that method. A method with a sealed parameter type is also subscribed
+ * with the command name of every concrete subtype, as if it were one method per subtype.
  *
  * @param <T> The target type of this command handling component.
  * @author Allard Buijze
@@ -96,10 +100,11 @@ public class AnnotatedCommandHandlingComponent<T> implements CommandHandlingComp
 
     private void initializeHandlersBasedOnModel() {
         model.getUniqueHandlers(target.getClass(), CommandMessage.class)
-             .forEach(h -> registerHandler((CommandHandlingMember<? super T>) h));
+             .forEach(h -> SealedPayloadSplitter.split(h, messageTypeResolver, HandlerAttributes.COMMAND_NAME)
+                                                .forEach(this::registerHandler));
     }
 
-    private void registerHandler(CommandHandlingMember<? super T> handler) {
+    private void registerHandler(MessageHandlingMember<? super T> handler) {
         Class<?> payloadType = handler.payloadType();
         QualifiedName qualifiedName = handler.unwrap(CommandHandlingMember.class)
                                              .map(CommandHandlingMember::commandName)
@@ -112,7 +117,7 @@ public class AnnotatedCommandHandlingComponent<T> implements CommandHandlingComp
         handlingComponent.subscribe(qualifiedName, constructCommandHandlerFor(handler));
     }
 
-    private CommandHandler constructCommandHandlerFor(CommandHandlingMember<? super T> handler) {
+    private CommandHandler constructCommandHandlerFor(MessageHandlingMember<? super T> handler) {
         MessageHandlerInterceptorMemberChain<T> interceptorChain = model.chainedInterceptor(target.getClass());
         return (command, context) -> interceptorChain.handle(
                                                              command.withConvertedPayload(

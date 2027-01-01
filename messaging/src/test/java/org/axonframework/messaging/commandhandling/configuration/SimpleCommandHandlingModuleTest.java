@@ -161,6 +161,45 @@ class SimpleCommandHandlingModuleTest {
     }
 
     @Nested
+    class TwoComponentsForOneCommand {
+
+        @Test
+        void rejectsAComponentForOneSubtypeNextToAComponentForTheSealedType() {
+            // given
+            var family = new Object() {
+                @SuppressWarnings("unused")
+                @org.axonframework.messaging.commandhandling.annotation.CommandHandler
+                public void handle(ShapeCommand command) {
+                }
+            };
+            var single = new Object() {
+                @SuppressWarnings("unused")
+                @org.axonframework.messaging.commandhandling.annotation.CommandHandler
+                public void handle(DrawCircle command) {
+                }
+            };
+            var configuration = commandHandlerPhase.autodetectedCommandHandlingComponent(c -> family)
+                                                   .autodetectedCommandHandlingComponent(c -> single)
+                                                   .build()
+                                                   .build(MessagingConfigurer.create().build(),
+                                                          new StubLifecycleRegistry());
+
+            // when / then
+            assertThatThrownBy(() -> configuration.getComponent(CommandHandlingComponent.class,
+                                                                "CommandHandlingComponent[test-subject]"))
+                    .hasStackTraceContaining(DuplicateCommandHandlerSubscriptionException.class.getName());
+        }
+
+        sealed interface ShapeCommand permits DrawCircle {
+
+        }
+
+        record DrawCircle(int radius) implements ShapeCommand {
+
+        }
+    }
+
+    @Nested
     class InterceptedTest {
 
         private static final GenericCommandMessage SAMPLE_COMMAND =
