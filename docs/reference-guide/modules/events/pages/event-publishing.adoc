@@ -257,6 +257,13 @@ When both are annotated and their values differ, the event can get a tag for eac
 To change the value of an inherited tag in a subclass, assign the inherited field, or override the annotated getter.
 When the subclass declares the field again and annotates it too, the event gets the values of both fields.
 
+[NOTE]
+====
+By default, the tag of a Kotlin `value class` property usually holds the `toString()` of the underlying value.
+To use the `toString()` of the value class, register the
+xref:extensions:kotlin/eventsourcing.adoc#tag-resolver[`AnnotationBasedKotlinTagResolver`] of the Kotlin extension.
+====
+
 When the same tag occurs in many events, you can define your own annotation and meta-annotate it with `@EventTag`:
 
 [source,java]

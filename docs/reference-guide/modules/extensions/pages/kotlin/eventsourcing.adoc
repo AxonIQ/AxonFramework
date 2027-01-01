@@ -1,7 +1,7 @@
 :navtitle: Event Sourcing
 = Event Sourcing
 
-This section describes the helpers for declaring and evolving event-sourced entities.
+This section describes the helpers for event-sourced entities, and a tag resolver for Kotlin value classes.
 They live in the `org.axonframework.extension.kotlin.eventsourcing` package.
 
 [[entity-module]]
@@ -48,3 +48,97 @@ In the example below, a player joining always adds the player to the game, and s
 ----
 include::example$extensions/kotlin/eventsourcing/EvolveIfExamples.kt[tag=evolve-if,indent=0]
 ----
+
+[[tag-resolver]]
+== `AnnotationBasedKotlinTagResolver`
+
+On the JVM, Kotlin usually stores a `value class` property as its underlying value.
+The default `AnnotationBasedTagResolver` reads that value, so its text becomes the tag.
+Criteria built from the value class miss these events when its `toString()` returns another text.
+`AnnotationBasedKotlinTagResolver` therefore uses the `toString()` of the value class for the tag.
+For `@EventTag(key = "course") val courseId: CourseId`, the tags are:
+
+|===
+|`CourseId(val uuid: UUID)` |`AnnotationBasedTagResolver` |`AnnotationBasedKotlinTagResolver`
+
+|with `override fun toString() = "course-$uuid"` |`course=<uuid>` |`course=course-<uuid>`
+|without its own `toString()` |`course=<uuid>` |`course=CourseId(uuid=<uuid>)`
+|===
+
+Kotlin usually also adds a hash to the JVM name of a getter that returns a value class.
+For `@get:EventTag val courseId: CourseId`, the default key is therefore `courseId-<hash>`.
+With `AnnotationBasedKotlinTagResolver`, it is `courseId`.
+
+A value class that only wraps a list, an array or a map gives one tag, instead of one tag for each item.
+Everything else is tagged as `AnnotationBasedTagResolver` tags it.
+
+Register the resolver through the configuration API:
+
+[source,kotlin]
+----
+include::example$extensions/kotlin/eventsourcing/TagResolverExamples.kt[tag=register-kotlin-tag-resolver,indent=0]
+----
+
+With Spring Boot, declare a bean of type `TagResolver` that returns an `AnnotationBasedKotlinTagResolver`.
+See xref:events:event-publishing.adoc#event_tagging[Event tagging] for an example.
+
+[[tag-resolver-entity-ids]]
+=== Entity identifiers and `@TargetEntityId`
+
+Axon Framework can read the entity id from a command in two ways, which do not yet treat a `value class` alike:
+
+* `@TargetEntityId` reads the annotated field or getter through Java reflection.
+For a `courseId: CourseId` property, that usually gives the underlying `UUID`.
+* `@InjectEntity(idProperty = "courseId")` reads the property through
+xref:extensions:kotlin/reflection.adoc#property-access[Kotlin reflection], which gives the `CourseId` itself.
+
+The difference matters because, by default, an entity is loaded from the events tagged with the text of its id.
+The key of that tag is the `tagKey` of the entity, here `course`.
+For a `CourseId` whose `toString()` returns `course-<uuid>`, only one of the two ways matches the tag:
+
+* `AnnotationBasedTagResolver` writes `<uuid>` into the tag, which only `@TargetEntityId` matches.
+* `AnnotationBasedKotlinTagResolver` writes `course-<uuid>` into the tag, which only `idProperty` matches.
+With `@TargetEntityId`, the entity is then loaded without the events that this resolver tagged.
+
+With `AnnotationBasedKotlinTagResolver`, Axon Framework therefore has to read the id as a `CourseId`.
+Until `@TargetEntityId` supports value classes, configure this as follows:
+
+* Register the entity with `CourseId` as its id type.
+* For a command handler with an `@InjectEntity` parameter, set `idProperty = "courseId"` on that parameter.
+* For a command handler inside the entity,
+xref:commands:entities/entity-id-resolution.adoc#configuring_resolvers[configure the entity] with a
+`PropertyBasedEntityIdResolver` for `courseId`.
+
+If a value class only wraps its value, you can let its `toString()` return that value instead.
+The tag then holds the underlying value, so `@TargetEntityId` keeps working with `UUID` as the id type of the entity.
+
+Criteria that you build yourself need the `toString()` of the value class too: `Tag.of("course", courseId.toString())`.
+
+[[tag-resolver-stored-events]]
+=== Events that are already stored
+
+Tags are stored with the events, so this resolver changes the tags of new events only.
+Register it before the first event is stored, or migrate the stored events to the new tags.
+Until they are migrated, an entity can read both with an
+xref:events:event-store-internals.adoc#event_criteria[`@EventCriteriaBuilder`] that matches the old and the new tag:
+
+[source,kotlin]
+----
+include::example$extensions/kotlin/eventsourcing/TagResolverExamples.kt[tag=migration-criteria,indent=0]
+----
+
+Whether these criteria help depends on your xref:events:infrastructure.adoc#event_storage_engine[event storage engine].
+
+An aggregate-based engine, such as the `AggregateBasedJpaEventStorageEngine`, supports only one tag per event.
+It uses the value of that tag as the aggregate identifier.
+Events with the old and the new tag therefore belong to two aggregates.
+The engine reads one after the other, in no fixed order, so the entity can receive its new events before the old ones.
+With such an engine, migrate the stored events instead.
+
+An engine that supports multiple tags per event returns the events in the order they were stored.
+These criteria work there, but they have two limits:
+
+* The old and the new tag must each select the events of that id only.
+If the old tag value of one id can equal the new value of another, the entity also loads the events of the other one.
+* A command that creates an entity without loading it first does not use these criteria.
+It can therefore create an entity whose old events are already stored.

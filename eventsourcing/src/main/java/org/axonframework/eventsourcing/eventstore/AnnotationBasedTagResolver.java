@@ -42,6 +42,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import static java.lang.String.format;
@@ -93,7 +94,8 @@ import static org.axonframework.common.StringUtils.toStringOrNull;
  * than once, such as by an interface and by the class that implements it, is invoked once, and the field of a record
  * component whose accessor itself carries the {@link EventTag} is read through that accessor.
  * <p>
- * The tagged fields and methods are inspected once per payload type and cached for subsequent resolutions.
+ * The tagged fields and methods are inspected when a payload type is first resolved, and cached for subsequent
+ * resolutions.
  *
  * @author Mateusz Nowak
  * @see EventTag for more information on how to use the annotation
@@ -136,7 +138,7 @@ public class AnnotationBasedTagResolver implements TagResolver {
             if (!keys.isEmpty()) {
                 var target = targetOf(field);
                 groupsByTarget.computeIfAbsent(target, member -> new TargetGroup(target))
-                              .add(target, withMemberName(field.getName(), keys));
+                              .add(target, withMemberName(defaultKeyOf(field), keys));
             }
         }
         for (Method method : ReflectionUtils.methodsOf(payloadType)) {
@@ -145,10 +147,13 @@ public class AnnotationBasedTagResolver implements TagResolver {
                 assertValidTagMethod(method);
                 groupsByTarget.computeIfAbsent(ReflectionUtils.dispatchTarget(payloadType, method),
                                                member -> new TargetGroup(method))
-                              .add(method, withMemberName(getMemberIdentifierName(method), keys));
+                              .add(method, withMemberName(defaultKeyOf(method), keys));
             }
         }
-        return groupsByTarget.values().stream().map(TargetGroup::toTaggedMember).toList();
+        return groupsByTarget.values()
+                             .stream()
+                             .map(group -> group.toTaggedMember(valueReaderOf(group.readMember)))
+                             .toList();
     }
 
     private static List<String> eventTagKeysOf(AnnotatedElement member) {
@@ -185,7 +190,7 @@ public class AnnotationBasedTagResolver implements TagResolver {
     private Set<Tag> tagsFrom(TaggedMember taggedMember, Object payload) {
         var member = taggedMember.member();
         try {
-            Object value = unwrap(getMemberValue(member, payload));
+            Object value = unwrap(taggedMember.valueReader().apply(payload));
             if (value == null) {
                 return Set.of();
             }
@@ -297,6 +302,53 @@ public class AnnotationBasedTagResolver implements TagResolver {
     }
 
     /**
+     * Returns the function that takes the payload of an event and returns the value to create tags from. The function
+     * of the default implementation returns the value that the given {@code member} holds or returns.
+     * <p>
+     * Subclasses may override this method to convert the value before its tags are created. It is usually called once
+     * for each tagged member, when the payload type is first inspected. A member with several tagged declarations, such
+     * as an interface method and its implementation, counts as one. Threads that inspect a payload type at the same
+     * time may each call it, and only one of the functions returned for a member is kept.
+     * <p>
+     * The returned function is reused for all events of the same payload type. What the conversion needs to know about
+     * the {@code member} is therefore best looked up in this method, and not in the function. The function can be kept
+     * for as long as the payload type is loaded. Let it refer only to what it needs to read the value, as anything it
+     * refers to, this resolver included, can stay in memory as long.
+     * <p>
+     * The function returns {@code null} to create no tags. An {@link Iterable}, {@link Map}, array or {@link Optional}
+     * that it returns is expanded as {@link EventTag} describes, and an exception that it throws is wrapped in a
+     * {@link TagResolutionException}. An exception of this method itself is not wrapped.
+     * <p>
+     * Implementations and the functions they return must be thread-safe.
+     *
+     * @param member the tagged {@link Field} or {@link Method} to read
+     * @return the function that reads the value to create tags from
+     * @since 5.6.0
+     */
+    protected Function<Object, @Nullable Object> valueReaderOf(Member member) {
+        return payload -> getMemberValue(member, payload);
+    }
+
+    /**
+     * Returns the key for the tags of the given {@code member} when its {@link EventTag} defines none. The default
+     * implementation returns the name of the member, without the {@code "get"} of a regular getter method. The key is
+     * not used for a {@link Map}, whose own keys are used instead.
+     * <p>
+     * Subclasses may override this method to derive another key from the given {@code member}. It is called for every
+     * tagged declaration of a member, also when its {@link EventTag} defines a key, and the result is reused for all
+     * events of the same payload type. The key must therefore depend on the {@code member} only.
+     * <p>
+     * Implementations must be thread-safe.
+     *
+     * @param member the tagged {@link Field} or {@link Method} to return the key for
+     * @return the key for the tags of the given {@code member}
+     * @since 5.6.0
+     */
+    protected String defaultKeyOf(Member member) {
+        return getMemberIdentifierName(member);
+    }
+
+    /**
      * Return the given {@code member}'s name. If the given {@code member} is of type {@link Method} and it resembles a
      * regular getter method, the {@code "get"} will be stripped off.
      *
@@ -320,10 +372,11 @@ public class AnnotationBasedTagResolver implements TagResolver {
      * A field or method of an event payload type that provides tags, together with the tag keys defined through
      * (meta-annotated) {@link EventTag} annotations on the declarations read through that member.
      *
-     * @param member  the field or method providing the tag value
-     * @param tagKeys the keys defined on the {@link EventTag} occurrences on those declarations
+     * @param member      the field or method providing the tag value
+     * @param valueReader the function that reads the tag value through that member
+     * @param tagKeys     the keys defined on the {@link EventTag} occurrences on those declarations
      */
-    private record TaggedMember(Member member, List<TagKey> tagKeys) {
+    private record TaggedMember(Member member, Function<Object, @Nullable Object> valueReader, List<TagKey> tagKeys) {
 
     }
 
@@ -345,8 +398,8 @@ public class AnnotationBasedTagResolver implements TagResolver {
             tagKeys.addAll(keys);
         }
 
-        private TaggedMember toTaggedMember() {
-            return new TaggedMember(readMember, List.copyOf(tagKeys));
+        private TaggedMember toTaggedMember(Function<Object, @Nullable Object> valueReader) {
+            return new TaggedMember(readMember, valueReader, List.copyOf(tagKeys));
         }
 
         /**

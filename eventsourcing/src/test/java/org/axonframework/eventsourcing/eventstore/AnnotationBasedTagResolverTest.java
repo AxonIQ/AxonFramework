@@ -23,6 +23,7 @@ import org.axonframework.messaging.eventhandling.EventMessage;
 import org.axonframework.messaging.eventhandling.GenericEventMessage;
 import org.axonframework.messaging.eventstreaming.Tag;
 import org.jspecify.annotations.NonNull;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.*;
 
 import java.lang.annotation.ElementType;
@@ -30,6 +31,7 @@ import java.lang.annotation.Repeatable;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
+import java.lang.reflect.Member;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashMap;
@@ -39,6 +41,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Function;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
@@ -1877,6 +1881,127 @@ class AnnotationBasedTagResolverTest {
 
             // then
             assertThat(result).isEmpty();
+        }
+    }
+
+    @Nested
+    class SubclassTests {
+
+        static class PrefixingTagResolver extends AnnotationBasedTagResolver {
+
+            @Override
+            protected Function<Object, @Nullable Object> valueReaderOf(Member member) {
+                var valueReader = super.valueReaderOf(member);
+                return payload -> {
+                    var value = valueReader.apply(payload);
+                    return "".equals(value) ? null : "read-" + value;
+                };
+            }
+
+            @Override
+            protected String defaultKeyOf(Member member) {
+                return "name-" + super.defaultKeyOf(member);
+            }
+        }
+
+        static class TaggedClass {
+
+            @EventTag
+            private final String field = "1";
+
+            @EventTag(key = "customKey")
+            private final String keyedField = "2";
+
+            @EventTag
+            private final String empty = "";
+
+            @EventTag
+            public String getMethod() {
+                return "3";
+            }
+        }
+
+        @Test
+        void shouldCreateTagsFromValueAndNameThatSubclassReturns() {
+            // given
+            var event = anEventMessage(new TaggedClass());
+
+            // when
+            var result = new PrefixingTagResolver().resolve(event);
+
+            // then
+            assertEquals(
+                    Set.of(
+                            new Tag("name-field", "read-1"),
+                            new Tag("customKey", "read-2"),
+                            new Tag("name-method", "read-3")
+                    ),
+                    result
+            );
+        }
+
+        @Test
+        void shouldReuseValueReaderOfSubclassForEventsOfSamePayloadType() {
+            // given
+            record TaggedRecord(@EventTag String id) {
+
+            }
+            var lookups = new AtomicInteger();
+            var resolver = new AnnotationBasedTagResolver() {
+                @Override
+                protected Function<Object, @Nullable Object> valueReaderOf(Member member) {
+                    lookups.incrementAndGet();
+                    return payload -> "read-" + ((TaggedRecord) payload).id();
+                }
+            };
+
+            // when
+            var first = resolver.resolve(anEventMessage(new TaggedRecord("1")));
+            var second = resolver.resolve(anEventMessage(new TaggedRecord("2")));
+
+            // then
+            assertEquals(Set.of(new Tag("id", "read-1")), first);
+            assertEquals(Set.of(new Tag("id", "read-2")), second);
+            assertEquals(1, lookups.get());
+        }
+
+        @Test
+        void shouldWrapExceptionOfValueReaderOfSubclass() {
+            // given
+            var failure = new IllegalStateException("Cannot convert the value");
+            var resolver = new AnnotationBasedTagResolver() {
+                @Override
+                protected Function<Object, @Nullable Object> valueReaderOf(Member member) {
+                    return payload -> {
+                        throw failure;
+                    };
+                }
+            };
+            var event = anEventMessage(new TaggedClass());
+
+            // when/then
+            var exception = assertThrows(
+                    AnnotationBasedTagResolver.TagResolutionException.class,
+                    () -> resolver.resolve(event)
+            );
+            assertSame(failure, exception.getCause());
+        }
+
+        @Test
+        void shouldNotWrapExceptionOfValueReaderLookupOfSubclass() {
+            // given
+            var failure = new IllegalStateException("Cannot find the conversion");
+            var resolver = new AnnotationBasedTagResolver() {
+                @Override
+                protected Function<Object, @Nullable Object> valueReaderOf(Member member) {
+                    throw failure;
+                }
+            };
+            var event = anEventMessage(new TaggedClass());
+
+            // when/then
+            var exception = assertThrows(IllegalStateException.class, () -> resolver.resolve(event));
+            assertSame(failure, exception);
         }
     }
 }
