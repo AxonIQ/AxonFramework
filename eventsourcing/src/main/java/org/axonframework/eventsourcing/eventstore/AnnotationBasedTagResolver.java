@@ -94,7 +94,8 @@ import static org.axonframework.common.StringUtils.toStringOrNull;
  * than once, such as by an interface and by the class that implements it, is invoked once, and the field of a record
  * component whose accessor itself carries the {@link EventTag} is read through that accessor.
  * <p>
- * The tagged fields and methods are inspected once per payload type and cached for subsequent resolutions.
+ * The tagged fields and methods are inspected when a payload type is first resolved, and cached for subsequent
+ * resolutions.
  *
  * @author Mateusz Nowak
  * @see EventTag for more information on how to use the annotation
@@ -304,11 +305,15 @@ public class AnnotationBasedTagResolver implements TagResolver {
      * Returns the function that takes the payload of an event and returns the value to create tags from. The function
      * of the default implementation returns the value that the given {@code member} holds or returns.
      * <p>
-     * Subclasses may override this method to convert the value before its tags are created. It is called once for each
-     * tagged member while the payload type is inspected, also when several declarations of that member, such as an
-     * interface method and its implementation, are tagged. The returned function is reused for all events of the same
-     * payload type. What the conversion needs to know about the {@code member} is therefore best looked up in this
-     * method, and not in the function.
+     * Subclasses may override this method to convert the value before its tags are created. It is usually called once
+     * for each tagged member, when the payload type is first inspected. A member with several tagged declarations, such
+     * as an interface method and its implementation, counts as one. Threads that inspect a payload type at the same
+     * time may each call it, and only one of the functions returned for a member is kept.
+     * <p>
+     * The returned function is reused for all events of the same payload type. What the conversion needs to know about
+     * the {@code member} is therefore best looked up in this method, and not in the function. The function can be kept
+     * for as long as the payload type is loaded. Let it refer only to what it needs to read the value, as anything it
+     * refers to, this resolver included, can stay in memory as long.
      * <p>
      * The function returns {@code null} to create no tags. An {@link Iterable}, {@link Map}, array or {@link Optional}
      * that it returns is expanded as {@link EventTag} describes, and an exception that it throws is wrapped in a
