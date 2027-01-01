@@ -1,0 +1,30 @@
+package org.axonframework.eventsourcing.eventstore;
+
+import org.jspecify.annotations.Nullable;
+
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.IntSupplier;
+
+/**
+ * Side-specific hooks, main: AnnotationBasedTagResolver has no protected hook.
+ */
+final class Pr5387ProbeHooks {
+
+    static final String SIDE = "main (no hook)";
+
+    static @Nullable AnnotationBasedTagResolver throwingHook(RuntimeException failure, AtomicInteger calls) {
+        return null;
+    }
+
+    static @Nullable AnnotationBasedTagResolver countingHook(AtomicInteger calls, IntSupplier readerId) {
+        return null;
+    }
+
+    static @Nullable AnnotationBasedTagResolver capturingThis() {
+        return null;
+    }
+
+    static String[] throwawayResolverClassNames() {
+        return new String[0];
+    }
+}

@@ -1,0 +1,56 @@
+package org.axonframework.eventsourcing.eventstore;
+
+import org.jspecify.annotations.Nullable;
+
+import java.lang.reflect.Member;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.IntSupplier;
+
+/**
+ * Side-specific hooks, 88e376f211: readValue(Member, Object), called for every event.
+ */
+final class Pr5387ProbeHooks {
+
+    static final String SIDE = "approved 88e376f211 (readValue)";
+
+    static AnnotationBasedTagResolver throwingHook(RuntimeException failure, AtomicInteger calls) {
+        return new AnnotationBasedTagResolver() {
+            @Override
+            protected @Nullable Object readValue(Member member, Object payload) {
+                calls.incrementAndGet();
+                throw failure;
+            }
+        };
+    }
+
+    static AnnotationBasedTagResolver countingHook(AtomicInteger calls, IntSupplier readerId) {
+        return new AnnotationBasedTagResolver() {
+            @Override
+            protected @Nullable Object readValue(Member member, Object payload) {
+                calls.incrementAndGet();
+                return "reader-" + readerId.getAsInt();
+            }
+        };
+    }
+
+    static AnnotationBasedTagResolver capturingThis() {
+        return new CapturingResolver();
+    }
+
+    static String[] throwawayResolverClassNames() {
+        return new String[]{CapturingResolver.class.getName()};
+    }
+
+    /** Converts through an instance method, as a user subclass would. */
+    public static class CapturingResolver extends AnnotationBasedTagResolver {
+
+        @Override
+        protected @Nullable Object readValue(Member member, Object payload) {
+            return convert(super.readValue(member, payload));
+        }
+
+        private Object convert(@Nullable Object value) {
+            return "converted-" + value;
+        }
+    }
+}
