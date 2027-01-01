@@ -19,6 +19,7 @@ package org.axonframework.messaging.commandhandling.configuration;
 import org.axonframework.common.configuration.Configuration;
 import org.axonframework.common.configuration.StubLifecycleRegistry;
 import org.axonframework.messaging.commandhandling.CommandHandlingComponent;
+import org.axonframework.messaging.commandhandling.DuplicateCommandHandlerSubscriptionException;
 import org.axonframework.messaging.commandhandling.GenericCommandMessage;
 import org.axonframework.messaging.commandhandling.GenericCommandResultMessage;
 import org.axonframework.messaging.commandhandling.interception.InterceptingCommandHandlingComponent;
@@ -39,6 +40,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
@@ -127,6 +129,35 @@ class SimpleCommandHandlingModuleTest {
     void commandHandlersConsumerThrowsNullPointerExceptionForNullConsumer() {
         //noinspection DataFlowIssue
         assertThrows(NullPointerException.class, () -> setupPhase.commandHandlers(null));
+    }
+
+    @Test
+    void startFailsWhenTwoComponentsInOneModuleHandleTheSameCommand() {
+        // given
+        var first = new Object() {
+            @SuppressWarnings("unused")
+            @org.axonframework.messaging.commandhandling.annotation.CommandHandler
+            public void handle(RegisterCustomer command) {
+            }
+        };
+        var second = new Object() {
+            @SuppressWarnings("unused")
+            @org.axonframework.messaging.commandhandling.annotation.CommandHandler
+            public void handle(RegisterCustomer command) {
+            }
+        };
+        var configurer = MessagingConfigurer.create().registerCommandHandlingModule(
+                commandHandlerPhase.autodetectedCommandHandlingComponent(c -> first)
+                                   .autodetectedCommandHandlingComponent(c -> second)
+        );
+
+        // when / then
+        assertThatThrownBy(configurer::start)
+                .hasStackTraceContaining(DuplicateCommandHandlerSubscriptionException.class.getName());
+    }
+
+    record RegisterCustomer(String name) {
+
     }
 
     @Nested

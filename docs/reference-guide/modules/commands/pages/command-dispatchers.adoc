@@ -19,6 +19,7 @@ The `CommandBus` is the mechanism that dispatches commands to their respective c
 As such, it is the infrastructure component that is aware of which component can handle which command.
 
 Each command is always sent to exactly one command handler.
+Startup fails with a `DuplicateCommandHandlerSubscriptionException` when two command handling components of an application support the same command, also when both are registered in the same module.
 If no command handler is available for the dispatched command, a `NoHandlerForCommandException` exception is thrown.
 
 The `CommandBus` provides a single `dispatch` method that is async-native and returns a `CompletableFuture`.

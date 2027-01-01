@@ -81,8 +81,28 @@ public class SimpleCommandHandlingComponent implements CommandHandlingComponent,
         return this;
     }
 
+    /**
+     * {@inheritDoc}
+     * <p>
+     * The given {@code commandHandlingComponent} may support commands that a command handler of this component is
+     * subscribed to, in which case the {@code commandHandlingComponent} handles them.
+     *
+     * @throws DuplicateCommandHandlerSubscriptionException when another subscribed component supports one of the
+     *                                                      commands of the given {@code commandHandlingComponent}
+     */
     @Override
     public SimpleCommandHandlingComponent subscribe(CommandHandlingComponent commandHandlingComponent) {
+        if (subComponents.contains(commandHandlingComponent)) {
+            return this;
+        }
+        Set<QualifiedName> names = commandHandlingComponent.supportedCommands();
+        for (CommandHandlingComponent existing : subComponents) {
+            for (QualifiedName name : existing.supportedCommands()) {
+                if (names.contains(name)) {
+                    throw new DuplicateCommandHandlerSubscriptionException(name, existing, commandHandlingComponent);
+                }
+            }
+        }
         subComponents.add(commandHandlingComponent);
         return this;
     }
