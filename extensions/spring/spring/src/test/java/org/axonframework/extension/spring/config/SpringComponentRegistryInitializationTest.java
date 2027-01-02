@@ -19,8 +19,14 @@ package org.axonframework.extension.spring.config;
 import org.axonframework.common.configuration.ComponentRegistry;
 import org.axonframework.common.configuration.ConfigurationEnhancer;
 import org.axonframework.common.configuration.DefaultComponentRegistry;
+import org.axonframework.common.configuration.DecoratorDefinition;
+import org.axonframework.common.configuration.Module;
 import org.axonframework.messaging.core.configuration.MessagingConfigurationDefaults;
 import org.junit.jupiter.api.*;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.beans.factory.BeanCreationException;
+import org.springframework.beans.factory.BeanCurrentlyInCreationException;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.support.BeanDefinitionBuilder;
 import org.springframework.beans.factory.support.DefaultListableBeanFactory;
@@ -30,6 +36,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.catchThrowable;
 
 /**
  * Test class validating the initialization of the {@link SpringComponentRegistry}.
@@ -188,6 +195,50 @@ class SpringComponentRegistryInitializationTest {
         copy.build(lifecycleRegistry);
         assertThat(firstInvoked).isTrue();
         assertThat(secondInvoked).isTrue();
+    }
+
+    @Nested
+    class FactoryBeanInitialization {
+
+        @ParameterizedTest
+        @ValueSource(strings = {"decorator", "module"})
+        void reportsFactoryBeanCurrentlyInCreation(String factoryMethod) {
+            // given
+            DefaultListableBeanFactory beanFactory = new DefaultListableBeanFactory();
+            SpringLifecycleRegistry lifecycleRegistry = new SpringLifecycleRegistry();
+            lifecycleRegistry.setBeanFactory(beanFactory);
+            SpringComponentRegistry registry = new SpringComponentRegistry(beanFactory, lifecycleRegistry);
+            beanFactory.registerBeanDefinition("applicationBean", new RootBeanDefinition(Object.class));
+            beanFactory.registerBeanDefinition("factory", new RootBeanDefinition(DefinitionFactory.class, () -> {
+                registry.postProcessAfterInitialization(new Object(), "applicationBean");
+                return new DefinitionFactory();
+            }));
+            RootBeanDefinition product = new RootBeanDefinition();
+            product.setFactoryBeanName("factory");
+            product.setFactoryMethodName(factoryMethod);
+            beanFactory.registerBeanDefinition(factoryMethod, product);
+            registry.postProcessBeanFactory(beanFactory);
+
+            // when
+            Throwable failure = catchThrowable(() -> beanFactory.getBean("factory"));
+
+            // then
+            assertThat(failure).isInstanceOf(BeanCreationException.class);
+            assertThat(((BeanCreationException) failure).getMostSpecificCause())
+                    .isInstanceOfSatisfying(BeanCurrentlyInCreationException.class,
+                                            cause -> assertThat(cause.getBeanName()).isEqualTo("factory"));
+        }
+    }
+
+    private static class DefinitionFactory {
+
+        public DecoratorDefinition<?, ?> decorator() {
+            throw new AssertionError("Factory method invoked before factory initialization completed");
+        }
+
+        public Module module() {
+            throw new AssertionError("Factory method invoked before factory initialization completed");
+        }
     }
 
     @SuppressWarnings("unused")

@@ -599,9 +599,10 @@ public class SpringComponentRegistry implements
      * {@link #registerDecorator(DecoratorDefinition) registers} them.
      */
     private void scanForDecoratorDefinitions() {
-        //noinspection unchecked
-        beanFactory.getBeansOfType(DecoratorDefinition.class)
-                   .forEach((beanName, decorator) -> registerDecorator(decorator));
+        for (String decoratorName : beanFactory.getBeanNamesForType(DecoratorDefinition.class)) {
+            //noinspection unchecked
+            registerDecorator(beanFactory.getBean(decoratorName, DecoratorDefinition.class));
+        }
     }
 
     /**
@@ -675,8 +676,9 @@ public class SpringComponentRegistry implements
      * {@link #registerModule(Module) registers} them.
      */
     private void scanForModules() {
-        beanFactory.getBeansOfType(Module.class)
-                   .forEach((beanName, module) -> registerModule(module));
+        for (String moduleName : beanFactory.getBeanNamesForType(Module.class)) {
+            registerModule(beanFactory.getBean(moduleName, Module.class));
+        }
     }
 
     /**
