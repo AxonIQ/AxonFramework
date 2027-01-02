@@ -252,6 +252,28 @@ The entity factory is still required: it creates the first `Account`, which the 
 include::example$commands/entities/eventsourcedentity/sealed/AccountEvolverConfiguration.java[tag=sealed-declarative-evolver,indent=0]
 ----
 
+[#_entity_history]
+== Loading an earlier state of an entity
+
+Because every state change is stored as an event, the state an entity had earlier can be rebuilt as well.
+Use the `EntityHistory` component for this, for example to investigate how an entity ended up in its current state, or to show it as it was at a given moment:
+
+[source,java]
+----
+include::example$commands/entities/eventsourcedentity/history/CourseHistoryQueryHandler.java[tag=entity-history,indent=0]
+----
+
+<1> Axon registers the `EntityHistory` by default, and adds every configured event-sourced entity to it.
+<2> Applies the events of the entity up to the first event that occurred after the given point in time.
+The result is `null` when the entity did not exist yet.
+
+To use another boundary than a point in time, such as the position of an event, pass a condition to `EntityHistory#loadWhile`.
+The first event that does not match the condition ends the sourcing.
+
+An earlier state is meant for reading.
+Events that are appended later are not applied to it, and loading it does not influence the consistency check of a command handler that loads it.
+Snapshots are not used, so loading an earlier state of an entity with many events takes longer than loading its current state.
+
 == Placing handlers on the entity vs. a separate component
 
 Command handlers can be placed directly on the entity class (as shown above) or kept in a separate component that receives the entity as a parameter via `@InjectEntity`.

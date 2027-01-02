@@ -27,6 +27,7 @@ import org.axonframework.common.lifecycle.Phase;
 import org.axonframework.conversion.Converter;
 import org.axonframework.conversion.GeneralConverter;
 import org.axonframework.eventsourcing.CriteriaResolver;
+import org.axonframework.eventsourcing.EntityHistory;
 import org.axonframework.eventsourcing.EventSourcedEntityFactory;
 import org.axonframework.eventsourcing.EventSourcingRepository;
 import org.axonframework.eventsourcing.eventstore.EventStore;
@@ -231,9 +232,22 @@ class SimpleEventSourcedEntityModule<ID, E> extends BaseModule<SimpleEventSource
                 .onStart(Phase.LOCAL_MESSAGE_HANDLER_REGISTRATIONS,
                          (config, component) -> {
                              config.getComponent(StateManager.class).register(component);
+                             registerWithEntityHistory(config);
                              return FutureUtils.emptyCompletedFuture();
                          }
                 );
+    }
+
+    @SuppressWarnings("unchecked")
+    private void registerWithEntityHistory(Configuration config) {
+        config.getOptionalComponent(EntityHistory.class)
+              .ifPresent(history -> history.register(
+                      idType,
+                      entityType,
+                      config.getComponent(CriteriaResolver.class, entityName()),
+                      config.getComponent(EventSourcedEntityFactory.class, entityName()),
+                      config.getComponent(EntityMetamodel.class, entityName())
+              ));
     }
 
     private ComponentDefinition<CommandHandlingComponent> commandHandlingComponent() {
