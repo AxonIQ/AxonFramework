@@ -18,6 +18,8 @@ package org.axonframework.eventsourcing.configuration;
 
 import org.axonframework.common.configuration.ApplicationConfigurer;
 import org.axonframework.common.configuration.Configuration;
+import org.axonframework.eventsourcing.EntityHistory;
+import org.axonframework.eventsourcing.SimpleEntityHistory;
 import org.axonframework.eventsourcing.eventstore.AnnotationBasedTagResolver;
 import org.axonframework.eventsourcing.eventstore.EventStorageEngine;
 import org.axonframework.eventsourcing.eventstore.EventStore;
@@ -76,6 +78,7 @@ class EventSourcingConfigurationDefaultsTest {
         assertInstanceOf(AnnotationBasedTagResolver.class, resultConfig.getComponent(TagResolver.class));
         assertInstanceOf(InMemoryEventStorageEngine.class,
                          resultConfig.getComponent(EventStorageEngine.class));
+        assertInstanceOf(SimpleEntityHistory.class, resultConfig.getComponent(EntityHistory.class));
 
         // Intercepting at all times, since we have a MessageOriginProvider that leads to the CorrelationDataInterceptor
         EventStore eventStore = resultConfig.getComponent(EventStore.class);

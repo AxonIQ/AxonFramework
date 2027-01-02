@@ -20,6 +20,8 @@ import org.axonframework.common.configuration.ComponentRegistry;
 import org.axonframework.common.configuration.Configuration;
 import org.axonframework.common.configuration.ConfigurationEnhancer;
 import org.axonframework.common.configuration.DecoratorOrder;
+import org.axonframework.eventsourcing.EntityHistory;
+import org.axonframework.eventsourcing.SimpleEntityHistory;
 import org.axonframework.eventsourcing.eventstore.AnnotationBasedTagResolver;
 import org.axonframework.eventsourcing.eventstore.EventStorageEngine;
 import org.axonframework.eventsourcing.eventstore.EventStore;
@@ -30,6 +32,7 @@ import org.axonframework.eventsourcing.eventstore.inmemory.InMemoryEventStorageE
 import org.axonframework.messaging.core.MessageDispatchInterceptor;
 import org.axonframework.messaging.core.configuration.MessagingConfigurationDefaults;
 import org.axonframework.messaging.core.interception.DispatchInterceptorRegistry;
+import org.axonframework.messaging.core.unitofwork.UnitOfWorkFactory;
 import org.axonframework.messaging.eventhandling.EventBus;
 import org.axonframework.messaging.eventhandling.EventMessage;
 import org.axonframework.messaging.eventhandling.SimpleEventBus;
@@ -48,6 +51,7 @@ import java.util.List;
  *     <li>Registers a {@link AnnotationBasedTagResolver} for class {@link TagResolver}</li>
  *     <li>Registers a {@link InMemoryEventStorageEngine} for class {@link EventStorageEngine}</li>
  *     <li>Registers a {@link StorageEngineBackedEventStore} for class {@link EventStore}</li>
+ *     <li>Registers a {@link SimpleEntityHistory} for class {@link EntityHistory}</li>
  * </ul>
  * Furthermore, this enhancer will decorate the:
  * <ul>
@@ -83,7 +87,8 @@ public class EventSourcingConfigurationDefaults implements ConfigurationEnhancer
         registry.registerIfNotPresent(TagResolver.class, EventSourcingConfigurationDefaults::defaultTagResolver)
                 .registerIfNotPresent(EventStorageEngine.class,
                                       EventSourcingConfigurationDefaults::defaultEventStorageEngine)
-                .registerIfNotPresent(EventStore.class, EventSourcingConfigurationDefaults::simpleEventStore);
+                .registerIfNotPresent(EventStore.class, EventSourcingConfigurationDefaults::simpleEventStore)
+                .registerIfNotPresent(EntityHistory.class, EventSourcingConfigurationDefaults::defaultEntityHistory);
         registry.registerEnhancer(new SnapshotSourcingConfigurationEnhancer());
         registry.registerDecorator(
                 EventStore.class,
@@ -113,6 +118,13 @@ public class EventSourcingConfigurationDefaults implements ConfigurationEnhancer
                 config.getComponent(EventStorageEngine.class),
                 new SimpleEventBus(),
                 config.getComponent(TagResolver.class)
+        );
+    }
+
+    private static EntityHistory defaultEntityHistory(Configuration config) {
+        return new SimpleEntityHistory(
+                config.getComponent(EventStore.class),
+                config.getComponent(UnitOfWorkFactory.class)
         );
     }
 }
