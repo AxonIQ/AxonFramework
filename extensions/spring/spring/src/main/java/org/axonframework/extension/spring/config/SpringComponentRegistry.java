@@ -44,8 +44,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.BeansException;
 import org.springframework.beans.factory.BeanFactory;
+import org.springframework.beans.factory.BeanFactoryInitializer;
 import org.springframework.beans.factory.BeanNotOfRequiredTypeException;
-import org.springframework.beans.factory.InitializingBean;
 import org.springframework.beans.factory.ListableBeanFactory;
 import org.springframework.beans.factory.NoSuchBeanDefinitionException;
 import org.springframework.beans.factory.NoUniqueBeanDefinitionException;
@@ -83,7 +83,7 @@ import static org.axonframework.common.configuration.DefaultComponentRegistry.cr
 
 /**
  * A {@link ComponentRegistry} implementation that connects into Spring's ecosystem by means of being a
- * {@link BeanPostProcessor}, {@link BeanFactoryPostProcessor}, and {@link InitializingBean}.
+ * {@link BeanPostProcessor}, {@link BeanFactoryPostProcessor}, and {@link BeanFactoryInitializer}.
  * <p>
  * By being a {@code BeanPostProcessor}, this {@code ComponentRegistry} can decorate any Spring bean that matches with
  * decorators set in this {@code ComponentRegistry} or any {@link ConfigurationEnhancer}.
@@ -95,6 +95,11 @@ import static org.axonframework.common.configuration.DefaultComponentRegistry.cr
  * available. The {@link BeanFactory} that's set through
  * {@link BeanFactoryPostProcessor#postProcessBeanFactory(ConfigurableListableBeanFactory)} is also used to
  * {@link #hasComponent(Class, String) validate if this registery has a certain component}.
+ * <p>
+ * By being a {@code BeanFactoryInitializer}, this {@code ComponentRegistry} initializes right before Spring
+ * instantiates regular singletons, when no application bean is currently in creation. For beans created earlier in the
+ * container lifecycle, {@link #postProcessBeforeInstantiation(Class, String)} and
+ * {@link #postProcessAfterInitialization(Object, String)} still ensure initialization happens before decoration.
  *
  * @author Allard Buijze
  * @author Steven van Beelen
@@ -104,6 +109,7 @@ import static org.axonframework.common.configuration.DefaultComponentRegistry.cr
 public class SpringComponentRegistry implements
         InstantiationAwareBeanPostProcessor,
         BeanFactoryPostProcessor,
+        BeanFactoryInitializer<ListableBeanFactory>,
         ComponentRegistry {
 
     private static final Logger logger = LoggerFactory.getLogger(MethodHandles.lookup().lookupClass());
@@ -325,6 +331,17 @@ public class SpringComponentRegistry implements
     @Override
     public void postProcessBeanFactory(ConfigurableListableBeanFactory beanFactory) throws BeansException {
         this.beanFactory = beanFactory;
+    }
+
+    /**
+     * Calls {@link #initialize()} before Spring instantiates regular singletons. If an earlier bean already
+     * triggered initialization, this callback has no effect.
+     *
+     * @param beanFactory the bean factory being initialized
+     */
+    @Override
+    public void initialize(ListableBeanFactory beanFactory) {
+        initialize();
     }
 
     /**
@@ -600,8 +617,9 @@ public class SpringComponentRegistry implements
      */
     private void scanForDecoratorDefinitions() {
         for (String decoratorName : beanFactory.getBeanNamesForType(DecoratorDefinition.class)) {
-            //noinspection unchecked
-            registerDecorator(beanFactory.getBean(decoratorName, DecoratorDefinition.class));
+            if (beanFactory.getBean(decoratorName) instanceof DecoratorDefinition<?, ?> decorator) {
+                registerDecorator(decorator);
+            }
         }
     }
 
@@ -677,7 +695,9 @@ public class SpringComponentRegistry implements
      */
     private void scanForModules() {
         for (String moduleName : beanFactory.getBeanNamesForType(Module.class)) {
-            registerModule(beanFactory.getBean(moduleName, Module.class));
+            if (beanFactory.getBean(moduleName) instanceof Module module) {
+                registerModule(module);
+            }
         }
     }
 

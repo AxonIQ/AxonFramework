@@ -16,21 +16,27 @@
 
 package org.axonframework.extension.spring.config;
 
+import org.axonframework.common.configuration.BaseModule;
 import org.axonframework.common.configuration.ComponentRegistry;
 import org.axonframework.common.configuration.ConfigurationEnhancer;
-import org.axonframework.common.configuration.DefaultComponentRegistry;
 import org.axonframework.common.configuration.DecoratorDefinition;
+import org.axonframework.common.configuration.DefaultComponentRegistry;
 import org.axonframework.common.configuration.Module;
 import org.axonframework.messaging.core.configuration.MessagingConfigurationDefaults;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.BeanCreationException;
 import org.springframework.beans.factory.BeanCurrentlyInCreationException;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.config.BeanDefinition;
 import org.springframework.beans.factory.support.BeanDefinitionBuilder;
 import org.springframework.beans.factory.support.DefaultListableBeanFactory;
 import org.springframework.beans.factory.support.RootBeanDefinition;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
 
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -227,6 +233,149 @@ class SpringComponentRegistryInitializationTest {
             assertThat(((BeanCreationException) failure).getMostSpecificCause())
                     .isInstanceOfSatisfying(BeanCurrentlyInCreationException.class,
                                             cause -> assertThat(cause.getBeanName()).isEqualTo("factory"));
+        }
+    }
+
+    @Nested
+    class NullBeanDefinitions {
+
+        @Test
+        void skipsNullValuedDecoratorAndModuleBeansDuringInitialization() {
+            // given
+            try (AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext()) {
+                SpringComponentRegistry registry = registerRegistry(context);
+                context.register(NullBeansConfiguration.class);
+
+                // when
+                assertThatCode(context::refresh).doesNotThrowAnyException();
+
+                // then
+                NullBeansConfiguration configuration = context.getBean(NullBeansConfiguration.class);
+                assertThat(configuration.decoratorFactoryInvoked).isTrue();
+                assertThat(configuration.moduleFactoryInvoked).isTrue();
+                assertThat(registry.configuration().getModuleConfigurations()).isEmpty();
+                assertThat(context.getBean("greeting", String.class)).isEqualTo("hello");
+            }
+        }
+    }
+
+    @Nested
+    class ConfigurationClassBeanRegistration {
+
+        @Test
+        void appliesDecoratorDeclaredOnConfigurationClass() {
+            // given
+            try (AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext()) {
+                registerRegistry(context);
+                context.register(DecoratorConfiguration.class);
+
+                // when
+                assertThatCode(context::refresh).doesNotThrowAnyException();
+
+                // then
+                assertThat(context.getBean("greeting", String.class)).isEqualTo("hello!");
+            }
+        }
+
+        @Test
+        void appliesModuleDeclaredOnConfigurationClass() {
+            // given
+            try (AnnotationConfigApplicationContext context = new AnnotationConfigApplicationContext()) {
+                SpringComponentRegistry registry = registerRegistry(context);
+                context.register(ModuleConfiguration.class);
+
+                // when
+                assertThatCode(context::refresh).doesNotThrowAnyException();
+
+                // then
+                var moduleConfiguration = registry.configuration().getModuleConfiguration("test-module");
+                assertThat(moduleConfiguration).isPresent();
+                assertThat(moduleConfiguration.get().getComponent(String.class, "moduleValue"))
+                        .isEqualTo("from-module");
+            }
+        }
+    }
+
+    private static SpringComponentRegistry registerRegistry(AnnotationConfigApplicationContext context) {
+        DefaultListableBeanFactory beanFactory = context.getDefaultListableBeanFactory();
+        SpringLifecycleRegistry lifecycleRegistry = new SpringLifecycleRegistry();
+        lifecycleRegistry.setBeanFactory(beanFactory);
+        SpringComponentRegistry componentRegistry = new SpringComponentRegistry(beanFactory, lifecycleRegistry);
+        componentRegistry.disableEnhancerScanning();
+
+        // Infrastructure beans, so they don't themselves trigger initialize().
+        context.registerBean(
+                "springLifecycleRegistry",
+                SpringLifecycleRegistry.class,
+                () -> lifecycleRegistry,
+                beanDefinition -> beanDefinition.setRole(BeanDefinition.ROLE_INFRASTRUCTURE)
+        );
+        context.registerBean(
+                "springComponentRegistry",
+                SpringComponentRegistry.class,
+                () -> componentRegistry,
+                beanDefinition -> beanDefinition.setRole(BeanDefinition.ROLE_INFRASTRUCTURE)
+        );
+        return componentRegistry;
+    }
+
+    static class TestModule extends BaseModule<TestModule> {
+
+        private TestModule(String name) {
+            super(name);
+        }
+    }
+
+    @Configuration
+    static class NullBeansConfiguration {
+
+        final AtomicBoolean decoratorFactoryInvoked = new AtomicBoolean(false);
+        final AtomicBoolean moduleFactoryInvoked = new AtomicBoolean(false);
+
+        @Bean
+        @Nullable
+        DecoratorDefinition<?, ?> nullDecorator() {
+            decoratorFactoryInvoked.set(true);
+            return null;
+        }
+
+        @Bean
+        @Nullable
+        Module nullModule() {
+            moduleFactoryInvoked.set(true);
+            return null;
+        }
+
+        @Bean
+        String greeting() {
+            return "hello";
+        }
+    }
+
+    @Configuration
+    static class DecoratorConfiguration {
+
+        @Bean
+        String greeting() {
+            return "hello";
+        }
+
+        @Bean
+        DecoratorDefinition<String, String> greetingDecorator() {
+            return DecoratorDefinition.forTypeAndName(String.class, "greeting")
+                                      .with((config, name, delegate) -> delegate + "!");
+        }
+    }
+
+    @Configuration
+    static class ModuleConfiguration {
+
+        @Bean
+        Module testModule() {
+            return new TestModule("test-module")
+                    .componentRegistry(registry -> registry.registerComponent(
+                            String.class, "moduleValue", config -> "from-module"
+                    ));
         }
     }
 
