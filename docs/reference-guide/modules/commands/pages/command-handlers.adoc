@@ -180,6 +180,64 @@ This is useful when:
 * You need payload conversion to a specific type.
 * You're integrating with external systems that use different message formats.
 
+[#sealed-command-types]
+== Handling a sealed command type
+
+A `@CommandHandler` whose payload parameter is a sealed type handles every concrete subtype.
+Axon Framework subscribes the handler to the name of each subtype and to the name of the sealed type, and converts the payload to the subtype registered for the name, so a `switch` on the parameter receives the subtype.
+The return value is the command result, as for any command handler.
+
+In this sealed `CardCommand`, `ChargeCard` takes its name from `@Command` and `BlockCard` from its class:
+
+[source,java]
+----
+include::example$commands/commandhandlers/sealed/SealedCommandHandlers.java[tag=sealed-commands,indent=0]
+----
+
+One handler takes the sealed type and switches over the subtypes:
+
+[source,java]
+----
+include::example$commands/commandhandlers/sealed/SealedCommandHandlers.java[tag=sealed-handler,indent=0]
+----
+
+It handles `bank.ChargeCard`, `<package>.BlockCard` and `<package>.CardCommand`.
+
+The sealed handler counts as one handler per subtype, as if each was written by hand, so the usual rules apply when another handler takes one of those commands:
+
+[cols="3,2",options="header"]
+|===
+|Where the other handler is
+|Result
+
+|In the same class or entity, or in another component of the application
+|Startup fails with a `DuplicateCommandHandlerSubscriptionException`, as for any two handlers of one command.
+On an entity, the handlers of its concrete types and child entities follow the same rules as hand-written handlers.
+
+|In another application, with a distributed command bus
+|Not detected, because an application only knows its own handlers.
+The command bus sends the command to either application, as for any command that two applications handle.
+Let one application handle all the subtypes.
+|===
+
+A handler that declares a `commandName` is not split: it handles that one name, and its payload is converted to the sealed type.
+The converter then has to pick the subtype from the payload, as described for xref:events:event-handlers.adoc#sealed-event-types[sealed event types].
+Startup fails when a permitted subtype is neither sealed nor final, when two subtypes resolve to the same name, or when the parameter has a type argument other than `?`, for the same reasons as for sealed event types.
+
+On an entity, a sealed parameter works for static and instance command handlers alike.
+An instance handler with a sealed parameter needs an existing entity, unless the entity has a `@ForcedEntityCreator`.
+Put the commands that create the entity in a static handler with a sealed type of their own:
+
+[source,java]
+----
+include::example$commands/commandhandlers/sealed/SealedCommandHandlers.java[tag=sealed-entity,indent=0]
+----
+
+<1> Each subtype of `CardCreation` creates the entity.
+
+<2> Each subtype of `CardCommand` needs an existing entity.
+Without one, the command fails with an `EntityMissingForInstanceCommandHandlerException`.
+
 == Configuration
 
 Three approaches are available to register a stateless command handler:

@@ -19,6 +19,7 @@ package org.axonframework.messaging.commandhandling.configuration;
 import org.axonframework.common.configuration.Configuration;
 import org.axonframework.common.configuration.StubLifecycleRegistry;
 import org.axonframework.messaging.commandhandling.CommandHandlingComponent;
+import org.axonframework.messaging.commandhandling.DuplicateCommandHandlerSubscriptionException;
 import org.axonframework.messaging.commandhandling.GenericCommandMessage;
 import org.axonframework.messaging.commandhandling.GenericCommandResultMessage;
 import org.axonframework.messaging.commandhandling.interception.InterceptingCommandHandlingComponent;
@@ -39,6 +40,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
@@ -127,6 +129,74 @@ class SimpleCommandHandlingModuleTest {
     void commandHandlersConsumerThrowsNullPointerExceptionForNullConsumer() {
         //noinspection DataFlowIssue
         assertThrows(NullPointerException.class, () -> setupPhase.commandHandlers(null));
+    }
+
+    @Test
+    void startFailsWhenTwoComponentsInOneModuleHandleTheSameCommand() {
+        // given
+        var first = new Object() {
+            @SuppressWarnings("unused")
+            @org.axonframework.messaging.commandhandling.annotation.CommandHandler
+            public void handle(RegisterCustomer command) {
+            }
+        };
+        var second = new Object() {
+            @SuppressWarnings("unused")
+            @org.axonframework.messaging.commandhandling.annotation.CommandHandler
+            public void handle(RegisterCustomer command) {
+            }
+        };
+        var configurer = MessagingConfigurer.create().registerCommandHandlingModule(
+                commandHandlerPhase.autodetectedCommandHandlingComponent(c -> first)
+                                   .autodetectedCommandHandlingComponent(c -> second)
+        );
+
+        // when / then
+        assertThatThrownBy(configurer::start)
+                .hasStackTraceContaining(DuplicateCommandHandlerSubscriptionException.class.getName());
+    }
+
+    record RegisterCustomer(String name) {
+
+    }
+
+    @Nested
+    class TwoComponentsForOneCommand {
+
+        @Test
+        void rejectsAComponentForOneSubtypeNextToAComponentForTheSealedType() {
+            // given
+            var family = new Object() {
+                @SuppressWarnings("unused")
+                @org.axonframework.messaging.commandhandling.annotation.CommandHandler
+                public void handle(ShapeCommand command) {
+                }
+            };
+            var single = new Object() {
+                @SuppressWarnings("unused")
+                @org.axonframework.messaging.commandhandling.annotation.CommandHandler
+                public void handle(DrawCircle command) {
+                }
+            };
+            var configuration = commandHandlerPhase.autodetectedCommandHandlingComponent(c -> family)
+                                                   .autodetectedCommandHandlingComponent(c -> single)
+                                                   .build()
+                                                   .build(MessagingConfigurer.create().build(),
+                                                          new StubLifecycleRegistry());
+
+            // when / then
+            assertThatThrownBy(() -> configuration.getComponent(CommandHandlingComponent.class,
+                                                                "CommandHandlingComponent[test-subject]"))
+                    .hasStackTraceContaining(DuplicateCommandHandlerSubscriptionException.class.getName());
+        }
+
+        sealed interface ShapeCommand permits DrawCircle {
+
+        }
+
+        record DrawCircle(int radius) implements ShapeCommand {
+
+        }
     }
 
     @Nested

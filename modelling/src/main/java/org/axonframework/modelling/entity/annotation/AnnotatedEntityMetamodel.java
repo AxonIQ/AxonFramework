@@ -357,7 +357,8 @@ public class AnnotatedEntityMetamodel<E> implements EntityMetamodel<E>, Describa
                       inspected.getUniqueHandlers(entityType, EventMessage.class).stream())
               .filter(h -> h.unwrap(Method.class).map(m -> !Modifier.isAbstract(m.getModifiers())).orElse(false))
               .flatMap(h -> SealedPayloadSplitter.split(
-                      h, messageTypeResolver, HandlerAttributes.EVENT_NAME, HandlerAttributes.EVENT_LOCAL_NAME
+                      h, messageTypeResolver, HandlerAttributes.EVENT_NAME, HandlerAttributes.EVENT_LOCAL_NAME,
+                      HandlerAttributes.COMMAND_NAME
               ).stream())
               .forEach(handler -> {
                      QualifiedName qualifiedName = qualifiedNameFor(handler);
@@ -395,7 +396,7 @@ public class AnnotatedEntityMetamodel<E> implements EntityMetamodel<E>, Describa
     }
 
     private boolean isCreationalCommandHandler(MessageHandlingMember<? super E> handler) {
-        return handler instanceof CommandHandlingMember<? super E> commandMember && commandMember.isFactoryHandler();
+        return handler.unwrap(CommandHandlingMember.class).map(CommandHandlingMember::isFactoryHandler).orElse(false);
     }
 
     private void addCommandHandlerToModel(EntityMetamodelBuilder<E> builder,
@@ -403,10 +404,10 @@ public class AnnotatedEntityMetamodel<E> implements EntityMetamodel<E>, Describa
                                           QualifiedName qualifiedName,
                                           List<QualifiedName> registeredCreationalCommands
     ) {
-        if (!(handler instanceof CommandHandlingMember<? super E> commandMember)) {
+        if (handler.unwrap(CommandHandlingMember.class).isEmpty()) {
             return;
         }
-        if (commandMember.isFactoryHandler()) {
+        if (isCreationalCommandHandler(handler)) {
             registeredCreationalCommands.add(qualifiedName);
             logger.debug("Registered creational command handler for [{}] on [{}]", qualifiedName, entityType);
             builder.creationalCommandHandler(qualifiedName, ((command, context) -> handler

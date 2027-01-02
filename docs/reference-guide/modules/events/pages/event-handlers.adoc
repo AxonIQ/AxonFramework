@@ -321,8 +321,11 @@ Some hierarchies need care:
 |The parameter is an enum
 |Handled under the name of the enum itself, as before.
 
-|Command handlers, query handlers and event handler interceptors
-|Not split. Command and query handlers subscribe to the name of the sealed type itself, as before. Interceptors subscribe to no name: they match payloads by type when invoked, so they cover open branches as well.
+|Command handlers
+|Split as well, see xref:commands:command-handlers.adoc#sealed-command-types[Handling a sealed command type].
+
+|Query handlers and event handler interceptors
+|Not split. Query handlers subscribe to the name of the sealed type itself. Interceptors subscribe to no name: they match payloads by type when invoked, so they cover open branches as well.
 |===
 
 Events stored under the old local name of a subtype do not reach the sealed handler.

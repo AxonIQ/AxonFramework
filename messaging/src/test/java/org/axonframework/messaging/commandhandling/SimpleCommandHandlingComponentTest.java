@@ -178,4 +178,39 @@ class SimpleCommandHandlingComponentTest {
             )
         ).isInstanceOf(DuplicateCommandHandlerSubscriptionException.class);
     }
+
+    @Test
+    void rejectsASubcomponentSupportingACommandOfAnotherSubcomponent() {
+        // given
+        QualifiedName command = new QualifiedName("Command");
+        SimpleCommandHandlingComponent first = SimpleCommandHandlingComponent
+                .create("First")
+                .subscribe(command, (message, context) -> MessageStream.empty().cast());
+        SimpleCommandHandlingComponent second = SimpleCommandHandlingComponent
+                .create("Second")
+                .subscribe(command, (message, context) -> MessageStream.empty().cast());
+        SimpleCommandHandlingComponent parent = SimpleCommandHandlingComponent.create("Parent").subscribe(first);
+
+        // when / then
+        assertThatThrownBy(() -> parent.subscribe(second))
+                .isInstanceOf(DuplicateCommandHandlerSubscriptionException.class)
+                .hasMessageContaining("Command");
+    }
+
+    @Test
+    void acceptsTheSameSubcomponentTwice() {
+        // given
+        QualifiedName command = new QualifiedName("Command");
+        SimpleCommandHandlingComponent child = SimpleCommandHandlingComponent
+                .create("Child")
+                .subscribe(command, (message, context) -> MessageStream.empty().cast());
+
+        // when
+        SimpleCommandHandlingComponent parent = SimpleCommandHandlingComponent.create("Parent")
+                                                                              .subscribe(child)
+                                                                              .subscribe(child);
+
+        // then
+        assertThat(parent.supportedCommands()).containsExactly(command);
+    }
 }
